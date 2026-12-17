@@ -9,6 +9,13 @@ export const routes: Routes = [
     canActivate: [guestGuard],
   },
   {
+    path: 'share/:token',
+    loadComponent: () =>
+      import('./features/boards/public-board/public-board.component').then(
+        (m) => m.PublicBoardComponent,
+      ),
+  },
+  {
     path: 'oauth/authorize',
     loadComponent: () =>
       import('./features/oauth-consent/oauth-consent/oauth-consent.component').then(

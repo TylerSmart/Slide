@@ -47,6 +47,7 @@ COPY --from=client-build /src/Client/dist/App.Client/browser ./wwwroot
 
 ARG APP_VERSION=""
 ENV APP_VERSION=${APP_VERSION}
+ENV Storage__UploadsPath=/data/uploads
 
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "App.API.dll"]

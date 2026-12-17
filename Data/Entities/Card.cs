@@ -34,6 +34,8 @@ public sealed class Card : IAuditable
 
     public string? CoverColor { get; set; }
 
+    public Guid? CoverAttachmentId { get; set; }
+
     public bool IsArchived { get; set; }
 
     public DateTimeOffset? ArchivedAt { get; set; }
@@ -61,4 +63,10 @@ public sealed class Card : IAuditable
     public ICollection<CardComment> Comments { get; set; } = new List<CardComment>();
 
     public ICollection<CardActivity> Activities { get; set; } = new List<CardActivity>();
+
+    public ICollection<CardAttachment> Attachments { get; set; } = new List<CardAttachment>();
+
+    public ICollection<CardLink> OutgoingLinks { get; set; } = new List<CardLink>();
+
+    public ICollection<CardLink> IncomingLinks { get; set; } = new List<CardLink>();
 }

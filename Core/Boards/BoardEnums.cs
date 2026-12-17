@@ -51,4 +51,26 @@ public enum CardActivityType
     Unassigned = 7,
     ChecklistCompleted = 8,
     LabelChanged = 9,
+    AttachmentAdded = 10,
+    AttachmentDeleted = 11,
+    LinkAdded = 12,
+    LinkRemoved = 13,
+    MemberAdded = 14,
+    MemberRemoved = 15,
+}
+
+public enum CardLinkType
+{
+    Blocks = 0,
+    RelatedTo = 1,
+    ParentOf = 2,
+}
+
+public enum CardLinkDirection
+{
+    Blocks = 0,
+    BlockedBy = 1,
+    RelatedTo = 2,
+    ParentOf = 3,
+    SubCardOf = 4,
 }

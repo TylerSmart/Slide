@@ -9,6 +9,7 @@ public sealed class PlaywrightServerFixture : IAsyncDisposable
     private readonly Lock _logLock = new();
     private readonly List<string> _serverLogs = [];
     private Process? _process;
+    private string? _uploadsDir;
 
     public string ServerUrl { get; private set; } = string.Empty;
 
@@ -89,6 +90,8 @@ public sealed class PlaywrightServerFixture : IAsyncDisposable
         }
 
         var inMemoryDbName = $"E2E_Test_{Guid.NewGuid():N}";
+        _uploadsDir = Path.Combine(Path.GetTempPath(), $"Slide_E2E_Uploads_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_uploadsDir);
 
         var extraArgs = extraArguments is { Count: > 0 }
             ? $" {string.Join(" ", extraArguments)}"
@@ -98,7 +101,7 @@ public sealed class PlaywrightServerFixture : IAsyncDisposable
         {
             FileName = "dotnet",
             Arguments =
-                $"exec \"{apiDllPath}\" --urls \"{ServerUrl}\" --environment Testing --UseInMemoryDatabase=true --InMemoryDatabaseName={inMemoryDbName} --webroot \"{webRootPath}\" --Authentication:Jwt:Secret=super-secret-key-that-is-at-least-32-bytes-long-for-tests --Authentication:Jwt:Issuer=App --Authentication:Jwt:Audience=App --Authentication:Registration:Mode=Open --Authentication:Registration:GrantAdminOnOpenRegistration=true --RateLimiting:AuthPermitLimit=1000 --RateLimiting:AuthReadPermitLimit=1000 --RateLimiting:SensitiveWritePermitLimit=1000 --RateLimiting:GlobalApiPermitLimit=5000{extraArgs}",
+                $"exec \"{apiDllPath}\" --urls \"{ServerUrl}\" --environment Testing --UseInMemoryDatabase=true --InMemoryDatabaseName={inMemoryDbName} --Storage:UploadsPath=\"{_uploadsDir}\" --webroot \"{webRootPath}\" --Authentication:Jwt:Secret=super-secret-key-that-is-at-least-32-bytes-long-for-tests --Authentication:Jwt:Issuer=App --Authentication:Jwt:Audience=App --Authentication:Registration:Mode=Open --Authentication:Registration:GrantAdminOnOpenRegistration=true --RateLimiting:AuthPermitLimit=1000 --RateLimiting:AuthReadPermitLimit=1000 --RateLimiting:SensitiveWritePermitLimit=1000 --RateLimiting:GlobalApiPermitLimit=5000{extraArgs}",
             WorkingDirectory = Path.Combine(solutionDir, "API"),
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -206,6 +209,18 @@ public sealed class PlaywrightServerFixture : IAsyncDisposable
             {
                 _process.Dispose();
                 _process = null;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(_uploadsDir) && Directory.Exists(_uploadsDir))
+        {
+            try
+            {
+                Directory.Delete(_uploadsDir, recursive: true);
+            }
+            catch
+            {
+                // Best-effort cleanup
             }
         }
     }

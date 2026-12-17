@@ -298,6 +298,52 @@ namespace App.Data.Migrations
                     b.ToTable("BoardMembers", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.BoardShareLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId")
+                        .IsUnique();
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.ToTable("BoardShareLinks", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.BoardSwimlane", b =>
                 {
                     b.Property<Guid>("Id")
@@ -376,6 +422,9 @@ namespace App.Data.Migrations
 
                     b.Property<DateTimeOffset?>("CompletedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("CoverAttachmentId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("CoverColor")
                         .HasMaxLength(32)
@@ -513,6 +562,72 @@ namespace App.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("CardAssignees", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.CardAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("ByteSize")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("CardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("IsImage")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("ThumbnailStorageKey")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.HasIndex("CardId", "CreatedAt");
+
+                    b.ToTable("CardAttachments", (string)null);
                 });
 
             modelBuilder.Entity("App.Data.Entities.CardChecklist", b =>
@@ -665,6 +780,58 @@ namespace App.Data.Migrations
                     b.HasIndex("LabelId");
 
                     b.ToTable("CardLabels", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.CardLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("LinkType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("SourceCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("TargetCardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("TargetCardId");
+
+                    b.HasIndex("BoardId", "SourceCardId");
+
+                    b.HasIndex("BoardId", "TargetCardId");
+
+                    b.HasIndex("SourceCardId", "TargetCardId", "LinkType")
+                        .IsUnique();
+
+                    b.ToTable("CardLinks", (string)null);
                 });
 
             modelBuilder.Entity("App.Data.Entities.McpOAuthAuthorizationCode", b =>
@@ -1285,6 +1452,17 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.BoardShareLink", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithOne("ShareLink")
+                        .HasForeignKey("App.Data.Entities.BoardShareLink", "BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
             modelBuilder.Entity("App.Data.Entities.BoardSwimlane", b =>
                 {
                     b.HasOne("App.Data.Entities.Board", "Board")
@@ -1368,6 +1546,33 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.CardAttachment", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany("Attachments")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.Card", "Card")
+                        .WithMany("Attachments")
+                        .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "UploadedByUser")
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("Card");
+
+                    b.Navigation("UploadedByUser");
+                });
+
             modelBuilder.Entity("App.Data.Entities.CardChecklist", b =>
                 {
                     b.HasOne("App.Data.Entities.Card", "Card")
@@ -1433,6 +1638,41 @@ namespace App.Data.Migrations
                     b.Navigation("Card");
 
                     b.Navigation("Label");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.CardLink", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany("CardLinks")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.Card", "SourceCard")
+                        .WithMany("OutgoingLinks")
+                        .HasForeignKey("SourceCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.Card", "TargetCard")
+                        .WithMany("IncomingLinks")
+                        .HasForeignKey("TargetCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("SourceCard");
+
+                    b.Navigation("TargetCard");
                 });
 
             modelBuilder.Entity("App.Data.Entities.McpOAuthAuthorizationCode", b =>
@@ -1534,6 +1774,10 @@ namespace App.Data.Migrations
                 {
                     b.Navigation("Activities");
 
+                    b.Navigation("Attachments");
+
+                    b.Navigation("CardLinks");
+
                     b.Navigation("Cards");
 
                     b.Navigation("Columns");
@@ -1541,6 +1785,8 @@ namespace App.Data.Migrations
                     b.Navigation("Labels");
 
                     b.Navigation("Members");
+
+                    b.Navigation("ShareLink");
 
                     b.Navigation("Swimlanes");
                 });
@@ -1571,11 +1817,17 @@ namespace App.Data.Migrations
 
                     b.Navigation("Assignees");
 
+                    b.Navigation("Attachments");
+
                     b.Navigation("Checklists");
 
                     b.Navigation("Comments");
 
+                    b.Navigation("IncomingLinks");
+
                     b.Navigation("Labels");
+
+                    b.Navigation("OutgoingLinks");
                 });
 
             modelBuilder.Entity("App.Data.Entities.CardChecklist", b =>

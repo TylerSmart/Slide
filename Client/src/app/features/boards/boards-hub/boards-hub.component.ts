@@ -23,7 +23,7 @@ import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialo
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import { FolderDialogComponent } from '../folder-dialog/folder-dialog.component';
 
-type HubFilter = 'all' | 'starred' | 'owned' | 'archived';
+type HubFilter = 'all' | 'starred' | 'owned' | 'shared' | 'archived';
 
 interface FolderGroup {
   readonly folder: BoardFolderDto;
@@ -72,6 +72,9 @@ export class BoardsHubComponent implements OnInit {
         return false;
       }
       if (filter === 'owned' && board.role !== BoardRoles.Owner) {
+        return false;
+      }
+      if (filter === 'shared' && !board.isSharedWithMe) {
         return false;
       }
       if (!query) {

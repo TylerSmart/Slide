@@ -12,6 +12,7 @@ import {
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { CardDetailDrawerComponent } from './card-detail-drawer.component';
 
@@ -82,13 +83,18 @@ describe('CardDetailDrawerComponent', () => {
     completedAt: null,
     storyPoints: 3,
     coverColor: null,
+    coverAttachmentId: null,
     isArchived: false,
     archivedAt: null,
+    isBlocked: false,
+    activeBlockerCount: 0,
     labelIds: ['l-1'],
     assignees: [{ userId: 'u-1', username: 'alice' }],
     checklists: [],
     comments: [],
     activities: [],
+    attachments: [],
+    links: [],
     createdAt: '2026-12-17T00:00:00Z',
     modifiedAt: '2026-12-17T00:00:00Z',
   };
@@ -98,6 +104,16 @@ describe('CardDetailDrawerComponent', () => {
     updateCard: vi.fn(),
     createChecklist: vi.fn(),
     createComment: vi.fn(),
+  };
+  const mockCollaborationService = {
+    uploadAttachment: vi.fn(),
+    downloadAttachment: vi.fn(),
+    getThumbnailObjectUrl: vi.fn().mockReturnValue(of('blob:thumb')),
+    setCardCover: vi.fn(),
+    clearCardCover: vi.fn(),
+    deleteAttachment: vi.fn(),
+    createLink: vi.fn(),
+    deleteLink: vi.fn(),
   };
   const mockAuthService = { currentUser: () => ({ id: 'u-1', username: 'alice' }) };
   const mockDialog = { open: vi.fn(), openDialogs: [] };
@@ -110,6 +126,7 @@ describe('CardDetailDrawerComponent', () => {
       imports: [CardDetailDrawerComponent],
       providers: [
         { provide: CardService, useValue: mockCardService },
+        { provide: CardCollaborationService, useValue: mockCollaborationService },
         { provide: AuthService, useValue: mockAuthService },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: mockSnackBar },

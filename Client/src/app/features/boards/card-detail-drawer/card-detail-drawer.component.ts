@@ -15,10 +15,13 @@ import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardDetailDto,
   BoardRoles,
+  CardLinkDirection,
+  CardLinkDirections,
   CardPriorities,
   CardPriority,
 } from '../../../core/models/board.models';
 import {
+  CardAttachmentDto,
   CardChecklistDto,
   CardChecklistItemDto,
   CardCommentDto,
@@ -26,6 +29,7 @@ import {
   CardSummaryDto,
 } from '../../../core/models/card.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
@@ -70,12 +74,14 @@ function fromDateInputValue(dateStr: string): string | null {
 export class CardDetailDrawerComponent {
   private readonly fb = inject(FormBuilder);
   private readonly cardService = inject(CardService);
+  private readonly collaborationService = inject(CardCollaborationService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
 
   readonly board = input.required<BoardDetailDto>();
   readonly card = input.required<CardDetailDto>();
+  readonly boardCards = input<readonly CardSummaryDto[]>([]);
   readonly canEdit = input<boolean>(true);
 
   readonly closed = output<void>();
@@ -84,6 +90,7 @@ export class CardDetailDrawerComponent {
   readonly cardRestored = output<CardSummaryDto>();
   readonly cardDeleted = output<string>();
   readonly cardMoved = output<CardSummaryDto>();
+  readonly openLinkedCard = output<string>();
 
   protected readonly coverColors = COVER_COLORS;
   protected readonly isExpanded = signal(false);
@@ -92,6 +99,22 @@ export class CardDetailDrawerComponent {
   protected readonly busySubAction = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
 
+  protected readonly attachmentThumbUrls = signal<Record<string, string>>({});
+  protected readonly dragOverAttachments = signal(false);
+  protected readonly newLinkDirection = signal<CardLinkDirection>(CardLinkDirections.Blocks);
+  protected readonly newLinkTargetId = signal('');
+
+  protected readonly linkDirectionOptions: readonly {
+    value: CardLinkDirection;
+    label: string;
+  }[] = [
+    { value: CardLinkDirections.Blocks, label: 'Blocks' },
+    { value: CardLinkDirections.BlockedBy, label: 'Blocked by' },
+    { value: CardLinkDirections.RelatedTo, label: 'Related to' },
+    { value: CardLinkDirections.ParentOf, label: 'Parent of' },
+    { value: CardLinkDirections.SubCardOf, label: 'Sub-card of' },
+  ];
+
   protected readonly selectedLabelIds = signal<string[]>([]);
   protected readonly selectedAssigneeIds = signal<string[]>([]);
   protected readonly newChecklistTitle = signal('');
@@ -99,6 +122,12 @@ export class CardDetailDrawerComponent {
   protected readonly newCommentBody = signal('');
   protected readonly editingCommentId = signal<string | null>(null);
   protected readonly editingCommentBody = signal('');
+
+  protected readonly availableLinkTargets = computed(() =>
+    this.boardCards()
+      .filter((c) => !c.isArchived && c.id !== this.card().id)
+      .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
+  );
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
     { value: CardPriorities.None, label: 'None' },
@@ -145,6 +174,7 @@ export class CardDetailDrawerComponent {
       this.selectedLabelIds.set([...current.labelIds]);
       this.selectedAssigneeIds.set(current.assignees.map((a) => a.userId));
       this.errorMessage.set(null);
+      this.loadImageThumbnails(current);
     });
   }
 
@@ -523,6 +553,205 @@ export class CardDetailDrawerComponent {
         },
       });
     });
+  }
+
+  protected onAttachmentFilesSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    if (!inputEl.files?.length) {
+      return;
+    }
+    const files = Array.from(inputEl.files);
+    inputEl.value = '';
+    this.uploadFiles(files);
+  }
+
+  protected onAttachmentDragOver(event: DragEvent): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    event.preventDefault();
+    this.dragOverAttachments.set(true);
+  }
+
+  protected onAttachmentDragLeave(): void {
+    this.dragOverAttachments.set(false);
+  }
+
+  protected onAttachmentDrop(event: DragEvent): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    event.preventDefault();
+    this.dragOverAttachments.set(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      this.uploadFiles(files);
+    }
+  }
+
+  protected onDrawerPaste(event: ClipboardEvent): void {
+    if (!this.canEdit() || !event.clipboardData) {
+      return;
+    }
+    const files = Array.from(event.clipboardData.files ?? []);
+    if (files.length > 0) {
+      event.preventDefault();
+      this.uploadFiles(files);
+    }
+  }
+
+  protected downloadAttachment(att: CardAttachmentDto): void {
+    this.collaborationService
+      .downloadAttachment(this.board().id, this.card().id, att.id)
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement('a');
+          anchor.href = url;
+          anchor.download = att.originalFileName;
+          anchor.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (err) =>
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to download attachment.')),
+      });
+  }
+
+  protected toggleCoverAttachment(att: CardAttachmentDto): void {
+    if (!this.canEdit() || this.busySubAction() || !att.isImage) {
+      return;
+    }
+    this.busySubAction.set(true);
+    const req$ = att.isCover
+      ? this.collaborationService.clearCardCover(this.board().id, this.card().id)
+      : this.collaborationService.setCardCover(this.board().id, this.card().id, att.id);
+
+    req$.subscribe({
+      next: () => {
+        this.busySubAction.set(false);
+        this.reloadCard();
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to update card cover.'));
+      },
+    });
+  }
+
+  protected deleteAttachment(att: CardAttachmentDto): void {
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+    this.busySubAction.set(true);
+    this.collaborationService.deleteAttachment(this.board().id, this.card().id, att.id).subscribe({
+      next: () => {
+        this.busySubAction.set(false);
+        this.reloadCard();
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to delete attachment.'));
+      },
+    });
+  }
+
+  protected createLink(): void {
+    const targetCardId = this.newLinkTargetId();
+    if (!this.canEdit() || !targetCardId || this.busySubAction()) {
+      return;
+    }
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.collaborationService
+      .createLink(this.board().id, this.card().id, {
+        targetCardId,
+        direction: this.newLinkDirection(),
+      })
+      .subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.newLinkTargetId.set('');
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to create card link.'));
+        },
+      });
+  }
+
+  protected deleteLink(linkId: string): void {
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+    this.busySubAction.set(true);
+    this.collaborationService.deleteLink(this.board().id, this.card().id, linkId).subscribe({
+      next: () => {
+        this.busySubAction.set(false);
+        this.reloadCard();
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to remove card link.'));
+      },
+    });
+  }
+
+  protected linkDirectionLabel(direction: CardLinkDirection): string {
+    return this.linkDirectionOptions.find((o) => o.value === direction)?.label ?? 'Related';
+  }
+
+  protected formatBytes(bytes: number): string {
+    if (bytes < 1024) {
+      return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  private uploadFiles(files: readonly File[]): void {
+    if (files.length === 0) {
+      return;
+    }
+    const [first, ...rest] = files;
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+
+    this.collaborationService.uploadAttachment(this.board().id, this.card().id, first).subscribe({
+      next: () => {
+        if (rest.length > 0) {
+          this.uploadFiles(rest);
+        } else {
+          this.busySubAction.set(false);
+          this.reloadCard();
+        }
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, `Unable to upload "${first.name}".`));
+      },
+    });
+  }
+
+  private loadImageThumbnails(card: CardDetailDto): void {
+    const existing = this.attachmentThumbUrls();
+    for (const att of card.attachments) {
+      if ((att.isImage || att.hasThumbnail) && !existing[att.id]) {
+        this.collaborationService
+          .getThumbnailObjectUrl(this.board().id, card.id, att.id)
+          .subscribe({
+            next: (url) => {
+              this.attachmentThumbUrls.update((prev) => ({ ...prev, [att.id]: url }));
+            },
+            error: () => {
+              // Non-fatal preview error
+            },
+          });
+      }
+    }
   }
 
   private reloadCard(): void {

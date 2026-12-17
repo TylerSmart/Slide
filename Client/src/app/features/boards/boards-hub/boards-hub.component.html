@@ -69,6 +69,15 @@
       <button
         type="button"
         class="filter-pill"
+        [class.active]="activeFilter() === 'shared'"
+        (click)="setFilter('shared')"
+        data-testid="filter-shared-btn"
+      >
+        Shared with Me
+      </button>
+      <button
+        type="button"
+        class="filter-pill"
         [class.active]="activeFilter() === 'archived'"
         (click)="setFilter('archived')"
       >
@@ -202,6 +211,11 @@
               <div class="board-stats">
                 <span>{{ board.activeCardCount }} active cards</span>
                 <span>{{ board.columnCount }} columns</span>
+                @if (board.isSharedWithMe) {
+                  <span class="shared-pill">Shared</span>
+                } @else if (board.memberCount > 1) {
+                  <span class="shared-pill">{{ board.memberCount }} members</span>
+                }
                 @if (board.overdueCardCount > 0) {
                   <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
                 }
@@ -452,6 +466,11 @@
               <div class="board-stats">
                 <span>{{ board.activeCardCount }} active cards</span>
                 <span>{{ board.columnCount }} columns</span>
+                @if (board.isSharedWithMe) {
+                  <span class="shared-pill">Shared</span>
+                } @else if (board.memberCount > 1) {
+                  <span class="shared-pill">{{ board.memberCount }} members</span>
+                }
                 @if (board.overdueCardCount > 0) {
                   <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
                 }

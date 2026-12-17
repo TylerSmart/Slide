@@ -65,6 +65,7 @@ public sealed record CardSummaryDto(
     DateTimeOffset? CompletedAt,
     decimal? StoryPoints,
     string? CoverColor,
+    Guid? CoverAttachmentId,
     bool IsArchived,
     DateTimeOffset? ArchivedAt,
     IReadOnlyList<Guid> LabelIds,
@@ -72,6 +73,10 @@ public sealed record CardSummaryDto(
     int ChecklistItemCount,
     int CompletedChecklistItemCount,
     int CommentCount,
+    int AttachmentCount,
+    int LinkCount,
+    bool IsBlocked,
+    int ActiveBlockerCount,
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt
 );
@@ -92,13 +97,18 @@ public sealed record CardDetailDto(
     DateTimeOffset? CompletedAt,
     decimal? StoryPoints,
     string? CoverColor,
+    Guid? CoverAttachmentId,
     bool IsArchived,
     DateTimeOffset? ArchivedAt,
+    bool IsBlocked,
+    int ActiveBlockerCount,
     IReadOnlyList<Guid> LabelIds,
     IReadOnlyList<CardAssigneeDto> Assignees,
     IReadOnlyList<CardChecklistDto> Checklists,
     IReadOnlyList<CardCommentDto> Comments,
     IReadOnlyList<CardActivityDto> Activities,
+    IReadOnlyList<CardAttachmentDto> Attachments,
+    IReadOnlyList<CardLinkViewDto> Links,
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt
 );

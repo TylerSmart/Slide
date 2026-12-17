@@ -1,8 +1,8 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
 import { DatePipe } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { switchMap } from 'rxjs';
+import { DestroyRef, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { debounceTime, switchMap } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -29,10 +29,13 @@ import {
   ColumnStages,
 } from '../../../core/models/board.models';
 import { CardDetailDto, CardSummaryDto } from '../../../core/models/card.models';
+import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardService } from '../../../core/services/board/board.service';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
+import { BoardShareDialogComponent } from '../board-share-dialog/board-share-dialog.component';
 import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-drawer.component';
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
 import { LabelManagerDialogComponent } from '../label-manager-dialog/label-manager-dialog.component';
@@ -97,9 +100,12 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly boardService = inject(BoardService);
+  private readonly boardRealtimeService = inject(BoardRealtimeService);
+  private readonly cardCollaborationService = inject(CardCollaborationService);
   private readonly cardService = inject(CardService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly paramMap = toSignal(this.route.paramMap);
   private loadedBoardId: string | null = null;
@@ -109,6 +115,8 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly board = signal<BoardDetailDto | null>(null);
   protected readonly activeCard = signal<CardDetailDto | null>(null);
+  protected readonly presenceUsers = this.boardRealtimeService.presence;
+  protected readonly coverThumbUrls = signal<Record<string, string>>({});
 
   protected readonly searchQuery = signal('');
   protected readonly groupBy = signal<GroupByMode>('none');
@@ -297,6 +305,7 @@ export class BoardWorkspaceComponent implements OnInit {
         this.loadedBoardId = boardId;
         this.loadedCardKey = cardKey;
         this.loadBoard(boardId, cardKey);
+        void this.boardRealtimeService.connectBoard(boardId);
         return;
       }
 
@@ -309,6 +318,19 @@ export class BoardWorkspaceComponent implements OnInit {
         }
       }
     });
+
+    this.boardRealtimeService.events$
+      .pipe(debounceTime(180), takeUntilDestroyed(this.destroyRef))
+      .subscribe((evt) => {
+        if (this.loadedBoardId && evt.boardId === this.loadedBoardId) {
+          this.loadBoard(this.loadedBoardId, this.loadedCardKey, true);
+        }
+      });
+
+    this.destroyRef.onDestroy(() => {
+      void this.boardRealtimeService.disconnect();
+      this.cardCollaborationService.clearCache();
+    });
   }
 
   ngOnInit(): void {
@@ -318,17 +340,26 @@ export class BoardWorkspaceComponent implements OnInit {
       this.loadedBoardId = boardId;
       this.loadedCardKey = cardKey;
       this.loadBoard(boardId, cardKey);
+      void this.boardRealtimeService.connectBoard(boardId);
     }
   }
 
-  protected loadBoard(boardId: string, cardKeyToOpen: string | null = this.loadedCardKey): void {
-    this.loading.set(true);
+  protected loadBoard(
+    boardId: string,
+    cardKeyToOpen: string | null = this.loadedCardKey,
+    silent = false,
+  ): void {
+    if (!silent) {
+      this.loading.set(true);
+    }
     this.errorMessage.set(null);
 
     this.boardService.getBoard(boardId, false).subscribe({
       next: (detail) => {
         this.board.set(detail);
-        this.density.set(detail.defaultCardDensity);
+        if (!silent) {
+          this.density.set(detail.defaultCardDensity);
+        }
         if (detail.swimlanes.length > 0 && this.groupBy() === 'none') {
           this.groupBy.set('custom');
         }
@@ -340,15 +371,46 @@ export class BoardWorkspaceComponent implements OnInit {
           this.mobileActiveColumnId.set(detail.columns[0].id);
         }
         this.loading.set(false);
+        this.loadCoverThumbnails(detail);
         if (cardKeyToOpen) {
           this.loadCardByKey(boardId, cardKeyToOpen);
         }
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorMessage.set(apiErrorMessage(err, 'Unable to load board.'));
+        if (!silent) {
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to load board.'));
+        }
       },
     });
+  }
+
+  protected openShareDialog(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    const ref = this.dialog.open(BoardShareDialogComponent, {
+      width: '580px',
+      maxWidth: '95vw',
+      data: { board: current },
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result === 'left') {
+        void this.router.navigate(['/boards']);
+      } else if (result) {
+        this.loadBoard(current.id, this.loadedCardKey, true);
+      }
+    });
+  }
+
+  protected openLinkedCard(cardKey: string): void {
+    const current = this.board();
+    if (current) {
+      void this.router.navigate(['/boards', current.id, 'cards', cardKey]);
+    }
   }
 
   protected setGroupBy(mode: GroupByMode): void {
@@ -1036,6 +1098,27 @@ export class BoardWorkspaceComponent implements OnInit {
     const current = this.board();
     if (current) {
       this.loadBoard(current.id, this.loadedCardKey);
+    }
+  }
+
+  private loadCoverThumbnails(detail: BoardDetailDto): void {
+    const existing = this.coverThumbUrls();
+    for (const card of detail.cards) {
+      if (card.coverAttachmentId) {
+        const cacheKey = `${card.id}:${card.coverAttachmentId}`;
+        if (!existing[cacheKey]) {
+          this.cardCollaborationService
+            .getThumbnailObjectUrl(detail.id, card.id, card.coverAttachmentId)
+            .subscribe({
+              next: (url) => {
+                this.coverThumbUrls.update((prev) => ({ ...prev, [cacheKey]: url }));
+              },
+              error: () => {
+                // Non-fatal thumbnail error
+              },
+            });
+        }
+      }
     }
   }
 

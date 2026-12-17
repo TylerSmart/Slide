@@ -3,6 +3,7 @@ using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
+using App.Core.Realtime;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -163,11 +164,135 @@ internal static partial class KanbanAccessHelper
         return FractionalIndex.GenerateKeyBetween(beforeKey, afterKey);
     }
 
+    public static async Task NotifyBoardEventAsync(
+        AppDbContext dbContext,
+        IBoardRealtimeNotifier notifier,
+        Guid boardId,
+        string eventType,
+        Guid? entityId,
+        Guid? actorUserId,
+        bool includePublicShare = true,
+        string? detail = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        string? username = null;
+        if (actorUserId.HasValue)
+        {
+            username = await dbContext
+                .Users.AsNoTracking()
+                .Where(u => u.Id == actorUserId.Value)
+                .Select(u => u.Username)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        await notifier.NotifyBoardAsync(
+            new BoardEventEnvelope(
+                boardId,
+                eventType,
+                entityId,
+                actorUserId,
+                username,
+                DateTimeOffset.UtcNow,
+                detail
+            ),
+            includePublicShare,
+            cancellationToken
+        );
+    }
+
+    public static (bool IsBlocked, int ActiveBlockerCount) ComputeBlockedMetrics(Card card)
+    {
+        var activeBlockers = (card.IncomingLinks ?? []).Count(link =>
+            link.LinkType == CardLinkType.Blocks
+            && link.SourceCard is not null
+            && !link.SourceCard.IsArchived
+            && (
+                link.SourceCard.Column is null
+                || (
+                    !link.SourceCard.Column.IsArchived
+                    && link.SourceCard.Column.Stage != ColumnStage.Done
+                )
+            )
+        );
+
+        return (activeBlockers > 0, activeBlockers);
+    }
+
+    public static IReadOnlyList<CardLinkViewDto> MapCardLinks(Card card)
+    {
+        var list = new List<CardLinkViewDto>();
+
+        foreach (var link in card.OutgoingLinks ?? [])
+        {
+            if (link.TargetCard is null)
+            {
+                continue;
+            }
+
+            var direction = link.LinkType switch
+            {
+                CardLinkType.Blocks => CardLinkDirection.Blocks,
+                CardLinkType.RelatedTo => CardLinkDirection.RelatedTo,
+                CardLinkType.ParentOf => CardLinkDirection.ParentOf,
+                _ => CardLinkDirection.RelatedTo,
+            };
+
+            list.Add(
+                new CardLinkViewDto(
+                    link.Id,
+                    link.TargetCardId,
+                    link.TargetCard.CardKey,
+                    link.TargetCard.Title,
+                    link.TargetCard.Column?.Stage ?? ColumnStage.Active,
+                    link.TargetCard.IsArchived,
+                    direction,
+                    link.CreatedAt
+                )
+            );
+        }
+
+        foreach (var link in card.IncomingLinks ?? [])
+        {
+            if (link.SourceCard is null)
+            {
+                continue;
+            }
+
+            var direction = link.LinkType switch
+            {
+                CardLinkType.Blocks => CardLinkDirection.BlockedBy,
+                CardLinkType.RelatedTo => CardLinkDirection.RelatedTo,
+                CardLinkType.ParentOf => CardLinkDirection.SubCardOf,
+                _ => CardLinkDirection.RelatedTo,
+            };
+
+            list.Add(
+                new CardLinkViewDto(
+                    link.Id,
+                    link.SourceCardId,
+                    link.SourceCard.CardKey,
+                    link.SourceCard.Title,
+                    link.SourceCard.Column?.Stage ?? ColumnStage.Active,
+                    link.SourceCard.IsArchived,
+                    direction,
+                    link.CreatedAt
+                )
+            );
+        }
+
+        return list.OrderBy(l => l.Direction)
+            .ThenBy(l => l.OtherCardKey, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     public static CardSummaryDto MapCardSummary(Card card)
     {
         var checklists = card.Checklists ?? [];
         var checklistItemCount = checklists.Sum(cl => cl.Items.Count);
         var completedChecklistItemCount = checklists.Sum(cl => cl.Items.Count(i => i.IsCompleted));
+        var (isBlocked, activeBlockerCount) = ComputeBlockedMetrics(card);
+        var linkCount = (card.OutgoingLinks?.Count ?? 0) + (card.IncomingLinks?.Count ?? 0);
 
         return new CardSummaryDto(
             card.Id,
@@ -184,6 +309,7 @@ internal static partial class KanbanAccessHelper
             card.CompletedAt,
             card.StoryPoints,
             card.CoverColor,
+            card.CoverAttachmentId,
             card.IsArchived,
             card.ArchivedAt,
             card.Labels.Select(l => l.LabelId).ToList(),
@@ -193,6 +319,10 @@ internal static partial class KanbanAccessHelper
             checklistItemCount,
             completedChecklistItemCount,
             card.Comments.Count,
+            card.Attachments?.Count ?? 0,
+            linkCount,
+            isBlocked,
+            activeBlockerCount,
             card.CreatedAt,
             card.ModifiedAt
         );

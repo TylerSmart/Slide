@@ -1,0 +1,33 @@
+import { TestBed } from '@angular/core/testing';
+import { AuthService } from '../auth/auth.service';
+import { BoardRealtimeService } from './board-realtime.service';
+
+describe('BoardRealtimeService', () => {
+  let service: BoardRealtimeService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        BoardRealtimeService,
+        {
+          provide: AuthService,
+          useValue: {
+            token: () => 'jwt-token',
+          },
+        },
+      ],
+    });
+    service = TestBed.inject(BoardRealtimeService);
+  });
+
+  it('starts disconnected with empty presence', () => {
+    expect(service.connectionState()).toBe('disconnected');
+    expect(service.presence()).toEqual([]);
+  });
+
+  it('disconnect resets state cleanly even when no connection exists', async () => {
+    await service.disconnect();
+    expect(service.connectionState()).toBe('disconnected');
+    expect(service.presence()).toEqual([]);
+  });
+});

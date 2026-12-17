@@ -39,6 +39,8 @@ describe('BoardsHubComponent', () => {
         backgroundValue: null,
         defaultCardDensity: CardDensities.Comfortable,
         role: BoardRoles.Owner,
+        isSharedWithMe: false,
+        memberCount: 2,
         isFavorite: true,
         folderId: 'f-1',
         isArchived: false,
@@ -88,7 +90,7 @@ describe('BoardsHubComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('1 overdue');
   });
 
-  it('filters boards by search query', () => {
+  it('filters boards by search query and shared filter pill', () => {
     const input = fixture.nativeElement.querySelector(
       '[data-testid="board-search-input"]',
     ) as HTMLInputElement;
@@ -96,6 +98,14 @@ describe('BoardsHubComponent', () => {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="board-card"]').length).toBe(0);
+
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    (
+      fixture.nativeElement.querySelector('[data-testid="filter-shared-btn"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('[data-testid="board-card"]').length).toBe(0);
   });
 });

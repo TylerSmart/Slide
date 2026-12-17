@@ -48,6 +48,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<CardActivity> CardActivities => Set<CardActivity>();
 
+    public DbSet<BoardShareLink> BoardShareLinks => Set<BoardShareLink>();
+
+    public DbSet<CardAttachment> CardAttachments => Set<CardAttachment>();
+
+    public DbSet<CardLink> CardLinks => Set<CardLink>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

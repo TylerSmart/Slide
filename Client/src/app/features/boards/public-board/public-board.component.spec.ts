@@ -1,0 +1,125 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, Subject, of } from 'rxjs';
+import {
+  BoardBackgroundTypes,
+  BoardEventEnvelope,
+  CardDensities,
+  CardPriorities,
+  ColumnStages,
+  PublicBoardDto,
+} from '../../../core/models/board.models';
+import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
+import { BoardSharingService } from '../../../core/services/board-sharing/board-sharing.service';
+import { ThemeService } from '../../../core/services/theme/theme.service';
+import { PublicBoardComponent } from './public-board.component';
+
+describe('PublicBoardComponent', () => {
+  let fixture: ComponentFixture<PublicBoardComponent>;
+  const paramMap$ = new BehaviorSubject(convertToParamMap({ token: 'tok-pub-1' }));
+  const events$ = new Subject<BoardEventEnvelope>();
+  const shareRevoked$ = new Subject<string>();
+
+  const mockPublicBoard: PublicBoardDto = {
+    id: 'b-1',
+    title: 'Public Roadmap',
+    description: 'Clean read-only view',
+    keyPrefix: 'PUB',
+    icon: 'view_kanban',
+    accentColor: '#2563eb',
+    backgroundType: BoardBackgroundTypes.Default,
+    backgroundValue: null,
+    defaultCardDensity: CardDensities.Comfortable,
+    updatedAt: '2026-12-17T00:00:00Z',
+    columns: [
+      {
+        id: 'c-1',
+        title: 'Planned',
+        position: 'V',
+        color: '#2563eb',
+        icon: null,
+        wipLimit: null,
+        enforceWipLimit: false,
+        stage: ColumnStages.Backlog,
+        isCollapsed: false,
+      },
+    ],
+    swimlanes: [],
+    labels: [],
+    cards: [
+      {
+        id: 'card-1',
+        columnId: 'c-1',
+        swimlaneId: null,
+        cardNumber: 1,
+        cardKey: 'PUB-1',
+        title: 'Ship Collaboration',
+        descriptionMarkdown: '**Live** roadmap item',
+        position: 'V',
+        priority: CardPriorities.High,
+        startDate: null,
+        dueDate: null,
+        completedAt: null,
+        storyPoints: null,
+        coverColor: null,
+        coverAttachmentId: null,
+        labelIds: [],
+        assigneeUsernames: ['alice'],
+        checklistItemCount: 0,
+        completedChecklistItemCount: 0,
+        attachmentCount: 0,
+        linkCount: 1,
+        isBlocked: true,
+        activeBlockerCount: 1,
+      },
+    ],
+  };
+
+  const mockSharing = {
+    getPublicBoard: vi.fn().mockReturnValue(of(mockPublicBoard)),
+    getPublicCoverThumbnailUrl: vi.fn().mockReturnValue('/api/share/tok-pub-1/thumb'),
+  };
+
+  const mockRealtime = {
+    events$,
+    shareRevoked$,
+    connectShare: vi.fn().mockResolvedValue(undefined),
+    disconnect: vi.fn().mockResolvedValue(undefined),
+  };
+
+  beforeEach(async () => {
+    mockSharing.getPublicBoard.mockClear();
+    mockRealtime.connectShare.mockClear();
+
+    await TestBed.configureTestingModule({
+      imports: [PublicBoardComponent],
+      providers: [
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { paramMap: paramMap$.asObservable() } },
+        { provide: BoardSharingService, useValue: mockSharing },
+        { provide: BoardRealtimeService, useValue: mockRealtime },
+        {
+          provide: ThemeService,
+          useValue: { mode: () => 'system', setMode: vi.fn() },
+        },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(PublicBoardComponent);
+    fixture.detectChanges();
+  });
+
+  it('renders public board cards and Blocked badge, and switches to revoked state on ShareRevoked', () => {
+    expect(mockSharing.getPublicBoard).toHaveBeenCalledWith('tok-pub-1');
+    expect(mockRealtime.connectShare).toHaveBeenCalledWith('tok-pub-1');
+    expect(fixture.nativeElement.textContent).toContain('Public Roadmap');
+    expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
+
+    shareRevoked$.next('tok-pub-1');
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="public-share-revoked"]'),
+    ).toBeTruthy();
+  });
+});

@@ -2,12 +2,18 @@ using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
+using App.Core.Realtime;
+using App.Core.Storage;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace App.Data.Services;
 
-public sealed class CardService(AppDbContext dbContext) : ICardService
+public sealed class CardService(
+    AppDbContext dbContext,
+    IBoardRealtimeNotifier realtimeNotifier,
+    IFileStorageService fileStorage
+) : ICardService
 {
     public async Task<CardDetailDto> GetCardAsync(
         Guid userId,
@@ -76,14 +82,7 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             cancellationToken
         );
 
-        var archived = await dbContext
-            .Cards.AsNoTracking()
-            .Include(c => c.Labels)
-            .Include(c => c.Assignees)
-                .ThenInclude(a => a.User)
-            .Include(c => c.Checklists)
-                .ThenInclude(cl => cl.Items)
-            .Include(c => c.Comments)
+        var archived = await LoadCardSummaryQuery(asNoTracking: true)
             .Where(c => c.BoardId == boardId && c.IsArchived)
             .ToListAsync(cancellationToken);
 
@@ -255,6 +254,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardCreated,
+            card.Id,
+            userId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
+
         return await GetCardAsync(userId, boardId, card.Id, cancellationToken);
     }
 
@@ -371,6 +382,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardUpdated,
+            card.Id,
+            userId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
+
         return await GetCardAsync(userId, boardId, card.Id, cancellationToken);
     }
 
@@ -400,6 +423,11 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
                 .Include(c => c.Checklists)
                     .ThenInclude(cl => cl.Items)
                 .Include(c => c.Comments)
+                .Include(c => c.Attachments)
+                .Include(c => c.OutgoingLinks)
+                .Include(c => c.IncomingLinks)
+                    .ThenInclude(l => l.SourceCard)
+                        .ThenInclude(sc => sc.Column)
                 .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
 
@@ -515,6 +543,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardMoved,
+            card.Id,
+            userId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
+
         return KanbanAccessHelper.MapCardSummary(card);
     }
 
@@ -559,6 +599,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             );
 
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.CardArchived,
+                card.Id,
+                userId,
+                includePublicShare: true,
+                detail: card.CardKey,
+                cancellationToken
+            );
         }
 
         return KanbanAccessHelper.MapCardSummary(card);
@@ -645,6 +697,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             );
 
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.CardArchived,
+                card.Id,
+                userId,
+                includePublicShare: true,
+                detail: $"Restored {card.CardKey}",
+                cancellationToken
+            );
         }
 
         return KanbanAccessHelper.MapCardSummary(card);
@@ -681,6 +745,19 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             .ToListAsync(cancellationToken);
         dbContext.CardActivities.RemoveRange(activities);
 
+        var attachments = await dbContext
+            .CardAttachments.Where(a => a.CardId == cardId)
+            .ToListAsync(cancellationToken);
+        var fileKeysToDelete = attachments
+            .Select(a => (a.StorageKey, a.ThumbnailStorageKey))
+            .ToList();
+        dbContext.CardAttachments.RemoveRange(attachments);
+
+        var cardLinks = await dbContext
+            .CardLinks.Where(l => l.SourceCardId == cardId || l.TargetCardId == cardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardLinks.RemoveRange(cardLinks);
+
         foreach (var checklist in card.Checklists)
         {
             dbContext.CardChecklistItems.RemoveRange(checklist.Items);
@@ -692,6 +769,27 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
         dbContext.Cards.Remove(card);
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var fileKey in fileKeysToDelete)
+        {
+            await fileStorage.DeleteAsync(
+                fileKey.StorageKey,
+                fileKey.ThumbnailStorageKey,
+                CancellationToken.None
+            );
+        }
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardDeleted,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
     }
 
     public async Task<CardChecklistDto> CreateChecklistAsync(
@@ -733,6 +831,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
         dbContext.CardChecklists.Add(checklist);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: checklist.Title,
+            cancellationToken
+        );
+
         return MapChecklist(checklist);
     }
 
@@ -768,6 +878,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
         checklist.Title = request.Title.Trim();
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: checklist.Title,
+            cancellationToken
+        );
+
         return MapChecklist(checklist);
     }
 
@@ -793,6 +915,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
         dbContext.CardChecklistItems.RemoveRange(checklist.Items);
         dbContext.CardChecklists.Remove(checklist);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: "Deleted checklist",
+            cancellationToken
+        );
     }
 
     public async Task<CardChecklistItemDto> CreateChecklistItemAsync(
@@ -856,6 +990,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         dbContext.CardChecklistItems.Add(item);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: item.Title,
+            cancellationToken
+        );
 
         return MapChecklistItem(item, assigneeUsername);
     }
@@ -933,6 +1079,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: item.Title,
+            cancellationToken
+        );
+
         return MapChecklistItem(item, assigneeUsername ?? item.Assignee?.Username);
     }
 
@@ -964,6 +1122,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         dbContext.CardChecklistItems.Remove(item);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ChecklistChanged,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: "Deleted checklist item",
+            cancellationToken
+        );
     }
 
     public async Task<CardCommentDto> CreateCommentAsync(
@@ -1012,6 +1182,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
         );
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CommentChanged,
+            cardId,
+            userId,
+            includePublicShare: false,
+            detail: card.CardKey,
+            cancellationToken
+        );
 
         return new CardCommentDto(
             comment.Id,
@@ -1076,6 +1258,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CommentChanged,
+            cardId,
+            userId,
+            includePublicShare: false,
+            detail: "Edited comment",
+            cancellationToken
+        );
+
         return new CardCommentDto(
             comment.Id,
             comment.CardId,
@@ -1127,6 +1321,18 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
 
         dbContext.CardComments.Remove(comment);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CommentChanged,
+            cardId,
+            userId,
+            includePublicShare: false,
+            detail: "Deleted comment",
+            cancellationToken
+        );
     }
 
     private async Task<Card> RequireCardEditorAsync(
@@ -1214,7 +1420,12 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
                 .ThenInclude(a => a.User)
             .Include(c => c.Checklists)
                 .ThenInclude(cl => cl.Items)
-            .Include(c => c.Comments);
+            .Include(c => c.Comments)
+            .Include(c => c.Attachments)
+            .Include(c => c.OutgoingLinks)
+            .Include(c => c.IncomingLinks)
+                .ThenInclude(l => l.SourceCard)
+                    .ThenInclude(sc => sc.Column);
     }
 
     private IQueryable<Card> LoadCardDetailQuery(bool asNoTracking)
@@ -1226,7 +1437,12 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             .Include(c => c.Comments)
                 .ThenInclude(cm => cm.Author)
             .Include(c => c.Activities)
-                .ThenInclude(a => a.ActorUser);
+                .ThenInclude(a => a.ActorUser)
+            .Include(c => c.Attachments)
+                .ThenInclude(a => a.UploadedByUser)
+            .Include(c => c.OutgoingLinks)
+                .ThenInclude(l => l.TargetCard)
+                    .ThenInclude(tc => tc.Column);
     }
 
     private static CardDetailDto MapCardDetail(Card card)
@@ -1268,6 +1484,27 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             ))
             .ToList();
 
+        var attachments = card
+            .Attachments.OrderByDescending(a => a.CreatedAt)
+            .Select(a => new CardAttachmentDto(
+                a.Id,
+                a.CardId,
+                a.BoardId,
+                a.UploadedByUserId,
+                a.UploadedByUser?.Username ?? "Unknown",
+                a.OriginalFileName,
+                a.ContentType,
+                a.ByteSize,
+                a.IsImage,
+                !string.IsNullOrEmpty(a.ThumbnailStorageKey),
+                card.CoverAttachmentId == a.Id,
+                a.CreatedAt
+            ))
+            .ToList();
+
+        var links = KanbanAccessHelper.MapCardLinks(card);
+        var (isBlocked, activeBlockerCount) = KanbanAccessHelper.ComputeBlockedMetrics(card);
+
         return new CardDetailDto(
             card.Id,
             card.BoardId,
@@ -1284,8 +1521,11 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             card.CompletedAt,
             card.StoryPoints,
             card.CoverColor,
+            card.CoverAttachmentId,
             card.IsArchived,
             card.ArchivedAt,
+            isBlocked,
+            activeBlockerCount,
             card.Labels.Select(l => l.LabelId).ToList(),
             card.Assignees.Select(a => new CardAssigneeDto(a.UserId, a.User?.Username ?? "Unknown"))
                 .OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase)
@@ -1293,6 +1533,8 @@ public sealed class CardService(AppDbContext dbContext) : ICardService
             checklists,
             comments,
             activities,
+            attachments,
+            links,
             card.CreatedAt,
             card.ModifiedAt
         );
