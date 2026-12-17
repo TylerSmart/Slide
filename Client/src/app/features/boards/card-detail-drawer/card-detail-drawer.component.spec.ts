@@ -14,6 +14,8 @@ import { CardDetailDto } from '../../../core/models/card.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
+import { CustomFieldService } from '../../../core/services/custom-field/custom-field.service';
+import { TimeTrackingService } from '../../../core/services/time-tracking/time-tracking.service';
 import { CardDetailDrawerComponent } from './card-detail-drawer.component';
 
 describe('CardDetailDrawerComponent', () => {
@@ -65,6 +67,8 @@ describe('CardDetailDrawerComponent', () => {
     swimlanes: [],
     labels: [{ id: 'l-1', boardId: 'b-1', name: 'Feature', color: '#2563eb' }],
     cards: [],
+    customFields: [],
+    savedViews: [],
   };
 
   const mockCard: CardDetailDto = {
@@ -97,6 +101,9 @@ describe('CardDetailDrawerComponent', () => {
     links: [],
     createdAt: '2026-12-17T00:00:00Z',
     modifiedAt: '2026-12-17T00:00:00Z',
+    customFieldValues: [],
+    timeEntries: [],
+    totalTrackedSeconds: 0,
   };
 
   const mockCardService = {
@@ -127,6 +134,19 @@ describe('CardDetailDrawerComponent', () => {
       providers: [
         { provide: CardService, useValue: mockCardService },
         { provide: CardCollaborationService, useValue: mockCollaborationService },
+        {
+          provide: CustomFieldService,
+          useValue: { setCardValues: vi.fn().mockReturnValue(of([])) },
+        },
+        {
+          provide: TimeTrackingService,
+          useValue: {
+            startTimer: vi.fn().mockReturnValue(of({})),
+            stopTimer: vi.fn().mockReturnValue(of({})),
+            logManualTime: vi.fn().mockReturnValue(of({})),
+            deleteTimeEntry: vi.fn().mockReturnValue(of(undefined)),
+          },
+        },
         { provide: AuthService, useValue: mockAuthService },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: mockSnackBar },

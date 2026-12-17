@@ -78,7 +78,9 @@ public sealed record CardSummaryDto(
     bool IsBlocked,
     int ActiveBlockerCount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    IReadOnlyList<CardCustomFieldValueDto> CustomFieldValues,
+    int TotalTrackedSeconds
 );
 
 public sealed record CardDetailDto(
@@ -110,7 +112,10 @@ public sealed record CardDetailDto(
     IReadOnlyList<CardAttachmentDto> Attachments,
     IReadOnlyList<CardLinkViewDto> Links,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    IReadOnlyList<CardCustomFieldValueDto> CustomFieldValues,
+    IReadOnlyList<CardTimeEntryDto> TimeEntries,
+    int TotalTrackedSeconds
 );
 
 public sealed record CreateCardRequest(

@@ -1,0 +1,195 @@
+<div class="list-table-shell" data-testid="board-list-view">
+  <div class="list-table-scroll">
+    <table class="cards-table" aria-label="Board cards list">
+      <thead>
+        <tr>
+          <th class="col-check">Select</th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('cardKey')">
+              Key
+              @if (sortField() === 'cardKey') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('title')">
+              Title
+              @if (sortField() === 'title') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('column')">
+              Column
+              @if (sortField() === 'column') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('priority')">
+              Priority
+              @if (sortField() === 'priority') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('dueDate')">
+              Due Date
+              @if (sortField() === 'dueDate') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('storyPoints')">
+              Points
+              @if (sortField() === 'storyPoints') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          <th>Assignees</th>
+          <th>
+            <button type="button" class="sort-btn" (click)="setSort('tracked')">
+              Tracked
+              @if (sortField() === 'tracked') {
+                <mat-icon>{{ sortAscending() ? 'arrow_upward' : 'arrow_downward' }}</mat-icon>
+              }
+            </button>
+          </th>
+          @for (field of board().customFields; track field.id) {
+            <th>{{ field.name }}</th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @if (sortedCards().length === 0) {
+          <tr>
+            <td [attr.colspan]="9 + board().customFields.length" class="empty-table-cell">
+              No cards match the active filters.
+            </td>
+          </tr>
+        } @else {
+          @for (card of sortedCards(); track card.id) {
+            <tr
+              [class.selected-row]="selectedCardIds().has(card.id)"
+              data-testid="list-view-row"
+              [attr.data-card-key]="card.cardKey"
+            >
+              <td class="col-check">
+                <mat-checkbox
+                  [checked]="selectedCardIds().has(card.id)"
+                  (click)="$event.stopPropagation()"
+                  (change)="toggleCardSelection.emit({ cardId: card.id, shiftKey: false })"
+                  [attr.aria-label]="'Select ' + card.cardKey"
+                ></mat-checkbox>
+              </td>
+              <td>
+                <button type="button" class="key-link-btn" (click)="openCard.emit(card.cardKey)">
+                  {{ card.cardKey }}
+                </button>
+              </td>
+              <td class="title-cell">
+                <button type="button" class="title-link-btn" (click)="openCard.emit(card.cardKey)">
+                  {{ card.title }}
+                </button>
+                @if (card.isBlocked) {
+                  <span class="blocked-pill">Blocked</span>
+                }
+              </td>
+              <td>
+                @if (canEdit()) {
+                  <select
+                    class="inline-select"
+                    [value]="card.columnId"
+                    (change)="onColumnSelect(card, $any($event.target).value)"
+                    [attr.aria-label]="'Column for ' + card.cardKey"
+                    data-testid="list-col-select"
+                  >
+                    @for (col of orderedColumns(); track col.id) {
+                      <option [value]="col.id" [selected]="col.id === card.columnId">
+                        {{ col.title }}
+                      </option>
+                    }
+                  </select>
+                } @else {
+                  <span>{{ columnTitle(card.columnId) }}</span>
+                }
+              </td>
+              <td>
+                @if (canEdit()) {
+                  <select
+                    class="inline-select"
+                    [value]="card.priority"
+                    (change)="onPrioritySelect(card, $any($event.target).value)"
+                    [attr.aria-label]="'Priority for ' + card.cardKey"
+                    data-testid="list-priority-select"
+                  >
+                    @for (opt of priorityOptions; track opt.value) {
+                      <option [value]="opt.value" [selected]="opt.value === card.priority">
+                        {{ opt.label }}
+                      </option>
+                    }
+                  </select>
+                } @else {
+                  <span>{{ priorityOptions[card.priority].label }}</span>
+                }
+              </td>
+              <td>
+                @if (canEdit()) {
+                  <input
+                    type="date"
+                    class="inline-input"
+                    [value]="toDateInputValue(card.dueDate)"
+                    (change)="onDueDateChange(card, $any($event.target).value)"
+                    [attr.aria-label]="'Due date for ' + card.cardKey"
+                    data-testid="list-due-input"
+                  />
+                } @else {
+                  <span>{{ card.dueDate ? (card.dueDate | date: 'MMM d, y') : '—' }}</span>
+                }
+              </td>
+              <td>
+                @if (canEdit()) {
+                  <input
+                    type="number"
+                    class="inline-input pts-input"
+                    min="0"
+                    max="9999"
+                    [value]="card.storyPoints ?? ''"
+                    (change)="onStoryPointsChange(card, $any($event.target).value)"
+                    [attr.aria-label]="'Story points for ' + card.cardKey"
+                  />
+                } @else {
+                  <span>{{ card.storyPoints ?? '—' }}</span>
+                }
+              </td>
+              <td>
+                @if (card.assignees.length > 0) {
+                  <span class="assignee-text">
+                    @for (a of card.assignees; track a.userId; let last = $last) {
+                      {{ a.username }}
+                      @if (!last) {
+                        ,
+                      }
+                    }
+                  </span>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </td>
+              <td class="tracked-cell">{{ formatDuration(card.totalTrackedSeconds) }}</td>
+              @for (field of board().customFields; track field.id) {
+                <td class="cf-cell">{{ formatCustomFieldValue(card, field) }}</td>
+              }
+            </tr>
+          }
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

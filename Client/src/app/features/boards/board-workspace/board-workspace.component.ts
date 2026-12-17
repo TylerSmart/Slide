@@ -2,8 +2,9 @@ import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cd
 import { DatePipe } from '@angular/common';
 import { DestroyRef, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { debounceTime, switchMap } from 'rxjs';
+import { debounceTime, fromEvent, switchMap } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -22,26 +23,42 @@ import {
   BoardLabelDto,
   BoardRoles,
   BoardSwimlaneDto,
+  BulkCardActionTypes,
   CardDensities,
   CardDensity,
   CardPriorities,
   CardPriority,
   ColumnStages,
+  CustomFieldTypes,
+  SavedBoardViewDto,
 } from '../../../core/models/board.models';
-import { CardDetailDto, CardSummaryDto } from '../../../core/models/card.models';
+import {
+  BulkCardActionRequest,
+  CardDetailDto,
+  CardSummaryDto,
+} from '../../../core/models/card.models';
+import { BoardFilterPreset } from '../../../core/models/workspace.models';
 import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
+import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
+import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { BoardCalendarViewComponent } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
+import { BoardListViewComponent } from '../board-list-view/board-list-view.component';
 import { BoardShareDialogComponent } from '../board-share-dialog/board-share-dialog.component';
 import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-drawer.component';
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
+import { CustomFieldManagerDialogComponent } from '../custom-field-manager-dialog/custom-field-manager-dialog.component';
 import { LabelManagerDialogComponent } from '../label-manager-dialog/label-manager-dialog.component';
+import { ShortcutsHelpDialogComponent } from '../shortcuts-help-dialog/shortcuts-help-dialog.component';
 import { SwimlaneDialogComponent } from '../swimlane-dialog/swimlane-dialog.component';
 
 export type GroupByMode = 'none' | 'custom' | 'priority' | 'assignee' | 'label';
+export type BoardViewMode = 'board' | 'list' | 'calendar';
+export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
 
 interface DropTargetData {
   readonly columnId: string;
@@ -84,6 +101,7 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
     CdkDropList,
     CdkDrag,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -92,6 +110,8 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
     MatSelectModule,
     MatTooltipModule,
     CardDetailDrawerComponent,
+    BoardListViewComponent,
+    BoardCalendarViewComponent,
   ],
   templateUrl: './board-workspace.component.html',
   styleUrl: './board-workspace.component.scss',
@@ -103,6 +123,7 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly boardRealtimeService = inject(BoardRealtimeService);
   private readonly cardCollaborationService = inject(CardCollaborationService);
   private readonly cardService = inject(CardService);
+  private readonly savedViewService = inject(SavedViewService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -118,7 +139,21 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly presenceUsers = this.boardRealtimeService.presence;
   protected readonly coverThumbUrls = signal<Record<string, string>>({});
 
+  protected readonly viewMode = signal<BoardViewMode>('board');
   protected readonly searchQuery = signal('');
+  protected readonly filterPriority = signal<CardPriority | null>(null);
+  protected readonly filterLabelId = signal<string | null>(null);
+  protected readonly filterAssigneeId = signal<string | null>(null);
+  protected readonly filterDueState = signal<DueFilterState>('all');
+  protected readonly showSaveViewComposer = signal(false);
+  protected readonly newSavedViewName = signal('');
+  protected readonly newSavedViewShared = signal(false);
+  protected readonly savedViewBusy = signal(false);
+
+  protected readonly selectionMode = signal(false);
+  protected readonly selectedCardIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly bulkBusy = signal(false);
+
   protected readonly groupBy = signal<GroupByMode>('none');
   protected readonly density = signal<CardDensity>(CardDensities.Comfortable);
   protected readonly mobileActiveColumnId = signal<string | null>(null);
@@ -191,17 +226,68 @@ export class BoardWorkspaceComponent implements OnInit {
       return [];
     }
     const query = this.searchQuery().trim().toLowerCase();
-    const cards = current.cards.filter((c) => !c.isArchived);
-    if (!query) {
-      return cards;
-    }
-    return cards.filter(
-      (c) =>
-        c.title.toLowerCase().includes(query) ||
-        c.cardKey.toLowerCase().includes(query) ||
-        c.assignees.some((a) => a.username.toLowerCase().includes(query)),
+    const prio = this.filterPriority();
+    const labelId = this.filterLabelId();
+    const assigneeId = this.filterAssigneeId();
+    const dueState = this.filterDueState();
+    const doneColIds = new Set(
+      current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
     );
+    const nowMs = Date.now();
+    const sevenDaysMs = nowMs + 7 * 86_400_000;
+
+    return current.cards.filter((c) => {
+      if (c.isArchived) {
+        return false;
+      }
+      if (
+        query &&
+        !c.title.toLowerCase().includes(query) &&
+        !c.cardKey.toLowerCase().includes(query) &&
+        !c.assignees.some((a) => a.username.toLowerCase().includes(query))
+      ) {
+        return false;
+      }
+      if (prio !== null && c.priority !== prio) {
+        return false;
+      }
+      if (labelId && !c.labelIds.includes(labelId)) {
+        return false;
+      }
+      if (assigneeId && !c.assignees.some((a) => a.userId === assigneeId)) {
+        return false;
+      }
+      if (dueState === 'overdue') {
+        if (!c.dueDate || doneColIds.has(c.columnId) || new Date(c.dueDate).getTime() >= nowMs) {
+          return false;
+        }
+      } else if (dueState === 'dueSoon') {
+        if (!c.dueDate || doneColIds.has(c.columnId)) {
+          return false;
+        }
+        const dueMs = new Date(c.dueDate).getTime();
+        if (dueMs < nowMs || dueMs > sevenDaysMs) {
+          return false;
+        }
+      } else if (dueState === 'unscheduled') {
+        if (c.dueDate || c.startDate) {
+          return false;
+        }
+      }
+      return true;
+    });
   });
+
+  protected readonly hasActiveFilters = computed(
+    () =>
+      this.searchQuery().trim().length > 0 ||
+      this.filterPriority() !== null ||
+      this.filterLabelId() !== null ||
+      this.filterAssigneeId() !== null ||
+      this.filterDueState() !== 'all',
+  );
+
+  protected readonly selectedCount = computed(() => this.selectedCardIds().size);
 
   protected readonly swimlaneRows = computed<SwimlaneRowView[]>(() => {
     const current = this.board();
@@ -326,6 +412,12 @@ export class BoardWorkspaceComponent implements OnInit {
           this.loadBoard(this.loadedBoardId, this.loadedCardKey, true);
         }
       });
+
+    if (typeof window !== 'undefined') {
+      fromEvent<KeyboardEvent>(window, 'keydown')
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((event) => this.handleBoardShortcut(event));
+    }
 
     this.destroyRef.onDestroy(() => {
       void this.boardRealtimeService.disconnect();
@@ -739,6 +831,416 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
+  protected openCustomFieldManager(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    const ref = this.dialog.open(CustomFieldManagerDialogComponent, {
+      width: '560px',
+      maxWidth: '95vw',
+      data: {
+        boardId: current.id,
+        customFields: current.customFields,
+        canEdit: this.isOwner(),
+      },
+    });
+
+    ref.afterClosed().subscribe((changed) => {
+      if (changed) {
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
+  protected openShortcutsHelp(): void {
+    this.dialog.open(ShortcutsHelpDialogComponent, {
+      width: '500px',
+      maxWidth: '95vw',
+    });
+  }
+
+  protected clearFilters(): void {
+    this.searchQuery.set('');
+    this.filterPriority.set(null);
+    this.filterLabelId.set(null);
+    this.filterAssigneeId.set(null);
+    this.filterDueState.set('all');
+  }
+
+  protected applySavedView(view: SavedBoardViewDto): void {
+    if (view.viewMode === 'list' || view.viewMode === 'calendar' || view.viewMode === 'board') {
+      this.viewMode.set(view.viewMode);
+    }
+    try {
+      const preset = JSON.parse(view.filterJson) as BoardFilterPreset;
+      this.searchQuery.set(preset.searchQuery ?? '');
+      this.filterPriority.set(preset.priority ?? null);
+      this.filterLabelId.set(preset.labelId ?? null);
+      this.filterAssigneeId.set(preset.assigneeId ?? null);
+      this.filterDueState.set(preset.dueState ?? 'all');
+      if (preset.groupBy) {
+        this.groupBy.set(preset.groupBy);
+      }
+    } catch {
+      this.clearFilters();
+    }
+  }
+
+  protected saveCurrentView(): void {
+    const current = this.board();
+    const name = this.newSavedViewName().trim();
+    if (!current || !name || this.savedViewBusy()) {
+      return;
+    }
+
+    const preset: BoardFilterPreset = {
+      searchQuery: this.searchQuery().trim() || undefined,
+      priority: this.filterPriority(),
+      labelId: this.filterLabelId(),
+      assigneeId: this.filterAssigneeId(),
+      dueState: this.filterDueState(),
+      groupBy: this.groupBy(),
+    };
+
+    this.savedViewBusy.set(true);
+    this.savedViewService
+      .createView(current.id, {
+        name,
+        viewMode: this.viewMode(),
+        filterJson: JSON.stringify(preset),
+        isShared: this.canEdit() && this.newSavedViewShared(),
+      })
+      .subscribe({
+        next: () => {
+          this.savedViewBusy.set(false);
+          this.newSavedViewName.set('');
+          this.newSavedViewShared.set(false);
+          this.showSaveViewComposer.set(false);
+          this.loadBoard(current.id, this.loadedCardKey, true);
+          this.snackBar.open(`Saved view "${name}"`, 'Close', { duration: 2500 });
+        },
+        error: (err) => {
+          this.savedViewBusy.set(false);
+          this.snackBar.open(apiErrorMessage(err, 'Unable to save view.'), 'Close', {
+            duration: 3500,
+          });
+        },
+      });
+  }
+
+  protected deleteSavedView(view: SavedBoardViewDto): void {
+    const current = this.board();
+    if (!current || this.savedViewBusy()) {
+      return;
+    }
+
+    this.savedViewBusy.set(true);
+    this.savedViewService.deleteView(current.id, view.id).subscribe({
+      next: () => {
+        this.savedViewBusy.set(false);
+        this.loadBoard(current.id, this.loadedCardKey, true);
+      },
+      error: (err) => {
+        this.savedViewBusy.set(false);
+        this.snackBar.open(apiErrorMessage(err, 'Unable to delete saved view.'), 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
+  protected toggleSelectionMode(): void {
+    const next = !this.selectionMode();
+    this.selectionMode.set(next);
+    if (!next) {
+      this.selectedCardIds.set(new Set());
+    }
+  }
+
+  protected clearSelection(): void {
+    this.selectedCardIds.set(new Set());
+    this.selectionMode.set(false);
+  }
+
+  protected toggleCardSelection(cardId: string, shiftKey = false): void {
+    if (shiftKey && !this.selectionMode()) {
+      this.selectionMode.set(true);
+    }
+    this.selectedCardIds.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) {
+        next.delete(cardId);
+      } else {
+        next.add(cardId);
+      }
+      return next;
+    });
+  }
+
+  protected onCardClick(event: MouseEvent, card: CardSummaryDto): void {
+    if (event.shiftKey || this.selectionMode()) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.toggleCardSelection(card.id, event.shiftKey);
+    }
+  }
+
+  protected runBulkMove(targetColumnId: string): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.MoveToColumn,
+      targetColumnId,
+    });
+  }
+
+  protected runBulkPriority(priority: CardPriority): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.SetPriority,
+      priority,
+    });
+  }
+
+  protected runBulkAddLabel(labelId: string): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.AddLabel,
+      labelId,
+    });
+  }
+
+  protected runBulkAddAssignee(assigneeUserId: string): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.AddAssignee,
+      assigneeUserId,
+    });
+  }
+
+  protected runBulkArchive(): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.Archive,
+    });
+  }
+
+  protected runBulkDelete(): void {
+    const count = this.selectedCardIds().size;
+    if (count === 0 || !this.canEdit()) {
+      return;
+    }
+
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '400px',
+      data: {
+        title: `Delete ${count} card(s)?`,
+        message: 'Permanently delete the selected cards? This cannot be undone.',
+        confirmText: 'Delete Cards',
+        isDestructive: true,
+      },
+    });
+
+    ref.afterClosed().subscribe((confirmed) => {
+      if (confirmed) {
+        this.executeBulkAction({
+          cardIds: Array.from(this.selectedCardIds()),
+          action: BulkCardActionTypes.Delete,
+        });
+      }
+    });
+  }
+
+  protected onInlineCardUpdate(event: {
+    card: CardSummaryDto;
+    patch: { priority?: CardPriority; dueDate?: string | null; storyPoints?: number | null };
+  }): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    this.cardService
+      .getCard(current.id, event.card.id)
+      .pipe(
+        switchMap((detail) =>
+          this.cardService.updateCard(current.id, event.card.id, {
+            title: detail.title,
+            descriptionMarkdown: detail.descriptionMarkdown,
+            priority: event.patch.priority !== undefined ? event.patch.priority : detail.priority,
+            startDate: detail.startDate,
+            dueDate: event.patch.dueDate !== undefined ? event.patch.dueDate : detail.dueDate,
+            storyPoints:
+              event.patch.storyPoints !== undefined ? event.patch.storyPoints : detail.storyPoints,
+            coverColor: detail.coverColor,
+            labelIds: detail.labelIds,
+            assigneeIds: detail.assignees.map((a) => a.userId),
+          }),
+        ),
+      )
+      .subscribe({
+        next: () => this.loadBoard(current.id, this.loadedCardKey, true),
+        error: (err) =>
+          this.snackBar.open(apiErrorMessage(err, 'Unable to update card.'), 'Close', {
+            duration: 3500,
+          }),
+      });
+  }
+
+  protected onCalendarReschedule(event: {
+    card: CardSummaryDto;
+    startDate: string | null;
+    dueDate: string;
+  }): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    this.cardService
+      .getCard(current.id, event.card.id)
+      .pipe(
+        switchMap((detail) =>
+          this.cardService.updateCard(current.id, event.card.id, {
+            title: detail.title,
+            descriptionMarkdown: detail.descriptionMarkdown,
+            priority: detail.priority,
+            startDate: event.startDate,
+            dueDate: event.dueDate,
+            storyPoints: detail.storyPoints,
+            coverColor: detail.coverColor,
+            labelIds: detail.labelIds,
+            assigneeIds: detail.assignees.map((a) => a.userId),
+          }),
+        ),
+      )
+      .subscribe({
+        next: () => {
+          this.loadBoard(current.id, this.loadedCardKey, true);
+          this.snackBar.open(`Rescheduled ${event.card.cardKey}`, 'Close', { duration: 2500 });
+        },
+        error: (err) =>
+          this.snackBar.open(apiErrorMessage(err, 'Unable to reschedule card.'), 'Close', {
+            duration: 3500,
+          }),
+      });
+  }
+
+  protected visibleFaceCustomFields(
+    card: CardSummaryDto,
+  ): readonly { name: string; value: string }[] {
+    const fields = this.board()?.customFields ?? [];
+    const badges: { name: string; value: string }[] = [];
+
+    for (const field of fields) {
+      if (!field.showOnCardFace) {
+        continue;
+      }
+      const val = card.customFieldValues.find((v) => v.customFieldId === field.id);
+      if (!val) {
+        continue;
+      }
+      let display: string | null;
+      switch (field.fieldType) {
+        case CustomFieldTypes.Number:
+          display = val.numberValue !== null ? String(val.numberValue) : null;
+          break;
+        case CustomFieldTypes.Date:
+          display = val.dateValue ? val.dateValue.slice(0, 10) : null;
+          break;
+        case CustomFieldTypes.Checkbox:
+          display = val.boolValue !== null ? (val.boolValue ? 'Yes' : 'No') : null;
+          break;
+        default:
+          display = val.textValue ?? null;
+          break;
+      }
+      if (display) {
+        badges.push({ name: field.name, value: display });
+      }
+    }
+
+    return badges;
+  }
+
+  protected formatDuration(seconds: number): string {
+    return formatDurationSeconds(seconds);
+  }
+
+  private executeBulkAction(request: BulkCardActionRequest): void {
+    const current = this.board();
+    if (!current || !this.canEdit() || request.cardIds.length === 0 || this.bulkBusy()) {
+      return;
+    }
+
+    this.bulkBusy.set(true);
+    this.cardService.bulkAction(current.id, request).subscribe({
+      next: (res) => {
+        this.bulkBusy.set(false);
+        this.clearSelection();
+        this.loadBoard(current.id, this.loadedCardKey, true);
+        this.snackBar.open(`Updated ${res.affectedCount} card(s)`, 'Close', { duration: 2500 });
+      },
+      error: (err) => {
+        this.bulkBusy.set(false);
+        this.snackBar.open(apiErrorMessage(err, 'Unable to apply bulk action.'), 'Close', {
+          duration: 4000,
+        });
+      },
+    });
+  }
+
+  private handleBoardShortcut(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (this.activeCard() !== null || (this.dialog.openDialogs?.length ?? 0) > 0) {
+      return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+
+    if (event.key === '1') {
+      this.viewMode.set('board');
+    } else if (event.key === '2') {
+      this.viewMode.set('list');
+    } else if (event.key === '3') {
+      this.viewMode.set('calendar');
+    } else if (event.key === 'n' && this.canEdit()) {
+      const firstCol = this.orderedColumns()[0];
+      if (firstCol) {
+        event.preventDefault();
+        this.viewMode.set('board');
+        this.openQuickAdd(firstCol.id);
+      }
+    } else if (event.key === '/') {
+      event.preventDefault();
+      const input = document.querySelector(
+        '[data-testid="card-filter-input"]',
+      ) as HTMLInputElement | null;
+      input?.focus();
+    } else if (event.key === '?') {
+      event.preventDefault();
+      this.openShortcutsHelp();
+    } else if (event.key === 'Escape') {
+      if (this.selectionMode() || this.selectedCount() > 0) {
+        this.clearSelection();
+      } else if (this.showArchivePanel()) {
+        this.showArchivePanel.set(false);
+      }
+    }
+  }
+
   protected toggleArchivePanel(): void {
     const next = !this.showArchivePanel();
     this.showArchivePanel.set(next);
@@ -1061,6 +1563,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.activeCard.set(null);
     if (current) {
       void this.router.navigate(['/boards', current.id]);
+      this.loadBoard(current.id, null, true);
     }
   }
 

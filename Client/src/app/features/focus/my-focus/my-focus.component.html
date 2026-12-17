@@ -1,0 +1,154 @@
+<div class="focus-page" data-testid="my-focus-page">
+  <header class="focus-header">
+    <div>
+      <h1>My Focus</h1>
+      <p class="focus-subtitle">
+        Cross-board work assigned to you (or on solo boards), organized by urgency.
+      </p>
+    </div>
+    <button mat-stroked-button type="button" (click)="loadFocus()" [disabled]="loading()">
+      <mat-icon>refresh</mat-icon>
+      <span>Refresh</span>
+    </button>
+  </header>
+
+  @if (activeTimer(); as timer) {
+    <section class="active-timer-banner" role="status" data-testid="focus-active-timer-banner">
+      <div class="timer-banner-info">
+        <mat-icon class="pulse-icon" aria-hidden="true">timer</mat-icon>
+        <div>
+          <strong>{{ timer.cardKey }}</strong> — {{ timer.cardTitle }}
+          <span class="timer-board-name">({{ timer.boardTitle }})</span>
+        </div>
+      </div>
+      <div class="timer-banner-actions">
+        <span class="elapsed-clock" data-testid="focus-active-timer-elapsed">
+          {{ activeElapsedFormatted() }}
+        </span>
+        <button
+          mat-flat-button
+          color="warn"
+          type="button"
+          (click)="stopActiveTimer()"
+          [disabled]="!!busyCardId()"
+          data-testid="focus-stop-timer-btn"
+        >
+          <mat-icon>stop</mat-icon>
+          <span>Stop Timer</span>
+        </button>
+      </div>
+    </section>
+  }
+
+  @if (loading() && !focusData()) {
+    <div class="focus-loading">
+      <mat-spinner diameter="36"></mat-spinner>
+      <span>Loading your focus queue...</span>
+    </div>
+  } @else if (errorMessage()) {
+    <div class="focus-error" role="alert">{{ errorMessage() }}</div>
+  } @else if (totalFocusCount() === 0) {
+    <div class="focus-empty">
+      <mat-icon aria-hidden="true">done_all</mat-icon>
+      <h2>You're all caught up</h2>
+      <p>No open cards need your attention right now.</p>
+      <a mat-flat-button color="primary" routerLink="/boards">Open Boards Hub</a>
+    </div>
+  } @else {
+    <div class="focus-buckets">
+      @for (bucket of buckets(); track bucket.id) {
+        @if (bucket.items.length > 0) {
+          <section class="focus-bucket" [attr.data-testid]="bucket.testId">
+            <h2 class="bucket-title">
+              <mat-icon aria-hidden="true">{{ bucket.icon }}</mat-icon>
+              <span>{{ bucket.title }}</span>
+              <span class="bucket-count">{{ bucket.items.length }}</span>
+            </h2>
+
+            <div class="focus-cards-list">
+              @for (item of bucket.items; track item.cardId) {
+                <article class="focus-card-row" [attr.data-card-key]="item.cardKey">
+                  <div
+                    class="board-stripe"
+                    [style.background-color]="item.boardAccentColor"
+                    aria-hidden="true"
+                  ></div>
+
+                  <div class="card-main">
+                    <div class="card-top-meta">
+                      <span class="card-key">{{ item.cardKey }}</span>
+                      <span class="board-chip">{{ item.boardTitle }}</span>
+                      <span class="column-chip">{{ item.columnTitle }}</span>
+                      @if (hasPriority(item.priority)) {
+                        <span class="priority-chip">{{ priorityLabel(item.priority) }}</span>
+                      }
+                      @if (item.isBlocked) {
+                        <span class="blocked-chip">Blocked</span>
+                      }
+                    </div>
+
+                    <a
+                      class="focus-card-link"
+                      [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
+                    >
+                      {{ item.title }}
+                    </a>
+
+                    <div class="card-sub-meta">
+                      @if (item.dueDate) {
+                        <span>Due {{ item.dueDate | date: 'MMM d, y' }}</span>
+                      }
+                      @if (item.totalTrackedSeconds > 0) {
+                        <span>Tracked: {{ formatDuration(item.totalTrackedSeconds) }}</span>
+                      }
+                    </div>
+                  </div>
+
+                  <div class="card-quick-actions">
+                    @if (item.hasRunningTimer) {
+                      <button
+                        mat-stroked-button
+                        color="warn"
+                        type="button"
+                        (click)="stopActiveTimer()"
+                        [disabled]="busyCardId() === item.cardId"
+                      >
+                        <mat-icon>stop</mat-icon>
+                        <span>Stop</span>
+                      </button>
+                    } @else {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        (click)="startCardTimer(item)"
+                        [disabled]="busyCardId() === item.cardId"
+                        data-testid="focus-start-timer-btn"
+                      >
+                        <mat-icon>play_arrow</mat-icon>
+                        <span>Timer</span>
+                      </button>
+                    }
+
+                    @if (item.doneColumnId) {
+                      <button
+                        mat-flat-button
+                        color="primary"
+                        type="button"
+                        (click)="markDone(item)"
+                        [disabled]="busyCardId() === item.cardId"
+                        data-testid="focus-mark-done-btn"
+                      >
+                        <mat-icon>check</mat-icon>
+                        <span>Done</span>
+                      </button>
+                    }
+                  </div>
+                </article>
+              }
+            </div>
+          </section>
+        }
+      }
+    </div>
+  }
+</div>

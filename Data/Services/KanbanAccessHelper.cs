@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using App.Core.Boards;
 using App.Core.Cards;
@@ -286,6 +287,67 @@ internal static partial class KanbanAccessHelper
             .ToList();
     }
 
+    public static IReadOnlyList<string> DeserializeFieldOptions(string? optionsJson)
+    {
+        if (string.IsNullOrWhiteSpace(optionsJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<string>>(optionsJson);
+            return parsed is null
+                ? []
+                : parsed
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Select(x => x.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    public static IReadOnlyList<CardCustomFieldValueDto> MapCustomFieldValues(Card card) =>
+        (card.CustomFieldValues ?? [])
+            .OrderBy(v => v.CustomFieldId)
+            .Select(v => new CardCustomFieldValueDto(
+                v.CustomFieldId,
+                v.TextValue,
+                v.NumberValue,
+                v.DateValue,
+                v.BoolValue
+            ))
+            .ToList();
+
+    public static int ComputeTotalTrackedSeconds(Card card)
+    {
+        var entries = card.TimeEntries ?? [];
+        if (entries.Count == 0)
+        {
+            return 0;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var total = 0;
+        foreach (var entry in entries)
+        {
+            if (entry.EndedAt.HasValue)
+            {
+                total += Math.Max(0, entry.DurationSeconds);
+            }
+            else
+            {
+                total += Math.Max(0, (int)Math.Round((now - entry.StartedAt).TotalSeconds));
+            }
+        }
+
+        return total;
+    }
+
     public static CardSummaryDto MapCardSummary(Card card)
     {
         var checklists = card.Checklists ?? [];
@@ -324,7 +386,9 @@ internal static partial class KanbanAccessHelper
             isBlocked,
             activeBlockerCount,
             card.CreatedAt,
-            card.ModifiedAt
+            card.ModifiedAt,
+            MapCustomFieldValues(card),
+            ComputeTotalTrackedSeconds(card)
         );
     }
 

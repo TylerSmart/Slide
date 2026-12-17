@@ -37,6 +37,8 @@ describe('BoardShareDialogComponent', () => {
     swimlanes: [],
     labels: [],
     cards: [],
+    customFields: [],
+    savedViews: [],
   };
 
   const mockSharingService = {

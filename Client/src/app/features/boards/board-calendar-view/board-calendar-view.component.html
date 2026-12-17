@@ -1,0 +1,133 @@
+<div class="calendar-shell" data-testid="board-calendar-view">
+  <header class="calendar-toolbar">
+    <div class="cal-nav-group">
+      <button
+        mat-icon-button
+        type="button"
+        (click)="navigate(-1)"
+        aria-label="Previous period"
+        data-testid="calendar-prev-btn"
+      >
+        <mat-icon>chevron_left</mat-icon>
+      </button>
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="goToToday()"
+        data-testid="calendar-today-btn"
+      >
+        Today
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        (click)="navigate(1)"
+        aria-label="Next period"
+        data-testid="calendar-next-btn"
+      >
+        <mat-icon>chevron_right</mat-icon>
+      </button>
+      <h2 class="cal-title">{{ periodLabel() }}</h2>
+    </div>
+
+    <div class="cal-mode-toggle" role="group" aria-label="Calendar granularity">
+      <button
+        mat-stroked-button
+        type="button"
+        [class.active-mode]="mode() === 'month'"
+        (click)="setMode('month')"
+        data-testid="calendar-mode-month"
+      >
+        Month
+      </button>
+      <button
+        mat-stroked-button
+        type="button"
+        [class.active-mode]="mode() === 'week'"
+        (click)="setMode('week')"
+        data-testid="calendar-mode-week"
+      >
+        Week
+      </button>
+    </div>
+  </header>
+
+  <div class="calendar-body" cdkDropListGroup>
+    <div class="calendar-grid-scroll">
+      <div class="calendar-weekday-row">
+        @for (wd of weekdays; track wd) {
+          <div class="weekday-header">{{ wd }}</div>
+        }
+      </div>
+
+      <div class="calendar-grid" [class.week-mode]="mode() === 'week'">
+        @for (day of days(); track day.isoDate) {
+          <div
+            class="calendar-day-cell"
+            [class.outside-month]="!day.inCurrentMonth && mode() === 'month'"
+            [class.is-today]="day.isToday"
+            cdkDropList
+            [cdkDropListData]="day.isoDate"
+            (cdkDropListDropped)="onDropOnDay($event)"
+            [attr.data-testid]="'calendar-day-' + day.isoDate"
+            [attr.data-date]="day.isoDate"
+          >
+            <div class="day-header">
+              <span class="day-number">{{ day.dayNumber }}</span>
+            </div>
+
+            <div class="day-cards">
+              @for (card of day.cards; track card.id) {
+                <div
+                  class="calendar-card-chip"
+                  [class.is-overdue]="isOverdue(card)"
+                  [class.is-high]="isUrgentOrHigh(card.priority)"
+                  cdkDrag
+                  [cdkDragData]="card"
+                  [cdkDragDisabled]="!canEdit()"
+                  [attr.data-testid]="'calendar-card-' + card.cardKey"
+                >
+                  <button
+                    type="button"
+                    class="calendar-card-btn"
+                    (click)="openCard.emit(card.cardKey)"
+                  >
+                    <span class="chip-key">{{ card.cardKey }}</span>
+                    <span class="chip-title">{{ card.title }}</span>
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+
+    <aside class="unscheduled-strip" aria-label="Unscheduled cards">
+      <h3>Unscheduled ({{ unscheduledCards().length }})</h3>
+      <div class="unscheduled-list" cdkDropList cdkDropListData="">
+        @if (unscheduledCards().length === 0) {
+          <p class="empty-unscheduled">All filtered cards have due or start dates.</p>
+        } @else {
+          @for (card of unscheduledCards(); track card.id) {
+            <div
+              class="unscheduled-chip"
+              cdkDrag
+              [cdkDragData]="card"
+              [cdkDragDisabled]="!canEdit()"
+              [attr.data-testid]="'unscheduled-card-' + card.cardKey"
+            >
+              <button type="button" class="calendar-card-btn" (click)="openCard.emit(card.cardKey)">
+                <span class="chip-key">{{ card.cardKey }}</span>
+                <span class="chip-title">{{ card.title }}</span>
+              </button>
+              @if (canEdit()) {
+                <mat-icon aria-hidden="true" class="drag-hint">drag_indicator</mat-icon>
+              }
+            </div>
+          }
+        }
+      </div>
+    </aside>
+  </div>
+</div>

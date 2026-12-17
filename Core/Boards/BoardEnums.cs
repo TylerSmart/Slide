@@ -57,6 +57,30 @@ public enum CardActivityType
     LinkRemoved = 13,
     MemberAdded = 14,
     MemberRemoved = 15,
+    CustomFieldUpdated = 16,
+    TimeLogged = 17,
+}
+
+public enum CustomFieldType
+{
+    Text = 0,
+    Number = 1,
+    Dropdown = 2,
+    Date = 3,
+    Checkbox = 4,
+    Url = 5,
+}
+
+public enum BulkCardActionType
+{
+    MoveToColumn = 0,
+    SetPriority = 1,
+    AddLabel = 2,
+    RemoveLabel = 3,
+    AddAssignee = 4,
+    RemoveAssignee = 5,
+    Archive = 6,
+    Delete = 7,
 }
 
 public enum CardLinkType

@@ -44,6 +44,8 @@ describe('BoardService', () => {
     swimlanes: [],
     labels: [],
     cards: [],
+    customFields: [],
+    savedViews: [],
   };
 
   beforeEach(() => {

@@ -54,6 +54,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<CardLink> CardLinks => Set<CardLink>();
 
+    public DbSet<BoardCustomField> BoardCustomFields => Set<BoardCustomField>();
+
+    public DbSet<CardCustomFieldValue> CardCustomFieldValues => Set<CardCustomFieldValue>();
+
+    public DbSet<CardTimeEntry> CardTimeEntries => Set<CardTimeEntry>();
+
+    public DbSet<SavedBoardView> SavedBoardViews => Set<SavedBoardView>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

@@ -143,4 +143,11 @@ public interface ICardService
         Guid commentId,
         CancellationToken cancellationToken = default
     );
+
+    Task<BulkCardActionResultDto> BulkActionAsync(
+        Guid userId,
+        Guid boardId,
+        BulkCardActionRequest request,
+        CancellationToken cancellationToken = default
+    );
 }

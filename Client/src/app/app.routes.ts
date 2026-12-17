@@ -45,6 +45,11 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'focus',
+        loadComponent: () =>
+          import('./features/focus/my-focus/my-focus.component').then((m) => m.MyFocusComponent),
+      },
+      {
         path: 'boards/:boardId',
         loadComponent: () =>
           import('./features/boards/board-workspace/board-workspace.component').then(

@@ -539,3 +539,81 @@
   color: var(--mat-sys-primary);
   flex-shrink: 0;
 }
+
+.cf-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.cf-checkbox-item {
+  padding: 0.35rem 0;
+}
+
+.time-total-chip {
+  margin-left: 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.manual-time-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mins-field {
+  width: 110px;
+}
+
+.grow-field {
+  flex: 1 1 160px;
+}
+
+.time-entry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.time-entry-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.38rem 0.6rem;
+  border-radius: 0.55rem;
+  background: var(--mat-sys-surface-container-low);
+  font-size: 0.84rem;
+}
+
+.time-entry-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.time-entry-duration {
+  font-weight: 600;
+  color: var(--mat-sys-primary);
+}
+
+.manual-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+}
+
+.time-entry-note {
+  color: var(--mat-sys-on-surface-variant);
+}

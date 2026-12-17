@@ -1,0 +1,151 @@
+<div class="palette-shell" data-testid="command-palette-dialog">
+  @if (!quickCreateOpen()) {
+    <div class="palette-search-bar">
+      <mat-icon aria-hidden="true">search</mat-icon>
+      <input
+        #searchInput
+        type="text"
+        class="palette-input"
+        [value]="query()"
+        (input)="onSearchInput($any($event.target).value)"
+        (keydown)="onKeyDown($event)"
+        placeholder="Search boards, cards, comments, custom fields..."
+        aria-label="Global command palette search"
+        data-testid="command-palette-input"
+      />
+      @if (loading()) {
+        <mat-spinner diameter="20"></mat-spinner>
+      }
+      <button
+        mat-icon-button
+        type="button"
+        (click)="dialogRef.close()"
+        aria-label="Close command palette"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+
+    <mat-dialog-content class="palette-results">
+      @for (entry of entries(); track $index; let idx = $index) {
+        @if (entry.kind === 'action') {
+          <button
+            type="button"
+            class="palette-row"
+            [class.is-active]="selectedIndex() === idx"
+            (click)="activateEntry(entry)"
+            data-testid="command-palette-item"
+          >
+            <mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon>
+            <div class="row-copy">
+              <span class="row-title">{{ entry.label }}</span>
+              <span class="row-subtitle">{{ entry.subtitle }}</span>
+            </div>
+            <span class="row-tag">Action</span>
+          </button>
+        } @else if (entry.kind === 'board') {
+          <button
+            type="button"
+            class="palette-row"
+            [class.is-active]="selectedIndex() === idx"
+            (click)="activateEntry(entry)"
+            data-testid="command-palette-item"
+          >
+            <span
+              class="board-dot"
+              [style.background-color]="entry.board.accentColor"
+              aria-hidden="true"
+            ></span>
+            <div class="row-copy">
+              <span class="row-title">{{ entry.board.title }}</span>
+              <span class="row-subtitle">{{ entry.board.keyPrefix }}</span>
+            </div>
+            <span class="row-tag">Board</span>
+          </button>
+        } @else {
+          <button
+            type="button"
+            class="palette-row"
+            [class.is-active]="selectedIndex() === idx"
+            (click)="activateEntry(entry)"
+            data-testid="command-palette-item"
+          >
+            <span
+              class="board-dot"
+              [style.background-color]="entry.card.boardAccentColor"
+              aria-hidden="true"
+            ></span>
+            <div class="row-copy">
+              <span class="row-title">
+                <span class="card-key">{{ entry.card.cardKey }}</span>
+                {{ entry.card.title }}
+              </span>
+              <span class="row-subtitle">
+                {{ entry.card.boardTitle }} / {{ entry.card.columnTitle }}
+                @if (entry.card.matchSnippet) {
+                  — {{ entry.card.matchSnippet }}
+                }
+              </span>
+            </div>
+            <span class="row-tag">{{ entry.card.matchReason }}</span>
+          </button>
+        }
+      }
+    </mat-dialog-content>
+  } @else {
+    <div class="quick-create-panel" data-testid="palette-quick-create">
+      <div class="quick-create-header">
+        <h2>Quick Create Card</h2>
+        <button
+          mat-icon-button
+          type="button"
+          (click)="quickCreateOpen.set(false)"
+          aria-label="Back"
+        >
+          <mat-icon>arrow_back</mat-icon>
+        </button>
+      </div>
+
+      <label class="qc-label">
+        <span>Board</span>
+        <select
+          class="qc-select"
+          [value]="selectedBoardId()"
+          (change)="selectedBoardId.set($any($event.target).value)"
+          data-testid="palette-qc-board"
+        >
+          @for (b of quickBoards(); track b.id) {
+            <option [value]="b.id" [selected]="b.id === selectedBoardId()">{{ b.title }}</option>
+          }
+        </select>
+      </label>
+
+      <label class="qc-label">
+        <span>Card title</span>
+        <input
+          type="text"
+          class="qc-input"
+          [value]="quickCardTitle()"
+          (input)="quickCardTitle.set($any($event.target).value)"
+          (keydown.enter)="$event.preventDefault(); submitQuickCreate()"
+          placeholder="What needs to be done?"
+          data-testid="palette-qc-title"
+        />
+      </label>
+
+      <div class="qc-actions">
+        <button mat-button type="button" (click)="quickCreateOpen.set(false)">Cancel</button>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="!selectedBoardId() || !quickCardTitle().trim() || quickCreating()"
+          (click)="submitQuickCreate()"
+          data-testid="palette-qc-submit"
+        >
+          Create Card
+        </button>
+      </div>
+    </div>
+  }
+</div>

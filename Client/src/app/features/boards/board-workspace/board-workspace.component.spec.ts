@@ -18,6 +18,7 @@ import { BoardRealtimeService } from '../../../core/services/board-realtime/boar
 import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
+import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
 describe('BoardWorkspaceComponent', () => {
@@ -105,8 +106,12 @@ describe('BoardWorkspaceComponent', () => {
         activeBlockerCount: 1,
         createdAt: '',
         modifiedAt: '',
+        customFieldValues: [],
+        totalTrackedSeconds: 0,
       },
     ],
+    customFields: [],
+    savedViews: [],
   };
 
   const mockBoardService = {
@@ -149,6 +154,10 @@ describe('BoardWorkspaceComponent', () => {
         },
         { provide: BoardService, useValue: mockBoardService },
         { provide: CardService, useValue: mockCardService },
+        {
+          provide: SavedViewService,
+          useValue: { createView: vi.fn(), deleteView: vi.fn() },
+        },
         { provide: BoardRealtimeService, useValue: mockRealtimeService },
         { provide: CardCollaborationService, useValue: mockCollaborationService },
         { provide: MatDialog, useValue: mockDialog },

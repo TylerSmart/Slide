@@ -4,6 +4,7 @@ using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Push;
 using App.Core.Realtime;
+using App.Core.Workspace;
 using App.Data.Auditing;
 using App.Data.Services;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +68,10 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IBoardSharingService, BoardSharingService>();
         services.AddScoped<ICardService, CardService>();
         services.AddScoped<ICardCollaborationService, CardCollaborationService>();
+        services.AddScoped<ICustomFieldService, CustomFieldService>();
+        services.AddScoped<ITimeTrackingService, TimeTrackingService>();
+        services.AddScoped<ISavedBoardViewService, SavedBoardViewService>();
+        services.AddScoped<IWorkspaceQueryService, WorkspaceQueryService>();
 
         if (
             string.Equals(

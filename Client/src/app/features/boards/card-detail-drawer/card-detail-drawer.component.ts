@@ -1,5 +1,15 @@
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -19,6 +29,7 @@ import {
   CardLinkDirections,
   CardPriorities,
   CardPriority,
+  CustomFieldTypes,
 } from '../../../core/models/board.models';
 import {
   CardAttachmentDto,
@@ -27,10 +38,16 @@ import {
   CardCommentDto,
   CardDetailDto,
   CardSummaryDto,
+  CardTimeEntryDto,
 } from '../../../core/models/card.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
+import { CustomFieldService } from '../../../core/services/custom-field/custom-field.service';
+import {
+  TimeTrackingService,
+  formatDurationSeconds,
+} from '../../../core/services/time-tracking/time-tracking.service';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 
@@ -49,6 +66,13 @@ function fromDateInputValue(dateStr: string): string | null {
     return null;
   }
   return `${trimmed}T12:00:00.000Z`;
+}
+
+interface CustomFieldDraft {
+  readonly textValue: string;
+  readonly numberValue: string;
+  readonly dateValue: string;
+  readonly boolValue: boolean | null;
 }
 
 @Component({
@@ -75,9 +99,12 @@ export class CardDetailDrawerComponent {
   private readonly fb = inject(FormBuilder);
   private readonly cardService = inject(CardService);
   private readonly collaborationService = inject(CardCollaborationService);
+  private readonly customFieldService = inject(CustomFieldService);
+  private readonly timeTrackingService = inject(TimeTrackingService);
   private readonly authService = inject(AuthService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly board = input.required<BoardDetailDto>();
   readonly card = input.required<CardDetailDto>();
@@ -122,6 +149,11 @@ export class CardDetailDrawerComponent {
   protected readonly newCommentBody = signal('');
   protected readonly editingCommentId = signal<string | null>(null);
   protected readonly editingCommentBody = signal('');
+  protected readonly customFieldTypeConstants = CustomFieldTypes;
+  protected readonly fieldDrafts = signal<Record<string, CustomFieldDraft>>({});
+  protected readonly manualMinutesDraft = signal('');
+  protected readonly manualNoteDraft = signal('');
+  protected readonly nowTickMs = signal(Date.now());
 
   protected readonly availableLinkTargets = computed(() =>
     this.boardCards()
@@ -154,9 +186,47 @@ export class CardDetailDrawerComponent {
   protected readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? '');
   protected readonly isBoardOwner = computed(() => this.board().role === BoardRoles.Owner);
 
+  protected readonly runningEntry = computed(
+    () =>
+      this.card().timeEntries.find((t) => !t.endedAt && t.userId === this.currentUserId()) ?? null,
+  );
+
+  protected readonly runningElapsedFormatted = computed(() => {
+    const running = this.runningEntry();
+    if (!running) {
+      return '';
+    }
+    const elapsed = Math.max(
+      0,
+      Math.floor((this.nowTickMs() - new Date(running.startedAt).getTime()) / 1000),
+    );
+    return formatDurationSeconds(elapsed);
+  });
+
+  protected readonly totalTrackedFormatted = computed(() => {
+    const current = this.card();
+    let total = current.totalTrackedSeconds;
+    const running = this.runningEntry();
+    if (running) {
+      const serverElapsed = Math.max(0, running.durationSeconds);
+      const clientElapsed = Math.max(
+        0,
+        Math.floor((this.nowTickMs() - new Date(running.startedAt).getTime()) / 1000),
+      );
+      total = Math.max(0, total - serverElapsed + clientElapsed);
+    }
+    return formatDurationSeconds(total);
+  });
+
   constructor() {
+    const tickId = setInterval(() => {
+      this.nowTickMs.set(Date.now());
+    }, 1000);
+    this.destroyRef.onDestroy(() => clearInterval(tickId));
+
     effect(() => {
       const current = this.card();
+      const customFields = this.board().customFields;
       this.form.reset({
         title: current.title,
         descriptionMarkdown: current.descriptionMarkdown ?? '',
@@ -173,6 +243,18 @@ export class CardDetailDrawerComponent {
       }
       this.selectedLabelIds.set([...current.labelIds]);
       this.selectedAssigneeIds.set(current.assignees.map((a) => a.userId));
+      const drafts: Record<string, CustomFieldDraft> = {};
+      for (const field of customFields) {
+        const existing = current.customFieldValues.find((v) => v.customFieldId === field.id);
+        drafts[field.id] = {
+          textValue: existing?.textValue ?? '',
+          numberValue:
+            existing && existing.numberValue !== null ? String(existing.numberValue) : '',
+          dateValue: existing ? toDateInputValue(existing.dateValue) : '',
+          boolValue: existing?.boolValue ?? null,
+        };
+      }
+      this.fieldDrafts.set(drafts);
       this.errorMessage.set(null);
       this.loadImageThumbnails(current);
     });
@@ -712,6 +794,198 @@ export class CardDetailDrawerComponent {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  protected formatDuration(seconds: number): string {
+    return formatDurationSeconds(seconds);
+  }
+
+  protected setFieldText(fieldId: string, textValue: string): void {
+    this.fieldDrafts.update((prev) => ({
+      ...prev,
+      [fieldId]: {
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        textValue,
+      },
+    }));
+  }
+
+  protected setFieldNumber(fieldId: string, numberValue: string): void {
+    this.fieldDrafts.update((prev) => ({
+      ...prev,
+      [fieldId]: {
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        numberValue,
+      },
+    }));
+  }
+
+  protected setFieldDate(fieldId: string, dateValue: string): void {
+    this.fieldDrafts.update((prev) => ({
+      ...prev,
+      [fieldId]: {
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        dateValue,
+      },
+    }));
+  }
+
+  protected setFieldBool(fieldId: string, boolValue: boolean): void {
+    this.fieldDrafts.update((prev) => ({
+      ...prev,
+      [fieldId]: {
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        boolValue,
+      },
+    }));
+  }
+
+  protected saveCustomFields(): void {
+    const fields = this.board().customFields;
+    if (!this.canEdit() || fields.length === 0 || this.busySubAction()) {
+      return;
+    }
+
+    const drafts = this.fieldDrafts();
+    const values = fields.map((field) => {
+      const d = drafts[field.id] ?? {
+        textValue: '',
+        numberValue: '',
+        dateValue: '',
+        boolValue: null,
+      };
+      switch (field.fieldType) {
+        case CustomFieldTypes.Number: {
+          const trimmed = d.numberValue.trim();
+          const parsed = trimmed === '' ? null : Number(trimmed);
+          return {
+            customFieldId: field.id,
+            numberValue: parsed !== null && !Number.isNaN(parsed) ? parsed : null,
+          };
+        }
+        case CustomFieldTypes.Date:
+          return {
+            customFieldId: field.id,
+            dateValue: fromDateInputValue(d.dateValue),
+          };
+        case CustomFieldTypes.Checkbox:
+          return {
+            customFieldId: field.id,
+            boolValue: d.boolValue,
+          };
+        default:
+          return {
+            customFieldId: field.id,
+            textValue: d.textValue.trim() ? d.textValue.trim() : null,
+          };
+      }
+    });
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.customFieldService.setCardValues(this.board().id, this.card().id, { values }).subscribe({
+      next: () => {
+        this.busySubAction.set(false);
+        this.snackBar.open('Saved custom fields', 'Close', { duration: 2500 });
+        this.reloadCard();
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to save custom fields.'));
+      },
+    });
+  }
+
+  protected toggleCardTimer(): void {
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+
+    const board = this.board();
+    const card = this.card();
+    const running = this.runningEntry();
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+
+    if (running) {
+      this.timeTrackingService.stopTimer(board.id, card.id, running.id).subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to stop timer.'));
+        },
+      });
+      return;
+    }
+
+    this.timeTrackingService
+      .startTimer(board.id, card.id, undefined, {
+        boardTitle: board.title,
+        cardKey: card.cardKey,
+        cardTitle: card.title,
+      })
+      .subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to start timer.'));
+        },
+      });
+  }
+
+  protected logManualTime(): void {
+    const mins = Number(this.manualMinutesDraft());
+    if (!this.canEdit() || Number.isNaN(mins) || mins < 1 || this.busySubAction()) {
+      return;
+    }
+
+    const durationSeconds = Math.round(mins * 60);
+    const note = this.manualNoteDraft().trim() || null;
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.timeTrackingService
+      .logManualTime(this.board().id, this.card().id, { durationSeconds, note })
+      .subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.manualMinutesDraft.set('');
+          this.manualNoteDraft.set('');
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to log manual time.'));
+        },
+      });
+  }
+
+  protected canDeleteTimeEntry(entry: CardTimeEntryDto): boolean {
+    return this.isBoardOwner() || (this.canEdit() && entry.userId === this.currentUserId());
+  }
+
+  protected deleteTimeEntry(entryId: string): void {
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+
+    this.busySubAction.set(true);
+    this.timeTrackingService.deleteTimeEntry(this.board().id, this.card().id, entryId).subscribe({
+      next: () => {
+        this.busySubAction.set(false);
+        this.reloadCard();
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to delete time entry.'));
+      },
+    });
+  }
+
   private uploadFiles(files: readonly File[]): void {
     if (files.length === 0) {
       return;
@@ -755,9 +1029,12 @@ export class CardDetailDrawerComponent {
   }
 
   private reloadCard(): void {
-    this.cardService.getCard(this.board().id, this.card().id).subscribe({
-      next: (fresh) => this.cardUpdated.emit(fresh),
-      error: (err) => this.errorMessage.set(apiErrorMessage(err, 'Unable to refresh card.')),
-    });
+    this.cardService
+      .getCard(this.board().id, this.card().id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fresh) => this.cardUpdated.emit(fresh),
+        error: (err) => this.errorMessage.set(apiErrorMessage(err, 'Unable to refresh card.')),
+      });
   }
 }

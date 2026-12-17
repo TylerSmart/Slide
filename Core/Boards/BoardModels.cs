@@ -104,7 +104,9 @@ public sealed record BoardDetailDto(
     IReadOnlyList<BoardColumnDto> Columns,
     IReadOnlyList<BoardSwimlaneDto> Swimlanes,
     IReadOnlyList<BoardLabelDto> Labels,
-    IReadOnlyList<CardSummaryDto> Cards
+    IReadOnlyList<CardSummaryDto> Cards,
+    IReadOnlyList<BoardCustomFieldDto> CustomFields,
+    IReadOnlyList<SavedBoardViewDto> SavedViews
 );
 
 public sealed record FocusCardPreviewDto(

@@ -1,0 +1,144 @@
+:host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.list-table-shell {
+  width: 100%;
+  background: var(--mat-sys-surface-container);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.85rem;
+  overflow: hidden;
+}
+
+.list-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.cards-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 780px;
+  font-size: 0.86rem;
+
+  th,
+  td {
+    padding: 0.55rem 0.7rem;
+    text-align: left;
+    border-bottom: 1px solid var(--mat-sys-outline-variant);
+    vertical-align: middle;
+  }
+
+  thead th {
+    background: var(--mat-sys-surface-container-high);
+    font-weight: 600;
+    color: var(--mat-sys-on-surface-variant);
+    white-space: nowrap;
+  }
+
+  tbody tr:hover {
+    background: var(--mat-sys-surface-container-low);
+  }
+
+  tbody tr.selected-row {
+    background: color-mix(in srgb, var(--mat-sys-primary-container) 35%, transparent);
+  }
+}
+
+.col-check {
+  width: 48px;
+  text-align: center;
+}
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 15px;
+    width: 15px;
+    height: 15px;
+  }
+}
+
+.key-link-btn,
+.title-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--mat-sys-on-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+    color: var(--mat-sys-primary);
+  }
+}
+
+.key-link-btn {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  font-size: 0.78rem;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+}
+
+.title-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 190px;
+}
+
+.title-link-btn {
+  font-weight: 500;
+}
+
+.blocked-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.1rem 0.4rem;
+  border-radius: 999px;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+}
+
+.inline-select,
+.inline-input {
+  padding: 0.28rem 0.45rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font-size: 0.82rem;
+}
+
+.pts-input {
+  width: 68px;
+}
+
+.tracked-cell,
+.cf-cell {
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.empty-table-cell {
+  text-align: center !important;
+  padding: 2rem !important;
+  color: var(--mat-sys-on-surface-variant);
+}
