@@ -1,6 +1,6 @@
 # OIDC & OAuth2 Authentication Setup Guide
 
-This guide explains how to configure external OpenID Connect (OIDC) and OAuth 2.0 authentication providers (such as **Google**, **Authentik**, **Keycloak**, or **Microsoft Entra ID**) for FullStackTemplate when deploying with Docker on a home server, VPS, or cloud host.
+This guide explains how to configure external OpenID Connect (OIDC) and OAuth 2.0 authentication providers (such as **Google**, **Authentik**, **Keycloak**, or **Microsoft Entra ID**) for Slide when deploying with Docker on a home server, VPS, or cloud host.
 
 ---
 
@@ -8,7 +8,7 @@ This guide explains how to configure external OpenID Connect (OIDC) and OAuth 2.
 
 - [OIDC \& OAuth2 Authentication Setup Guide](#oidc--oauth2-authentication-setup-guide)
   - [Table of Contents](#table-of-contents)
-  - [How OIDC Authentication Works in FullStackTemplate](#how-oidc-authentication-works-in-fullstacktemplate)
+  - [How OIDC Authentication Works in Slide](#how-oidc-authentication-works-in-slide)
   - [Step-by-Step Guide: Google OAuth 2.0](#step-by-step-guide-google-oauth-20)
     - [Prerequisites](#prerequisites)
     - [Step 1: Create a Google Cloud Project](#step-1-create-a-google-cloud-project)
@@ -32,18 +32,18 @@ This guide explains how to configure external OpenID Connect (OIDC) and OAuth 2.
 
 ---
 
-## How OIDC Authentication Works in FullStackTemplate
+## How OIDC Authentication Works in Slide
 
-FullStackTemplate supports both local email/password registration and external OIDC identity providers.
+Slide supports both local email/password registration and external OIDC identity providers.
 
 When OIDC is enabled:
 1. The frontend queries `/api/auth/providers` to check available sign-in options.
 2. Clicking **"Sign in with [Provider]"** redirects the user to your provider's authorization page.
 3. Upon authentication, the provider redirects back to `/login/callback` with an authorization code.
-4. FullStackTemplate securely exchanges the code with the provider for an ID token, retrieves the user's profile (`email`, `name`, `sub`), and:
+4. Slide securely exchanges the code with the provider for an ID token, retrieves the user's profile (`email`, `name`, `sub`), and:
    - **Links existing accounts** if a local account already exists with the matching email address.
    - **Applies `Authentication:Registration:Mode`** (`FirstUserOnly` default in Production, `InviteOnly`, `Disabled`, or `Open`) before auto-provisioning a brand-new user. Unless public registration is open, the user's email must be in `Authentication:Registration:AllowedEmails` or they must sign in via an admin-issued single-use `?invite=...` link.
-5. Issues a secure JWT session token for FullStackTemplate.
+5. Issues a secure JWT session token for Slide.
 
 ---
 
@@ -51,7 +51,7 @@ When OIDC is enabled:
 
 ### Prerequisites
 - A Google account.
-- Your public domain name or local address where FullStackTemplate is hosted (e.g. `https://diagrams.yourdomain.com` or `http://localhost:62949`).
+- Your public domain name or local address where Slide is hosted (e.g. `https://slide.yourdomain.com` or `http://localhost:59035`).
 
 ---
 
@@ -59,7 +59,7 @@ When OIDC is enabled:
 
 1. Navigate to the [Google Cloud Console](https://console.cloud.google.com/).
 2. Click the project dropdown at the top of the page and select **New Project**.
-3. Name your project (e.g., `FullStackTemplate`) and click **Create**.
+3. Name your project (e.g., `Slide`) and click **Create**.
 4. Make sure your newly created project is selected in the top bar.
 
 ---
@@ -72,7 +72,7 @@ When OIDC is enabled:
    - **Internal**: Only users within your Google Workspace organization can sign in.
 3. Click **Create**.
 4. Fill in the required application details:
-   - **App name**: `FullStackTemplate`
+   - **App name**: `Slide`
    - **User support email**: Your email address
    - **Developer contact information**: Your email address
 5. Click **Save and Continue**.
@@ -93,17 +93,17 @@ When OIDC is enabled:
 1. In the left menu, select **APIs & Services** > **Credentials**.
 2. Click **+ Create Credentials** at the top and choose **OAuth client ID**.
 3. Under **Application type**, choose **Web application**.
-4. Set a name (e.g., `FullStackTemplate Web Client`).
+4. Set a name (e.g., `Slide Web Client`).
 5. Under **Authorized JavaScript origins**, click **+ Add URI** and enter your instance URL (without trailing slash):
    ```text
-   https://diagrams.yourdomain.com
+   https://slide.yourdomain.com
    ```
-   *(For local testing: `http://localhost:62949`)*
+   *(For local testing: `http://localhost:59035`)*
 6. Under **Authorized redirect URIs**, click **+ Add URI** and enter your callback URL:
    ```text
-   https://diagrams.yourdomain.com/login/callback
+   https://slide.yourdomain.com/login/callback
    ```
-   *(For local testing: `http://localhost:62949/login/callback`)*
+   *(For local testing: `http://localhost:59035/login/callback`)*
 7. Click **Create**.
 8. A modal will display your **Client ID** and **Client Secret**. Copy both values for the next step.
 
@@ -126,7 +126,7 @@ In ASP.NET Core, nested configuration properties are specified in environment va
 | `Authentication__Oidc__AuthorizationEndpoint` | Provider authorization URL | `https://accounts.google.com/o/oauth2/v2/auth` |
 | `Authentication__Oidc__TokenEndpoint` | Provider token exchange URL | `https://oauth2.googleapis.com/token` |
 | `Authentication__Oidc__UserInfoEndpoint` | Provider user info URL | `https://openidconnect.googleapis.com/v1/userinfo` |
-| `Authentication__Jwt__Secret` | Cryptographic secret for FullStackTemplate JWTs | *At least 32 random characters* |
+| `Authentication__Jwt__Secret` | Cryptographic secret for Slide JWTs | *At least 32 random characters* |
 
 ---
 
@@ -135,25 +135,25 @@ In ASP.NET Core, nested configuration properties are specified in environment va
 Here is an example `docker-compose.yml` configuration configured for Google OIDC:
 
 ```yaml
-name: full-stack-template-prod
+name: slide-prod
 
 services:
   api:
-    image: ghcr.io/tylersmart/fullstacktemplate:latest
-    container_name: full-stack-template-api
+    image: ghcr.io/tylersmart/slide:latest
+    container_name: slide-api
     restart: unless-stopped
     ports:
-      # Maps a randomized external host port (e.g. 62949) to internal container port 8080
-      - "${APP_PORT:-62949}:8080"
+      # Maps a randomized external host port (e.g. 59035) to internal container port 8080
+      - "${APP_PORT:-59035}:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: "8080"
-      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=FullStackTemplate;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Slide;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;"
 
       # JWT Session Secret (Must be at least 32 characters)
       Authentication__Jwt__Secret: "${JWT_SECRET}"
-      Authentication__Jwt__Issuer: "FullStackTemplate"
-      Authentication__Jwt__Audience: "FullStackTemplate"
+      Authentication__Jwt__Issuer: "Slide"
+      Authentication__Jwt__Audience: "Slide"
       Authentication__Jwt__ExpirationMinutes: 1440
 
       # Google OIDC Configuration
@@ -172,7 +172,7 @@ services:
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: full-stack-template-sqlserver
+    container_name: slide-sqlserver
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
@@ -205,11 +205,11 @@ Place a `.env` file alongside `docker-compose.yml`:
 # Database password
 MSSQL_SA_PASSWORD=YourStrongDatabasePassword123!_MustIncludeCapsAndSpecial
 
-# FullStackTemplate JWT signing key (generate a random 32+ character string)
+# Slide JWT signing key (generate a random 32+ character string)
 JWT_SECRET=ReplaceWithAStrongSecretKeyAtLeast32CharactersLong!
 
 # Randomized Host Port (assigned per-app so multiple apps don't collide on the same server)
-APP_PORT=62949
+APP_PORT=59035
 
 # Google OAuth Credentials
 GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
@@ -227,7 +227,7 @@ docker compose up -d
 
 Most external identity providers (including Google) require HTTPS for redirect URIs outside of `localhost`.
 
-When placing FullStackTemplate behind a reverse proxy (such as **Nginx**, **Caddy**, **Traefik**, or **Nginx Proxy Manager**), ensure the proxy forwards the standard proxy headers:
+When placing Slide behind a reverse proxy (such as **Nginx**, **Caddy**, **Traefik**, or **Nginx Proxy Manager**), ensure the proxy forwards the standard proxy headers:
 
 - `X-Forwarded-For`
 - `X-Forwarded-Proto` (`https`)
@@ -235,8 +235,8 @@ When placing FullStackTemplate behind a reverse proxy (such as **Nginx**, **Cadd
 
 ### Caddy Example:
 ```caddy
-diagrams.yourdomain.com {
-    reverse_proxy localhost:62949
+slide.yourdomain.com {
+    reverse_proxy localhost:59035
 }
 ```
 
@@ -244,12 +244,12 @@ diagrams.yourdomain.com {
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name diagrams.yourdomain.com;
+    server_name slide.yourdomain.com;
 
     # SSL configuration...
 
     location / {
-        proxy_pass http://localhost:62949;
+        proxy_pass http://localhost:59035;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -266,7 +266,7 @@ server {
 ## Other Common OIDC Providers
 
 ### Authentik
-- **Authority**: `https://authentik.yourdomain.com/application/o/fullstacktemplate/`
+- **Authority**: `https://authentik.yourdomain.com/application/o/slide/`
 - **Authorization Endpoint**: `https://authentik.yourdomain.com/application/o/authorize/`
 - **Token Endpoint**: `https://authentik.yourdomain.com/application/o/token/`
 - **UserInfo Endpoint**: `https://authentik.yourdomain.com/application/o/userinfo/`
@@ -299,4 +299,4 @@ server {
 - **Fix**: Ensure `Authentication__Oidc__Scope` contains `openid profile email`.
 
 ### Can I still use local accounts when OIDC is enabled?
-- **Yes**: Local email/password registration and authentication remain fully supported alongside OIDC. If an existing local user logs in with a Google account using the exact same email address, FullStackTemplate automatically links the Google identity to their existing account.
+- **Yes**: Local email/password registration and authentication remain fully supported alongside OIDC. If an existing local user logs in with a Google account using the exact same email address, Slide automatically links the Google identity to their existing account.

@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AspNetCoreHostingModel>InProcess</AspNetCoreHostingModel>
     <SpaDist>..\Client\dist\App.Client\browser\</SpaDist>
-    <UserSecretsId>cc25ef0a-583f-4af9-867c-082e0534c235</UserSecretsId>
+    <UserSecretsId>c857d914-af13-4022-a46d-bd10007fdc8d</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

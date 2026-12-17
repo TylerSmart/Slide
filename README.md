@@ -1,21 +1,17 @@
-<p align="center">
-  <img src="docs/branding/social-banner-1280x640.svg" alt="FullStackTemplate — Self-hosted .NET 10, Angular 22 &amp; Material 3 starter template" width="100%" />
-</p>
-
-# FullStackTemplate (.NET 10 + Angular 22)
+# Slide (.NET 10 + Angular 22)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Publish Docker](https://github.com/TylerSmart/FullStackTemplate/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/TylerSmart/FullStackTemplate/actions/workflows/docker-publish.yml)
+[![Publish Docker](https://github.com/TylerSmart/Slide/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/TylerSmart/Slide/actions/workflows/docker-publish.yml)
 
-**FullStackTemplate** is a production-ready, self-hostable full-stack starter template built with **ASP.NET Core 10**, **Entity Framework Core (SQL Server)**, and **Angular 22 (Material 3)**. It provides persistent authentication (local JWT + external OIDC/SSO with JWKS validation), account settings, Personal Access Tokens & an embedded MCP server, database-persisted Material 3 theming, installable PWA support, automatic database migrations, entity auditing, multi-arch Docker packaging, and NAS/homelab deployment guides out of the box.
+**Slide** is a self-hostable Kanban application built on **FullStackTemplate** with **ASP.NET Core 10**, **Entity Framework Core (SQL Server)**, and **Angular 22 (Material 3)**. It inherits persistent authentication (local JWT + external OIDC/SSO with JWKS validation), account settings, Personal Access Tokens & an embedded MCP server, database-persisted Material 3 theming, installable PWA support, Web Push notifications, automatic database migrations, entity auditing, and multi-arch Docker packaging out of the box.
 
 > [!IMPORTANT]
-> **Starting a new project from this template (or syncing an existing fork)?**
-> Follow the **[Template Usage & Project Rename Guide](docs/template-usage.md)** and **[Upstream Template Sync Guide](docs/template-sync.md)** — generic `App.*` project folders/namespaces stay intact while branding lives in `Client/src/app/app.branding.ts`, `API/appsettings*.json`, and `docker-compose.yml` so upstream template improvements merge cleanly via `.\scripts\merge-template.ps1`.
+> **Downstream Fork of FullStackTemplate:**
+> Slide keeps generic `App.*` project folders/namespaces intact while isolating branding in `Client/src/app/app.branding.ts`, `API/appsettings*.json`, and `docker-compose.yml` so upstream template improvements merge cleanly via `.\scripts\merge-template.ps1`.
 
 ---
 
-## What's Included ("The Bones")
+## Platform Foundations ("The Bones")
 
 - **Authentication, Resilience & Single Sign-On (SSO / OIDC)**:
   - Local email/password registration & login with PBKDF2-SHA256 password hashing and persistent JWT sessions resilient across API restarts.
@@ -32,8 +28,6 @@
   - Automatic `CreatedAt`/`CreatedBy`/`ModifiedAt`/`ModifiedBy` auditing via `IAuditable` and `AuditSaveChangesInterceptor`.
 - **Database-Synced Material 3 Theming**:
   - Light, Dark, and System theme modes with a live **Theme Customizer Dialog** supporting custom primary/secondary/tertiary color palettes and typography persisted to `User.ThemeSettings` and `localStorage`.
-- **Sample End-to-End CRUD Vertical Slice (`TodoItem`)**:
-  - Reference implementation spanning Entity, EF Core Configuration, Core Service Interface, Data Service with ownership checks, REST Controller (`TodosController`), MCP Tools (`TodoMcpTools`), OpenAPI/Scalar docs, Angular Shell & Dashboard UI, and Unit/Integration/Playwright E2E tests.
 - **Unified Single-Container Deployment**:
   - Multi-stage, native-platform cross-compiling `Dockerfile` (`$BUILDPLATFORM` + `ARG TARGETARCH`) publishing multi-arch (`linux/amd64`, `linux/arm64`) images to GitHub Container Registry (GHCR).
 - **Developer Experience, AI Workflows & Quality Gates**:
@@ -60,20 +54,20 @@
 You can launch the full stack in seconds using Docker Compose:
 
 ```yaml
-name: full-stack-template-prod
+name: slide-prod
 
 services:
   api:
-    image: ghcr.io/tylersmart/fullstacktemplate:latest
-    container_name: full-stack-template-api
+    image: ghcr.io/tylersmart/slide:latest
+    container_name: slide-api
     restart: unless-stopped
     ports:
-      # Randomized host port (62949 -> 8080) to avoid port collisions across multiple apps on your NAS/server.
-      - "62949:8080"
+      # Randomized host port (59035 -> 8080) to avoid port collisions across multiple apps on your NAS/server.
+      - "59035:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_HTTP_PORTS: 8080
-      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=FullStackTemplate;User Id=sa;Password=YourStrongPassword123!_MustIncludeCaps;TrustServerCertificate=True;"
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=Slide;User Id=sa;Password=YourStrongPassword123!_MustIncludeCaps;TrustServerCertificate=True;"
       Authentication__Jwt__Secret: "ReplaceWithAStrongSecretKeyAtLeast32CharactersLong!"
     depends_on:
       sqlserver:
@@ -81,7 +75,7 @@ services:
 
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
-    container_name: full-stack-template-sqlserver
+    container_name: slide-sqlserver
     restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
@@ -104,7 +98,7 @@ volumes:
   sqlserver_data:
 ```
 
-Run `docker compose up -d` and open `http://localhost:62949` in your web browser.
+Run `docker compose up -d` and open `http://localhost:59035` in your web browser.
 
 ---
 
