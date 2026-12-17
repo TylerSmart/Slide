@@ -40,7 +40,8 @@ export const APP_MCP_DESCRIPTION =
   'Personal access tokens allow external tools and AI agents (such as Antigravity, Claude Desktop, or Open WebUI) to securely connect to Slide via the Model Context Protocol (MCP).';
 export const APP_MCP_PLACEHOLDER = 'e.g. Antigravity Agent';
 export const APP_MCP_CAPABILITIES: readonly { readonly icon: string; readonly label: string }[] = [
-  { icon: 'view_kanban', label: 'Boards & Cards' },
-  { icon: 'manage_accounts', label: 'Account Context' },
-  { icon: 'bolt', label: 'Streamable HTTP' },
+  { icon: 'view_kanban', label: 'Boards, Cards & Search' },
+  { icon: 'insights', label: 'Analytics & Focus' },
+  { icon: 'auto_awesome', label: 'Prompts & Resources' },
+  { icon: 'bolt', label: 'Real-Time Sync & Rules' },
 ];

@@ -23,7 +23,11 @@ public static class McpServiceCollectionExtensions
             {
                 options.Stateless = true;
             })
-            .WithTools<BoardMcpTools>();
+            .WithTools<BoardMcpTools>(McpToolResultHelper.SerializerOptions)
+            .WithTools<CardMcpTools>(McpToolResultHelper.SerializerOptions)
+            .WithTools<WorkspaceAnalyticsMcpTools>(McpToolResultHelper.SerializerOptions)
+            .WithPrompts<SlideMcpPrompts>(McpToolResultHelper.SerializerOptions)
+            .WithResources<SlideMcpResources>();
 
         return services;
     }

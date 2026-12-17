@@ -1,7 +1,5 @@
 using System.ComponentModel;
-using System.Security.Claims;
 using App.Core.Boards;
-using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
 using ModelContextProtocol.Protocol;
@@ -10,11 +8,7 @@ using ModelContextProtocol.Server;
 namespace App.API.Mcp;
 
 [McpServerToolType]
-public sealed class BoardMcpTools(
-    IBoardService boardService,
-    ICardService cardService,
-    IUserContext userContext
-)
+public sealed class BoardMcpTools(IBoardService boardService, IUserContext userContext)
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
 
@@ -22,159 +16,489 @@ public sealed class BoardMcpTools(
     [Description("List Kanban boards accessible to the authenticated user.")]
     public Task<CallToolResult> ListBoardsAsync(
         [Description("Include archived boards (default false)")] bool includeArchived = false,
-        ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
-                await boardService.ListBoardsAsync(
-                    CurrentUserId,
-                    includeArchived,
-                    cancellationToken
-                )
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.ListBoardsAsync(CurrentUserId, includeArchived, cancellationToken)
         );
-    }
+
+    [McpServerTool(Name = "get_board", ReadOnly = true)]
+    [Description(
+        "Fetch full board details including columns, swimlanes, labels, custom fields, saved views, and cards."
+    )]
+    public Task<CallToolResult> GetBoardAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Include archived cards (default false)")] bool includeArchivedCards = false,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.GetBoardAsync(
+                CurrentUserId,
+                boardId,
+                includeArchivedCards,
+                cancellationToken
+            )
+        );
 
     [McpServerTool(Name = "create_board")]
-    [Description("Create a new Kanban board with default columns and labels.")]
+    [Description("Create a new Kanban board with default columns.")]
     public Task<CallToolResult> CreateBoardAsync(
         [Description("Board title (max 160 chars)")] string title,
         [Description("Optional description")] string? description = null,
         [Description("Optional 2-10 char uppercase key prefix (e.g. SLD)")]
             string? keyPrefix = null,
-        ClaimsPrincipal? user = null,
+        [Description("Optional Material icon name")] string? icon = null,
+        [Description("Optional hex accent color (e.g. #2563eb)")] string? accentColor = null,
+        [Description("Optional folder ID (Guid)")] Guid? folderId = null,
         CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
             {
-                if (string.IsNullOrWhiteSpace(title))
-                {
-                    throw new DomainValidationException(
-                        "Board title cannot be empty.",
-                        "Invalid title"
-                    );
-                }
-
-                return await boardService.CreateBoardAsync(
-                    CurrentUserId,
-                    new CreateBoardRequest(title.Trim(), description, keyPrefix),
-                    cancellationToken
+                throw new DomainValidationException(
+                    "Board title cannot be empty.",
+                    "Invalid title"
                 );
             }
-        );
-    }
 
-    [McpServerTool(Name = "get_board", ReadOnly = true)]
+            return await boardService.CreateBoardAsync(
+                CurrentUserId,
+                new CreateBoardRequest(
+                    title.Trim(),
+                    description,
+                    keyPrefix,
+                    icon,
+                    accentColor,
+                    FolderId: folderId
+                ),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "update_board")]
     [Description(
-        "Fetch full board details including columns, swimlanes, labels, and active cards."
+        "Partially update board metadata (title, description, keyPrefix, icon, accentColor) while preserving unspecified fields."
     )]
-    public Task<CallToolResult> GetBoardAsync(
+    public Task<CallToolResult> UpdateBoardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Include archived cards (default false)")] bool includeArchivedCards = false,
-        ClaimsPrincipal? user = null,
+        [Description("Optional updated board title")] string? title = null,
+        [Description("Optional updated description")] string? description = null,
+        [Description("Clear existing description when true")] bool clearDescription = false,
+        [Description("Optional updated 2-10 char uppercase key prefix")] string? keyPrefix = null,
+        [Description("Optional updated Material icon name")] string? icon = null,
+        [Description("Optional updated hex accent color")] string? accentColor = null,
         CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
-                await boardService.GetBoardAsync(
-                    CurrentUserId,
-                    boardId,
-                    includeArchivedCards,
-                    cancellationToken
-                )
-        );
-    }
-
-    [McpServerTool(Name = "create_card")]
-    [Description("Create a new card in a specified board and column.")]
-    public Task<CallToolResult> CreateCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Target column ID (Guid)")] Guid columnId,
-        [Description("Card title (max 300 chars)")] string title,
-        [Description("Optional Markdown description")] string? descriptionMarkdown = null,
-        [Description("Optional swimlane ID (Guid)")] Guid? swimlaneId = null,
-        ClaimsPrincipal? user = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (title is not null && string.IsNullOrWhiteSpace(title))
             {
-                if (string.IsNullOrWhiteSpace(title))
-                {
-                    throw new DomainValidationException(
-                        "Card title cannot be empty.",
-                        "Invalid title"
-                    );
-                }
-
-                return await cardService.CreateCardAsync(
-                    CurrentUserId,
-                    boardId,
-                    new CreateCardRequest(columnId, swimlaneId, title.Trim(), descriptionMarkdown),
-                    cancellationToken
+                throw new DomainValidationException(
+                    "Board title cannot be whitespace.",
+                    "Invalid title"
                 );
             }
-        );
-    }
 
-    [McpServerTool(Name = "move_card")]
-    [Description("Move a card to a target column, optional swimlane, or relative card position.")]
-    public Task<CallToolResult> MoveCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Target column ID (Guid)")] Guid targetColumnId,
-        [Description("Optional target swimlane ID (Guid)")] Guid? targetSwimlaneId = null,
-        [Description("Optional preceding card ID for ordering")] Guid? beforeCardId = null,
-        [Description("Optional following card ID for ordering")] Guid? afterCardId = null,
-        ClaimsPrincipal? user = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
-                await cardService.MoveCardAsync(
-                    CurrentUserId,
-                    boardId,
-                    cardId,
-                    new MoveCardRequest(
-                        targetColumnId,
-                        targetSwimlaneId,
-                        beforeCardId,
-                        afterCardId
-                    ),
-                    cancellationToken
-                )
-        );
-    }
+            var existing = await boardService.GetBoardAsync(
+                CurrentUserId,
+                boardId,
+                false,
+                cancellationToken
+            );
 
-    [McpServerTool(Name = "archive_card")]
-    [Description("Archive an active card by ID.")]
-    public Task<CallToolResult> ArchiveCardAsync(
+            return await boardService.UpdateBoardAsync(
+                CurrentUserId,
+                boardId,
+                new UpdateBoardRequest(
+                    string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim(),
+                    clearDescription ? null : (description ?? existing.Description),
+                    keyPrefix ?? existing.KeyPrefix,
+                    icon ?? existing.Icon,
+                    accentColor ?? existing.AccentColor,
+                    existing.BackgroundType,
+                    existing.BackgroundValue,
+                    existing.DefaultCardDensity
+                ),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "archive_board")]
+    [Description("Archive a board safely without deleting its data.")]
+    public Task<CallToolResult> ArchiveBoardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        ClaimsPrincipal? user = null,
         CancellationToken cancellationToken = default
-    )
-    {
-        return McpToolResultHelper.ExecuteAsync(
-            user,
-            async () =>
-                await cardService.ArchiveCardAsync(
-                    CurrentUserId,
-                    boardId,
-                    cardId,
-                    cancellationToken
-                )
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.ArchiveBoardAsync(CurrentUserId, boardId, cancellationToken)
         );
-    }
+
+    [McpServerTool(Name = "restore_board")]
+    [Description("Restore an archived board back to active status.")]
+    public Task<CallToolResult> RestoreBoardAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.RestoreBoardAsync(CurrentUserId, boardId, cancellationToken)
+        );
+
+    [McpServerTool(Name = "delete_board", Destructive = true)]
+    [Description("Permanently delete a board and all its columns, cards, and attachments.")]
+    public Task<CallToolResult> DeleteBoardAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            await boardService.DeleteBoardPermanentlyAsync(
+                CurrentUserId,
+                boardId,
+                cancellationToken
+            );
+            return new { deleted = true, boardId };
+        });
+
+    [McpServerTool(Name = "create_column")]
+    [Description("Add a new column to a board.")]
+    public Task<CallToolResult> CreateColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column title (max 120 chars)")] string title,
+        [Description("Semantic column stage: Backlog, Active, or Done")]
+            ColumnStage stage = ColumnStage.Active,
+        [Description("Optional hex color")] string? color = null,
+        [Description("Optional Material icon")] string? icon = null,
+        [Description("Optional WIP card limit (>= 1)")] int? wipLimit = null,
+        [Description("Reject moves exceeding WIP limit when true")] bool enforceWipLimit = false,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                throw new DomainValidationException(
+                    "Column title cannot be empty.",
+                    "Invalid title"
+                );
+            }
+
+            return await boardService.CreateColumnAsync(
+                CurrentUserId,
+                boardId,
+                new CreateBoardColumnRequest(
+                    title.Trim(),
+                    stage,
+                    color,
+                    icon,
+                    wipLimit,
+                    enforceWipLimit
+                ),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "update_column")]
+    [Description("Partially update a board column while preserving unspecified settings.")]
+    public Task<CallToolResult> UpdateColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column unique ID (Guid)")] Guid columnId,
+        [Description("Optional updated column title")] string? title = null,
+        [Description("Optional updated semantic stage")] ColumnStage? stage = null,
+        [Description("Optional hex color")] string? color = null,
+        [Description("Optional Material icon")] string? icon = null,
+        [Description("Optional WIP limit (>= 1)")] int? wipLimit = null,
+        [Description("Clear existing WIP limit when true")] bool clearWipLimit = false,
+        [Description("Optional enforceWipLimit flag")] bool? enforceWipLimit = null,
+        [Description("Optional collapsed state")] bool? isCollapsed = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            var board = await boardService.GetBoardAsync(
+                CurrentUserId,
+                boardId,
+                false,
+                cancellationToken
+            );
+            var existing =
+                board.Columns.FirstOrDefault(c => c.Id == columnId)
+                ?? throw new NotFoundException(
+                    $"Column '{columnId}' was not found on board '{boardId}'."
+                );
+
+            return await boardService.UpdateColumnAsync(
+                CurrentUserId,
+                boardId,
+                columnId,
+                new UpdateBoardColumnRequest(
+                    string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim(),
+                    stage ?? existing.Stage,
+                    color ?? existing.Color,
+                    icon ?? existing.Icon,
+                    clearWipLimit ? null : (wipLimit ?? existing.WipLimit),
+                    enforceWipLimit ?? existing.EnforceWipLimit,
+                    isCollapsed ?? existing.IsCollapsed
+                ),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "move_column")]
+    [Description("Reorder a board column relative to neighboring columns.")]
+    public Task<CallToolResult> MoveColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column unique ID (Guid)")] Guid columnId,
+        [Description("Optional column ID to place before")] Guid? beforeColumnId = null,
+        [Description("Optional column ID to place after")] Guid? afterColumnId = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.MoveColumnAsync(
+                CurrentUserId,
+                boardId,
+                columnId,
+                new MoveBoardColumnRequest(beforeColumnId, afterColumnId),
+                cancellationToken
+            )
+        );
+
+    [McpServerTool(Name = "archive_column")]
+    [Description("Archive a column on a board.")]
+    public Task<CallToolResult> ArchiveColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column unique ID (Guid)")] Guid columnId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.ArchiveColumnAsync(
+                CurrentUserId,
+                boardId,
+                columnId,
+                cancellationToken
+            )
+        );
+
+    [McpServerTool(Name = "restore_column")]
+    [Description("Restore an archived column on a board.")]
+    public Task<CallToolResult> RestoreColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column unique ID (Guid)")] Guid columnId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.RestoreColumnAsync(
+                CurrentUserId,
+                boardId,
+                columnId,
+                cancellationToken
+            )
+        );
+
+    [McpServerTool(Name = "delete_column", Destructive = true)]
+    [Description("Permanently delete a column from a board.")]
+    public Task<CallToolResult> DeleteColumnAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Column unique ID (Guid)")] Guid columnId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            await boardService.DeleteColumnPermanentlyAsync(
+                CurrentUserId,
+                boardId,
+                columnId,
+                cancellationToken
+            );
+            return new
+            {
+                deleted = true,
+                boardId,
+                columnId,
+            };
+        });
+
+    [McpServerTool(Name = "create_swimlane")]
+    [Description("Create a horizontal swimlane on a board.")]
+    public Task<CallToolResult> CreateSwimlaneAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Swimlane title (max 120 chars)")] string title,
+        [Description("Optional hex color")] string? color = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                throw new DomainValidationException(
+                    "Swimlane title cannot be empty.",
+                    "Invalid title"
+                );
+            }
+
+            return await boardService.CreateSwimlaneAsync(
+                CurrentUserId,
+                boardId,
+                new CreateBoardSwimlaneRequest(title.Trim(), color),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "update_swimlane")]
+    [Description("Partially update a board swimlane.")]
+    public Task<CallToolResult> UpdateSwimlaneAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Swimlane unique ID (Guid)")] Guid swimlaneId,
+        [Description("Optional updated title")] string? title = null,
+        [Description("Optional hex color")] string? color = null,
+        [Description("Optional collapsed state")] bool? isCollapsed = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            var board = await boardService.GetBoardAsync(
+                CurrentUserId,
+                boardId,
+                false,
+                cancellationToken
+            );
+            var existing =
+                board.Swimlanes.FirstOrDefault(s => s.Id == swimlaneId)
+                ?? throw new NotFoundException(
+                    $"Swimlane '{swimlaneId}' was not found on board '{boardId}'."
+                );
+
+            return await boardService.UpdateSwimlaneAsync(
+                CurrentUserId,
+                boardId,
+                swimlaneId,
+                new UpdateBoardSwimlaneRequest(
+                    string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim(),
+                    color ?? existing.Color,
+                    isCollapsed ?? existing.IsCollapsed
+                ),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "archive_swimlane")]
+    [Description("Archive a swimlane on a board.")]
+    public Task<CallToolResult> ArchiveSwimlaneAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Swimlane unique ID (Guid)")] Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.ArchiveSwimlaneAsync(
+                CurrentUserId,
+                boardId,
+                swimlaneId,
+                cancellationToken
+            )
+        );
+
+    [McpServerTool(Name = "restore_swimlane")]
+    [Description("Restore an archived swimlane on a board.")]
+    public Task<CallToolResult> RestoreSwimlaneAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Swimlane unique ID (Guid)")] Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+            await boardService.RestoreSwimlaneAsync(
+                CurrentUserId,
+                boardId,
+                swimlaneId,
+                cancellationToken
+            )
+        );
+
+    [McpServerTool(Name = "delete_swimlane", Destructive = true)]
+    [Description("Permanently delete a swimlane from a board.")]
+    public Task<CallToolResult> DeleteSwimlaneAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Swimlane unique ID (Guid)")] Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            await boardService.DeleteSwimlanePermanentlyAsync(
+                CurrentUserId,
+                boardId,
+                swimlaneId,
+                cancellationToken
+            );
+            return new
+            {
+                deleted = true,
+                boardId,
+                swimlaneId,
+            };
+        });
+
+    [McpServerTool(Name = "create_label")]
+    [Description("Create a colored label on a board.")]
+    public Task<CallToolResult> CreateLabelAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Label name (max 60 chars)")] string name,
+        [Description("Hex color (default #2563eb)")] string color = "#2563eb",
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new DomainValidationException("Label name cannot be empty.", "Invalid name");
+            }
+
+            return await boardService.CreateLabelAsync(
+                CurrentUserId,
+                boardId,
+                new CreateBoardLabelRequest(name.Trim(), color),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "update_label")]
+    [Description("Update an existing board label name and color.")]
+    public Task<CallToolResult> UpdateLabelAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Label unique ID (Guid)")] Guid labelId,
+        [Description("Updated label name")] string name,
+        [Description("Updated hex color")] string color,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new DomainValidationException("Label name cannot be empty.", "Invalid name");
+            }
+
+            return await boardService.UpdateLabelAsync(
+                CurrentUserId,
+                boardId,
+                labelId,
+                new UpdateBoardLabelRequest(name.Trim(), color),
+                cancellationToken
+            );
+        });
+
+    [McpServerTool(Name = "delete_label", Destructive = true)]
+    [Description("Delete a label from a board.")]
+    public Task<CallToolResult> DeleteLabelAsync(
+        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Label unique ID (Guid)")] Guid labelId,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteAsync(async () =>
+        {
+            await boardService.DeleteLabelAsync(CurrentUserId, boardId, labelId, cancellationToken);
+            return new
+            {
+                deleted = true,
+                boardId,
+                labelId,
+            };
+        });
 }
