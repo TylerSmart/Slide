@@ -1,12 +1,18 @@
 using App.Core.Boards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
+using App.Core.Realtime;
+using App.Core.Storage;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace App.Data.Services;
 
-public sealed class BoardService(AppDbContext dbContext) : IBoardService
+public sealed class BoardService(
+    AppDbContext dbContext,
+    IBoardRealtimeNotifier realtimeNotifier,
+    IFileStorageService fileStorage
+) : IBoardService
 {
     public async Task<BoardHubSummaryDto> GetHubAsync(
         Guid userId,
@@ -187,10 +193,23 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             .Where(m => m.UserId == userId && (includeArchived || !m.Board.IsArchived))
             .ToListAsync(cancellationToken);
 
+        var boardIds = memberships.Select(m => m.BoardId).Distinct().ToList();
+        var memberCounts =
+            boardIds.Count == 0
+                ? new Dictionary<Guid, int>()
+                : await dbContext
+                    .BoardMembers.AsNoTracking()
+                    .Where(m => boardIds.Contains(m.BoardId))
+                    .GroupBy(m => m.BoardId)
+                    .Select(g => new { BoardId = g.Key, Count = g.Count() })
+                    .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
+
         var now = DateTimeOffset.UtcNow;
 
         return memberships
-            .Select(m => MapBoardSummary(m.Board, m, now))
+            .Select(m =>
+                MapBoardSummary(m.Board, m, memberCounts.GetValueOrDefault(m.BoardId, 1), now)
+            )
             .OrderBy(b => b.IsArchived)
             .ThenByDescending(b => b.IsFavorite)
             .ThenByDescending(b => b.UpdatedAt)
@@ -232,6 +251,11 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             .Include(c => c.Checklists)
                 .ThenInclude(cl => cl.Items)
             .Include(c => c.Comments)
+            .Include(c => c.Attachments)
+            .Include(c => c.OutgoingLinks)
+            .Include(c => c.IncomingLinks)
+                .ThenInclude(l => l.SourceCard)
+                    .ThenInclude(sc => sc.Column)
             .Include(c => c.Column)
             .Where(c => c.BoardId == boardId);
 
@@ -504,6 +528,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.BoardUpdated,
+            boardId,
+            userId,
+            includePublicShare: true,
+            detail: board.Title,
+            cancellationToken
+        );
+
         return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
     }
 
@@ -576,6 +612,28 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             board.IsArchived = true;
             board.ArchivedAt = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            var shareToken = await dbContext
+                .BoardShareLinks.AsNoTracking()
+                .Where(s => s.BoardId == boardId && s.IsActive)
+                .Select(s => s.Token)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (!string.IsNullOrEmpty(shareToken))
+            {
+                await realtimeNotifier.NotifyShareRevokedAsync(shareToken, cancellationToken);
+            }
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.BoardUpdated,
+                boardId,
+                userId,
+                includePublicShare: false,
+                detail: "Archived board",
+                cancellationToken
+            );
         }
 
         return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
@@ -601,6 +659,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             board.IsArchived = false;
             board.ArchivedAt = null;
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.BoardUpdated,
+                boardId,
+                userId,
+                includePublicShare: true,
+                detail: "Restored board",
+                cancellationToken
+            );
         }
 
         return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
@@ -626,6 +696,25 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             .Cards.Where(c => c.BoardId == boardId)
             .Select(c => c.Id)
             .ToListAsync(cancellationToken);
+
+        var attachments = await dbContext
+            .CardAttachments.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        var fileKeysToDelete = attachments
+            .Select(a => (a.StorageKey, a.ThumbnailStorageKey))
+            .ToList();
+        dbContext.CardAttachments.RemoveRange(attachments);
+
+        var links = await dbContext
+            .CardLinks.Where(l => l.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardLinks.RemoveRange(links);
+
+        var shareLinks = await dbContext
+            .BoardShareLinks.Where(s => s.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        var revokedShareTokens = shareLinks.Where(s => s.IsActive).Select(s => s.Token).ToList();
+        dbContext.BoardShareLinks.RemoveRange(shareLinks);
 
         var activities = await dbContext
             .CardActivities.Where(a => a.BoardId == boardId)
@@ -687,6 +776,20 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         dbContext.Boards.Remove(board);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var fileKey in fileKeysToDelete)
+        {
+            await fileStorage.DeleteAsync(
+                fileKey.StorageKey,
+                fileKey.ThumbnailStorageKey,
+                CancellationToken.None
+            );
+        }
+
+        foreach (var shareToken in revokedShareTokens)
+        {
+            await realtimeNotifier.NotifyShareRevokedAsync(shareToken, CancellationToken.None);
+        }
     }
 
     public async Task<BoardColumnDto> CreateColumnAsync(
@@ -745,6 +848,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
         dbContext.BoardColumns.Add(column);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ColumnChanged,
+            column.Id,
+            userId,
+            includePublicShare: true,
+            detail: column.Title,
+            cancellationToken
+        );
+
         return MapColumn(column);
     }
 
@@ -797,6 +912,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ColumnChanged,
+            column.Id,
+            userId,
+            includePublicShare: true,
+            detail: column.Title,
+            cancellationToken
+        );
+
         return MapColumn(column);
     }
 
@@ -843,6 +970,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ColumnChanged,
+            column.Id,
+            userId,
+            includePublicShare: true,
+            detail: "Reordered column",
+            cancellationToken
+        );
+
         return MapColumn(column);
     }
 
@@ -873,6 +1012,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             column.IsArchived = true;
             column.ArchivedAt = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.ColumnChanged,
+                column.Id,
+                userId,
+                includePublicShare: true,
+                detail: "Archived column",
+                cancellationToken
+            );
         }
 
         return MapColumn(column);
@@ -916,6 +1067,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             column.ArchivedAt = null;
             column.Position = FractionalIndex.GenerateKeyBetween(lastPos, null);
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.ColumnChanged,
+                column.Id,
+                userId,
+                includePublicShare: true,
+                detail: "Restored column",
+                cancellationToken
+            );
         }
 
         return MapColumn(column);
@@ -957,6 +1120,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         dbContext.BoardColumns.Remove(column);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.ColumnChanged,
+            column.Id,
+            userId,
+            includePublicShare: true,
+            detail: "Deleted column",
+            cancellationToken
+        );
     }
 
     public async Task<BoardSwimlaneDto> CreateSwimlaneAsync(
@@ -1005,6 +1180,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
         dbContext.BoardSwimlanes.Add(swimlane);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.SwimlaneChanged,
+            swimlane.Id,
+            userId,
+            includePublicShare: true,
+            detail: swimlane.Title,
+            cancellationToken
+        );
+
         return MapSwimlane(swimlane);
     }
 
@@ -1044,6 +1231,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
         swimlane.IsCollapsed = request.IsCollapsed;
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.SwimlaneChanged,
+            swimlane.Id,
+            userId,
+            includePublicShare: true,
+            detail: swimlane.Title,
+            cancellationToken
+        );
 
         return MapSwimlane(swimlane);
     }
@@ -1091,6 +1290,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.SwimlaneChanged,
+            swimlane.Id,
+            userId,
+            includePublicShare: true,
+            detail: "Reordered swimlane",
+            cancellationToken
+        );
+
         return MapSwimlane(swimlane);
     }
 
@@ -1121,6 +1332,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             swimlane.IsArchived = true;
             swimlane.ArchivedAt = DateTimeOffset.UtcNow;
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.SwimlaneChanged,
+                swimlane.Id,
+                userId,
+                includePublicShare: true,
+                detail: "Archived swimlane",
+                cancellationToken
+            );
         }
 
         return MapSwimlane(swimlane);
@@ -1164,6 +1387,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             swimlane.ArchivedAt = null;
             swimlane.Position = FractionalIndex.GenerateKeyBetween(lastPos, null);
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.SwimlaneChanged,
+                swimlane.Id,
+                userId,
+                includePublicShare: true,
+                detail: "Restored swimlane",
+                cancellationToken
+            );
         }
 
         return MapSwimlane(swimlane);
@@ -1202,6 +1437,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         dbContext.BoardSwimlanes.Remove(swimlane);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.SwimlaneChanged,
+            swimlane.Id,
+            userId,
+            includePublicShare: true,
+            detail: "Deleted swimlane",
+            cancellationToken
+        );
     }
 
     public async Task<BoardLabelDto> CreateLabelAsync(
@@ -1258,6 +1505,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
         dbContext.BoardLabels.Add(label);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.LabelChanged,
+            label.Id,
+            userId,
+            includePublicShare: true,
+            detail: label.Name,
+            cancellationToken
+        );
+
         return MapLabel(label);
     }
 
@@ -1312,6 +1571,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.LabelChanged,
+            label.Id,
+            userId,
+            includePublicShare: true,
+            detail: label.Name,
+            cancellationToken
+        );
+
         return MapLabel(label);
     }
 
@@ -1344,6 +1615,18 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
 
         dbContext.BoardLabels.Remove(label);
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.LabelChanged,
+            label.Id,
+            userId,
+            includePublicShare: true,
+            detail: "Deleted label",
+            cancellationToken
+        );
     }
 
     private async Task<BoardSummaryDto> LoadBoardSummaryAsync(
@@ -1354,12 +1637,13 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
     {
         var board = await dbContext
             .Boards.AsNoTracking()
+            .Include(b => b.Members)
             .Include(b => b.Columns)
             .Include(b => b.Cards)
                 .ThenInclude(c => c.Column)
             .FirstAsync(b => b.Id == boardId, cancellationToken);
 
-        return MapBoardSummary(board, membership, DateTimeOffset.UtcNow);
+        return MapBoardSummary(board, membership, board.Members.Count, DateTimeOffset.UtcNow);
     }
 
     private static BoardFolderDto MapFolder(BoardFolder folder) =>
@@ -1375,6 +1659,7 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
     private static BoardSummaryDto MapBoardSummary(
         Board board,
         BoardMember membership,
+        int memberCount,
         DateTimeOffset now
     )
     {
@@ -1395,6 +1680,8 @@ public sealed class BoardService(AppDbContext dbContext) : IBoardService
             board.BackgroundValue,
             board.DefaultCardDensity,
             membership.Role,
+            board.OwnerId != membership.UserId,
+            memberCount,
             membership.IsFavorite,
             membership.FolderId,
             board.IsArchived,

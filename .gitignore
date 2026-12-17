@@ -375,6 +375,7 @@ logs/
 !Client/src/app/features/admin/logs/**
 
 API/App_Data/
+API/data/
 .angular/
 
 # Playwright & E2E failure debug artifacts

@@ -1,17 +1,22 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, Subject, of } from 'rxjs';
 import {
   BoardBackgroundTypes,
   BoardDetailDto,
+  BoardEventEnvelope,
+  BoardPresenceUserDto,
   BoardRoles,
   CardDensities,
   CardPriorities,
   ColumnStages,
 } from '../../../core/models/board.models';
+import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardService } from '../../../core/services/board/board.service';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
@@ -86,6 +91,7 @@ describe('BoardWorkspaceComponent', () => {
         completedAt: null,
         storyPoints: null,
         coverColor: null,
+        coverAttachmentId: null,
         isArchived: false,
         archivedAt: null,
         labelIds: [],
@@ -93,6 +99,10 @@ describe('BoardWorkspaceComponent', () => {
         checklistItemCount: 0,
         completedChecklistItemCount: 0,
         commentCount: 0,
+        attachmentCount: 0,
+        linkCount: 0,
+        isBlocked: true,
+        activeBlockerCount: 1,
         createdAt: '',
         modifiedAt: '',
       },
@@ -111,10 +121,23 @@ describe('BoardWorkspaceComponent', () => {
   };
   const mockDialog = { open: vi.fn() };
   const mockSnackBar = { open: vi.fn() };
+  const mockRealtimeService = {
+    presence: signal<readonly BoardPresenceUserDto[]>([
+      { userId: 'u-1', username: 'alice', connectionCount: 1 },
+    ]),
+    events$: new Subject<BoardEventEnvelope>(),
+    connectBoard: vi.fn().mockResolvedValue(undefined),
+    disconnect: vi.fn().mockResolvedValue(undefined),
+  };
+  const mockCollaborationService = {
+    getThumbnailObjectUrl: vi.fn().mockReturnValue(of('blob:thumb')),
+    clearCache: vi.fn(),
+  };
 
   beforeEach(async () => {
     mockBoardService.getBoard.mockClear();
     mockCardService.createCard.mockClear();
+    mockRealtimeService.connectBoard.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [BoardWorkspaceComponent],
@@ -126,6 +149,8 @@ describe('BoardWorkspaceComponent', () => {
         },
         { provide: BoardService, useValue: mockBoardService },
         { provide: CardService, useValue: mockCardService },
+        { provide: BoardRealtimeService, useValue: mockRealtimeService },
+        { provide: CardCollaborationService, useValue: mockCollaborationService },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: mockSnackBar },
       ],
@@ -136,9 +161,12 @@ describe('BoardWorkspaceComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads board columns and renders cards with key', () => {
+  it('loads board columns and renders cards with key, presence avatars, and blocked badge', () => {
     expect(component).toBeTruthy();
     expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false);
+    expect(mockRealtimeService.connectBoard).toHaveBeenCalledWith('b-1');
+    expect(fixture.nativeElement.querySelector('[data-testid="presence-avatars"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('Slide Roadmap');
     expect(fixture.nativeElement.textContent).toContain('To Do');
     expect(fixture.nativeElement.textContent).toContain('SLD-1');

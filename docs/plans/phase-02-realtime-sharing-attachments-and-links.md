@@ -1,7 +1,7 @@
 # Phase 02: Real-Time Sync, Sharing, Attachments & Card Links
 
 > **Branch:** `feature/phase-02-realtime-sharing-attachments-and-links`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **PRD Reference:** `docs/prd.md` — Sections 2.1, 2.2, 3, 4.2, 4.5, 4.6
 > **Target Execution:** Two-part execution: Part C (`Core/`, `Infrastructure/`, `Data/`, `API/`, Backend Tests) followed by Part D (`Client/` Angular UI, Unit Tests & `Tests/Client.E2ETests`).
 
@@ -74,11 +74,11 @@ Phase 02 transforms Slide into a collaborative, real-time, media-rich Kanban wor
 
 ## 5. Execution Checklist
 
-- [ ] **Task 1 (Part C): Core Contracts & Local Storage Pipeline**
+- [x] **Task 1 (Part C): Core Contracts & Local Storage Pipeline**
   - Configure `StorageOptions`, install `SixLabors.ImageSharp`, implement `IFileStorageService` / `LocalFileStorageService`, add Phase 02 Core contracts, and add `LocalFileStorageServiceTests`.
-- [ ] **Task 2 (Part C): EF Entities, Migration, Sharing/Collaboration Services, SignalR Hub & Controllers**
+- [x] **Task 2 (Part C): EF Entities, Migration, Sharing/Collaboration Services, SignalR Hub & Controllers**
   - Implement `BoardShareLink`, `CardAttachment`, `CardLink`, migration `AddRealtimeSharingAttachmentsAndLinks`, `BoardSharingService`, `CardCollaborationService`, real-time broadcasts across `BoardService`/`CardService`, `/hubs/board`, 4 thin controllers, and integration tests (`BoardSharingIntegrationTests`, `CardAttachmentsAndLinksIntegrationTests`, `BoardRealtimeHubIntegrationTests`).
-- [ ] **Task 3 (Part D): Angular Client Real-Time, Sharing, Public Board & Attachments/Links UI**
+- [x] **Task 3 (Part D): Angular Client Real-Time, Sharing, Public Board & Attachments/Links UI**
   - Install `@microsoft/signalr`, implement services & `board-share-dialog` / `public-board`, update `boards-hub`, `board-workspace`, `card-detail-drawer`, routes, and verify ESLint, Prettier, Vitest, and production build.
-- [ ] **Task 4 (Part D): Playwright E2E Verification, Formatting & Merge to `main`**
+- [x] **Task 4 (Part D): Playwright E2E Verification, Formatting & Merge to `main`**
   - Implement `CollaborationAndAttachmentsE2ETests.cs`, run full `.NET` + E2E + Angular verification suites until 100% green, mark plan `[x]` Completed, commit Phase 02, and merge `--no-ff` into `main`.

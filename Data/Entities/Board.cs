@@ -51,4 +51,10 @@ public sealed class Board : IAuditable
     public ICollection<Card> Cards { get; set; } = new List<Card>();
 
     public ICollection<CardActivity> Activities { get; set; } = new List<CardActivity>();
+
+    public BoardShareLink? ShareLink { get; set; }
+
+    public ICollection<CardAttachment> Attachments { get; set; } = new List<CardAttachment>();
+
+    public ICollection<CardLink> CardLinks { get; set; } = new List<CardLink>();
 }

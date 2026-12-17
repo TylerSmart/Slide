@@ -1,9 +1,11 @@
 using App.API.Authentication;
 using App.API.Hosting;
 using App.API.Http;
+using App.API.Hubs;
 using App.API.Mcp;
 using App.Core;
 using App.Core.Authentication;
+using App.Core.Realtime;
 using App.Data;
 using App.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
@@ -189,6 +191,9 @@ builder.Services.AddAppRateLimiting(builder.Configuration);
 builder.Services.AddCoreServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
 builder.Services.AddDataServices(builder.Configuration);
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<BoardPresenceTracker>();
+builder.Services.AddSingleton<IBoardRealtimeNotifier, SignalRBoardRealtimeNotifier>();
 builder.Services.AddAppAuthentication(builder.Configuration);
 builder.Services.AddAppMcpServer(builder.Configuration);
 builder.AddLenser(options =>
@@ -319,6 +324,8 @@ app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGroup("/api").MapControllers();
+
+app.MapHub<BoardHub>("/hubs/board");
 
 app.MapGet("/version", () => Results.Ok(ApiBuildVersion.Info))
     .AllowAnonymous()

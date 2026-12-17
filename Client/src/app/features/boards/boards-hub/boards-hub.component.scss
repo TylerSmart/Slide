@@ -286,6 +286,14 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
+.shared-pill {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+  font-weight: 600;
+}
+
 .overdue-pill {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;

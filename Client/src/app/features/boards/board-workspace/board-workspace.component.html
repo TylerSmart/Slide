@@ -148,6 +148,30 @@
           <span>Archive</span>
         </button>
 
+        @if (presenceUsers().length > 0) {
+          <div class="presence-avatars" aria-label="Active viewers" data-testid="presence-avatars">
+            @for (viewer of presenceUsers(); track viewer.userId) {
+              <span
+                class="presence-avatar"
+                [attr.title]="viewer.username + ' online'"
+                data-testid="presence-avatar"
+              >
+                {{ viewer.username.charAt(0).toUpperCase() }}
+              </span>
+            }
+          </div>
+        }
+
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="openShareDialog()"
+          data-testid="share-board-btn"
+        >
+          <mat-icon>share</mat-icon>
+          <span>Share</span>
+        </button>
+
         @if (isOwner()) {
           <button
             mat-icon-button
@@ -333,7 +357,18 @@
                     [cdkDragDisabled]="!canEdit()"
                     data-testid="kanban-card"
                   >
-                    @if (card.coverColor && density() !== cardDensityConstants.Compact) {
+                    @if (
+                      card.coverAttachmentId &&
+                      coverThumbUrls()[card.id + ':' + card.coverAttachmentId] &&
+                      density() !== cardDensityConstants.Compact
+                    ) {
+                      <img
+                        class="card-cover-img"
+                        [src]="coverThumbUrls()[card.id + ':' + card.coverAttachmentId]"
+                        [alt]="'Cover image for ' + card.cardKey"
+                        loading="lazy"
+                      />
+                    } @else if (card.coverColor && density() !== cardDensityConstants.Compact) {
                       <div
                         class="card-cover"
                         [style.background-color]="card.coverColor"
@@ -343,6 +378,12 @@
 
                     <div class="card-top-row">
                       <span class="card-key">{{ card.cardKey }}</span>
+                      @if (card.isBlocked) {
+                        <span class="blocked-badge" data-testid="card-blocked-badge">
+                          <mat-icon aria-hidden="true">block</mat-icon>
+                          <span>Blocked</span>
+                        </span>
+                      }
                       @if (card.priority !== cardPriorityConstants.None) {
                         <span
                           class="priority-dot"
@@ -429,6 +470,18 @@
                           <span class="meta-badge">
                             <mat-icon>chat_bubble_outline</mat-icon>
                             <span>{{ card.commentCount }}</span>
+                          </span>
+                        }
+                        @if (card.attachmentCount > 0) {
+                          <span class="meta-badge">
+                            <mat-icon>attach_file</mat-icon>
+                            <span>{{ card.attachmentCount }}</span>
+                          </span>
+                        }
+                        @if (card.linkCount > 0) {
+                          <span class="meta-badge">
+                            <mat-icon>link</mat-icon>
+                            <span>{{ card.linkCount }}</span>
                           </span>
                         }
                         @if (
@@ -561,6 +614,12 @@
                       >
                         <div class="card-top-row">
                           <span class="card-key">{{ card.cardKey }}</span>
+                          @if (card.isBlocked) {
+                            <span class="blocked-badge" data-testid="card-blocked-badge">
+                              <mat-icon aria-hidden="true">block</mat-icon>
+                              <span>Blocked</span>
+                            </span>
+                          }
                           @if (card.priority !== cardPriorityConstants.None) {
                             <span
                               class="priority-dot"
@@ -635,11 +694,13 @@
   <app-card-detail-drawer
     [board]="board()!"
     [card]="activeCard()!"
+    [boardCards]="board()!.cards"
     [canEdit]="canEdit()"
     (closed)="closeCardDrawer()"
     (cardUpdated)="onDrawerCardUpdated($event)"
     (cardArchived)="onDrawerCardArchived($event)"
     (cardDeleted)="onDrawerCardDeleted($event)"
     (cardMoved)="onDrawerCardMoved($event)"
+    (openLinkedCard)="openLinkedCard($event)"
   ></app-card-detail-drawer>
 }

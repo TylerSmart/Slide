@@ -3,11 +3,13 @@ using App.Core.Authentication;
 using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Push;
+using App.Core.Realtime;
 using App.Data.Auditing;
 using App.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace App.Data;
 
@@ -60,8 +62,11 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IUserInviteService, UserInviteService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
+        services.TryAddSingleton<IBoardRealtimeNotifier, NullBoardRealtimeNotifier>();
         services.AddScoped<IBoardService, BoardService>();
+        services.AddScoped<IBoardSharingService, BoardSharingService>();
         services.AddScoped<ICardService, CardService>();
+        services.AddScoped<ICardCollaborationService, CardCollaborationService>();
 
         if (
             string.Equals(

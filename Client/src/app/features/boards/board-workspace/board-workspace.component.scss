@@ -345,6 +345,52 @@
   margin: -0.65rem -0.75rem 0.1rem;
 }
 
+.card-cover-img {
+  width: calc(100% + 1.5rem);
+  max-height: 132px;
+  object-fit: cover;
+  margin: -0.65rem -0.75rem 0.15rem;
+  display: block;
+}
+
+.presence-avatars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.25rem;
+}
+
+.presence-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--mat-sys-tertiary-container);
+  color: var(--mat-sys-on-tertiary-container);
+  border: 2px solid var(--mat-sys-surface);
+}
+
+.blocked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+
+  mat-icon {
+    font-size: 13px;
+    width: 13px;
+    height: 13px;
+  }
+}
+
 .card-top-row {
   display: flex;
   align-items: center;

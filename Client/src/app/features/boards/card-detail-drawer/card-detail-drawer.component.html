@@ -6,9 +6,16 @@
   role="dialog"
   aria-modal="true"
   [attr.aria-label]="'Card ' + card().cardKey"
+  (paste)="onDrawerPaste($event)"
   data-testid="card-detail-drawer"
 >
-  @if (form.controls.coverColor.value) {
+  @if (card().coverAttachmentId && attachmentThumbUrls()[card().coverAttachmentId!]) {
+    <img
+      class="card-cover-banner-img"
+      [src]="attachmentThumbUrls()[card().coverAttachmentId!]"
+      [alt]="'Cover image for ' + card().cardKey"
+    />
+  } @else if (form.controls.coverColor.value) {
     <div
       class="card-cover-banner"
       [style.background-color]="form.controls.coverColor.value"
@@ -19,6 +26,12 @@
   <header class="drawer-header">
     <div class="drawer-key-row">
       <span class="card-key-pill">{{ card().cardKey }}</span>
+      @if (card().isBlocked) {
+        <span class="drawer-blocked-pill" data-testid="drawer-blocked-badge">
+          <mat-icon aria-hidden="true">block</mat-icon>
+          <span>Blocked ({{ card().activeBlockerCount }})</span>
+        </span>
+      }
       <mat-form-field appearance="outline" class="column-select" subscriptSizing="dynamic">
         <mat-label>Column</mat-label>
         <mat-select
@@ -227,6 +240,188 @@
         </div>
       }
     </form>
+
+    <section class="sub-section" data-testid="attachments-section">
+      <div class="sub-section-header">
+        <h3 class="sub-heading">Attachments ({{ card().attachments.length }})</h3>
+        @if (canEdit()) {
+          <input
+            #fileInput
+            type="file"
+            multiple
+            class="sr-file-input"
+            (change)="onAttachmentFilesSelected($event)"
+            data-testid="attachment-file-input"
+          />
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="busySubAction()"
+            (click)="fileInput.click()"
+            data-testid="upload-attachment-btn"
+          >
+            <mat-icon>upload_file</mat-icon>
+            <span>Upload File</span>
+          </button>
+        }
+      </div>
+
+      @if (canEdit()) {
+        <div
+          class="attachment-dropzone"
+          [class.drag-over]="dragOverAttachments()"
+          (dragover)="onAttachmentDragOver($event)"
+          (dragleave)="onAttachmentDragLeave()"
+          (drop)="onAttachmentDrop($event)"
+        >
+          <mat-icon aria-hidden="true">cloud_upload</mat-icon>
+          <span>Drag and drop files here, click Upload File, or paste an image (Ctrl+V).</span>
+        </div>
+      }
+
+      @if (card().attachments.length > 0) {
+        <div class="attachment-list">
+          @for (att of card().attachments; track att.id) {
+            <div class="attachment-card" data-testid="attachment-item">
+              <div class="attachment-preview">
+                @if (attachmentThumbUrls()[att.id]) {
+                  <img
+                    class="attachment-thumb"
+                    [src]="attachmentThumbUrls()[att.id]"
+                    [alt]="att.originalFileName"
+                  />
+                } @else {
+                  <mat-icon aria-hidden="true">
+                    {{ att.isImage ? 'image' : 'insert_drive_file' }}
+                  </mat-icon>
+                }
+              </div>
+
+              <div class="attachment-meta">
+                <span class="attachment-name">{{ att.originalFileName }}</span>
+                <span class="attachment-sub">
+                  {{ formatBytes(att.byteSize) }} · {{ att.uploadedByUsername }}
+                  @if (att.isCover) {
+                    · <strong>Cover</strong>
+                  }
+                </span>
+              </div>
+
+              <div class="attachment-actions">
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="downloadAttachment(att)"
+                  aria-label="Download attachment"
+                  matTooltip="Download"
+                >
+                  <mat-icon>download</mat-icon>
+                </button>
+                @if (canEdit() && att.isImage) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    [disabled]="busySubAction()"
+                    (click)="toggleCoverAttachment(att)"
+                    data-testid="set-cover-btn"
+                  >
+                    {{ att.isCover ? 'Remove Cover' : 'Set Cover' }}
+                  </button>
+                }
+                @if (canEdit()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    [disabled]="busySubAction()"
+                    (click)="deleteAttachment(att)"
+                    aria-label="Delete attachment"
+                    data-testid="delete-attachment-btn"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <section class="sub-section" data-testid="links-section">
+      <h3 class="sub-heading">Links &amp; Dependencies ({{ card().links.length }})</h3>
+
+      @if (canEdit() && availableLinkTargets().length > 0) {
+        <div class="link-composer">
+          <mat-form-field appearance="outline" class="link-dir-field" subscriptSizing="dynamic">
+            <mat-label>Relationship</mat-label>
+            <mat-select
+              [value]="newLinkDirection()"
+              (selectionChange)="newLinkDirection.set($event.value)"
+              data-testid="link-direction-select"
+            >
+              @for (opt of linkDirectionOptions; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="link-target-field" subscriptSizing="dynamic">
+            <mat-label>Target card</mat-label>
+            <mat-select
+              [value]="newLinkTargetId()"
+              (selectionChange)="newLinkTargetId.set($event.value)"
+              data-testid="link-target-select"
+            >
+              @for (target of availableLinkTargets(); track target.id) {
+                <mat-option [value]="target.id">
+                  {{ target.cardKey }} · {{ target.title }}
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!newLinkTargetId() || busySubAction()"
+            (click)="createLink()"
+            data-testid="add-link-btn"
+          >
+            Link
+          </button>
+        </div>
+      }
+
+      @if (card().links.length > 0) {
+        <div class="link-list">
+          @for (link of card().links; track link.id) {
+            <div class="link-row" data-testid="card-link-row">
+              <span class="link-dir-badge">{{ linkDirectionLabel(link.direction) }}</span>
+              <button
+                type="button"
+                class="link-card-btn"
+                (click)="openLinkedCard.emit(link.otherCardKey)"
+              >
+                <span class="link-key">{{ link.otherCardKey }}</span>
+                <span>{{ link.otherCardTitle }}</span>
+              </button>
+              @if (canEdit()) {
+                <button
+                  mat-icon-button
+                  type="button"
+                  [disabled]="busySubAction()"
+                  (click)="deleteLink(link.id)"
+                  aria-label="Remove card link"
+                  data-testid="delete-link-btn"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </section>
 
     <section class="sub-section">
       <h3 class="sub-heading">Checklists</h3>

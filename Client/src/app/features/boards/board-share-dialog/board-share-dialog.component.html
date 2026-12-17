@@ -1,0 +1,224 @@
+<div class="dialog-shell" data-testid="board-share-dialog">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>group_add</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">Share "{{ data.board.title }}"</h2>
+        <p class="dialog-subtitle">Invite board collaborators or manage a read-only link.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="close()"
+      aria-label="Close share dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content share-content">
+    @if (errorMessage()) {
+      <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+    }
+
+    @if (loading()) {
+      <div class="loading-box">
+        <mat-spinner diameter="32"></mat-spinner>
+        <span>Loading sharing settings...</span>
+      </div>
+    } @else {
+      @if (isOwner()) {
+        <form [formGroup]="inviteForm" (ngSubmit)="inviteMember()" class="invite-form">
+          <mat-form-field appearance="outline" class="invite-input" subscriptSizing="dynamic">
+            <mat-label>Username or email</mat-label>
+            <input
+              matInput
+              formControlName="identifier"
+              placeholder="e.g. alice or alice@example.com"
+              data-testid="invite-identifier-input"
+            />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="role-select" subscriptSizing="dynamic">
+            <mat-label>Role</mat-label>
+            <mat-select formControlName="role" data-testid="invite-role-select">
+              @for (opt of roleOptions; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            [disabled]="inviteForm.invalid || busy()"
+            data-testid="invite-member-btn"
+          >
+            Add
+          </button>
+        </form>
+      }
+
+      <section class="section-block">
+        <h3 class="section-heading">Collaborators ({{ members().length }})</h3>
+        <div class="members-list">
+          @for (member of members(); track member.userId) {
+            <div class="member-row" data-testid="board-member-row">
+              <div class="member-info">
+                <span class="member-avatar" aria-hidden="true">
+                  {{ member.username.charAt(0).toUpperCase() }}
+                </span>
+                <div class="member-text">
+                  <span class="member-name">
+                    {{ member.username }}
+                    @if (member.userId === currentUserId()) {
+                      <span class="you-tag">(you)</span>
+                    }
+                  </span>
+                  @if (member.email) {
+                    <span class="member-email">{{ member.email }}</span>
+                  }
+                </div>
+              </div>
+
+              <div class="member-actions">
+                @if (isOwner()) {
+                  <mat-form-field
+                    appearance="outline"
+                    class="member-role-field"
+                    subscriptSizing="dynamic"
+                  >
+                    <mat-select
+                      [value]="member.role"
+                      [disabled]="
+                        busy() || (member.role === roleConstants.Owner && ownerCount() <= 1)
+                      "
+                      (selectionChange)="changeMemberRole(member, $event.value)"
+                      [attr.aria-label]="'Role for ' + member.username"
+                    >
+                      @for (opt of roleOptions; track opt.value) {
+                        <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                } @else {
+                  <span class="role-badge">
+                    {{
+                      member.role === roleConstants.Owner
+                        ? 'Owner'
+                        : member.role === roleConstants.Editor
+                          ? 'Editor'
+                          : 'Viewer'
+                    }}
+                  </span>
+                }
+
+                @if (canRemoveMember(member)) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="removeMember(member)"
+                    [disabled]="busy()"
+                    [matTooltip]="
+                      member.userId === currentUserId() ? 'Leave board' : 'Remove member'
+                    "
+                    [attr.aria-label]="'Remove ' + member.username"
+                    data-testid="remove-member-btn"
+                  >
+                    <mat-icon>
+                      {{ member.userId === currentUserId() ? 'logout' : 'person_remove' }}
+                    </mat-icon>
+                  </button>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+
+      @if (isOwner()) {
+        <section class="section-block public-link-section">
+          <div class="public-header">
+            <div>
+              <h3 class="section-heading">Public Read-Only Link</h3>
+              <p class="public-note">
+                Anyone with this link can view a sanitized read-only snapshot (emails, user IDs, and
+                comments are hidden).
+              </p>
+            </div>
+            @if (!shareLink()?.isActive) {
+              <button
+                mat-stroked-button
+                color="primary"
+                type="button"
+                [disabled]="busy()"
+                (click)="enablePublicLink()"
+                data-testid="enable-share-link-btn"
+              >
+                <mat-icon>link</mat-icon>
+                <span>Enable Link</span>
+              </button>
+            }
+          </div>
+
+          @if (shareLink()?.isActive) {
+            <div class="share-url-row">
+              <mat-form-field appearance="outline" class="url-field" subscriptSizing="dynamic">
+                <mat-label>Share URL</mat-label>
+                <input
+                  matInput
+                  readonly
+                  [value]="publicShareUrl()"
+                  data-testid="public-share-url-input"
+                />
+              </mat-form-field>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="copyPublicUrl()"
+                aria-label="Copy public link"
+                matTooltip="Copy link"
+                data-testid="copy-share-link-btn"
+              >
+                <mat-icon>content_copy</mat-icon>
+              </button>
+            </div>
+
+            <div class="share-link-controls">
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busy()"
+                (click)="rotatePublicLink()"
+                data-testid="rotate-share-link-btn"
+              >
+                <mat-icon>refresh</mat-icon>
+                <span>Rotate Link</span>
+              </button>
+              <button
+                mat-button
+                color="warn"
+                type="button"
+                [disabled]="busy()"
+                (click)="revokePublicLink()"
+                data-testid="revoke-share-link-btn"
+              >
+                <mat-icon>link_off</mat-icon>
+                <span>Revoke Link</span>
+              </button>
+            </div>
+          }
+        </section>
+      }
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button mat-flat-button color="primary" type="button" (click)="close()">Done</button>
+  </mat-dialog-actions>
+</div>

@@ -43,6 +43,8 @@ public sealed record BoardSummaryDto(
     string? BackgroundValue,
     CardDensity DefaultCardDensity,
     BoardRole Role,
+    bool IsSharedWithMe,
+    int MemberCount,
     bool IsFavorite,
     Guid? FolderId,
     bool IsArchived,

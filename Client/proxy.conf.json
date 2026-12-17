@@ -6,6 +6,14 @@
     "xfwd": true,
     "logLevel": "silent"
   },
+  "/hubs": {
+    "target": "http://localhost:5492",
+    "secure": false,
+    "changeOrigin": true,
+    "ws": true,
+    "xfwd": true,
+    "logLevel": "silent"
+  },
   "/.well-known": {
     "target": "http://localhost:5492",
     "secure": false,

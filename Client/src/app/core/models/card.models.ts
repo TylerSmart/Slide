@@ -1,4 +1,9 @@
-import type { CardActivityType, CardPriority, ColumnStage } from './board.models';
+import type {
+  CardActivityType,
+  CardLinkDirection,
+  CardPriority,
+  ColumnStage,
+} from './board.models';
 
 export interface CardAssigneeDto {
   readonly userId: string;
@@ -50,6 +55,37 @@ export interface CardActivityDto {
   readonly occurredAt: string;
 }
 
+export interface CardAttachmentDto {
+  readonly id: string;
+  readonly cardId: string;
+  readonly boardId: string;
+  readonly uploadedByUserId: string;
+  readonly uploadedByUsername: string;
+  readonly originalFileName: string;
+  readonly contentType: string;
+  readonly byteSize: number;
+  readonly isImage: boolean;
+  readonly hasThumbnail: boolean;
+  readonly isCover: boolean;
+  readonly createdAt: string;
+}
+
+export interface CardLinkViewDto {
+  readonly id: string;
+  readonly otherCardId: string;
+  readonly otherCardKey: string;
+  readonly otherCardTitle: string;
+  readonly otherCardStage: ColumnStage;
+  readonly otherCardIsArchived: boolean;
+  readonly direction: CardLinkDirection;
+  readonly createdAt: string;
+}
+
+export interface CreateCardLinkRequest {
+  readonly targetCardId: string;
+  readonly direction: CardLinkDirection;
+}
+
 export interface CardSummaryDto {
   readonly id: string;
   readonly boardId: string;
@@ -65,6 +101,7 @@ export interface CardSummaryDto {
   readonly completedAt: string | null;
   readonly storyPoints: number | null;
   readonly coverColor: string | null;
+  readonly coverAttachmentId: string | null;
   readonly isArchived: boolean;
   readonly archivedAt: string | null;
   readonly labelIds: readonly string[];
@@ -72,6 +109,10 @@ export interface CardSummaryDto {
   readonly checklistItemCount: number;
   readonly completedChecklistItemCount: number;
   readonly commentCount: number;
+  readonly attachmentCount: number;
+  readonly linkCount: number;
+  readonly isBlocked: boolean;
+  readonly activeBlockerCount: number;
   readonly createdAt: string;
   readonly modifiedAt: string;
 }
@@ -92,13 +133,18 @@ export interface CardDetailDto {
   readonly completedAt: string | null;
   readonly storyPoints: number | null;
   readonly coverColor: string | null;
+  readonly coverAttachmentId: string | null;
   readonly isArchived: boolean;
   readonly archivedAt: string | null;
+  readonly isBlocked: boolean;
+  readonly activeBlockerCount: number;
   readonly labelIds: readonly string[];
   readonly assignees: readonly CardAssigneeDto[];
   readonly checklists: readonly CardChecklistDto[];
   readonly comments: readonly CardCommentDto[];
   readonly activities: readonly CardActivityDto[];
+  readonly attachments: readonly CardAttachmentDto[];
+  readonly links: readonly CardLinkViewDto[];
   readonly createdAt: string;
   readonly modifiedAt: string;
 }

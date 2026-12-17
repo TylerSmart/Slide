@@ -1,0 +1,276 @@
+<div class="public-shell">
+  <header class="public-topbar">
+    <div class="brand-group">
+      <span class="brand-icon-wrap" aria-hidden="true">
+        <mat-icon>{{ brandIcon }}</mat-icon>
+      </span>
+      <span class="brand-name">{{ brandName }}</span>
+      <span class="read-only-pill">Read-Only</span>
+    </div>
+
+    <div class="topbar-actions">
+      <button
+        mat-icon-button
+        type="button"
+        (click)="cycleThemeMode()"
+        aria-label="Switch color theme"
+        matTooltip="Switch theme"
+        data-testid="public-theme-toggle-btn"
+      >
+        <mat-icon>{{ themeIcon() }}</mat-icon>
+      </button>
+      <a mat-stroked-button routerLink="/login">Sign In</a>
+    </div>
+  </header>
+
+  @if (loading() && !board()) {
+    <div class="state-card">
+      <mat-spinner diameter="38"></mat-spinner>
+      <span>Loading shared board...</span>
+    </div>
+  } @else if (revokedOrUnavailable()) {
+    <div class="state-card unavailable" role="status" data-testid="public-share-revoked">
+      <mat-icon class="state-icon" aria-hidden="true">link_off</mat-icon>
+      <h1>Shared Board Unavailable</h1>
+      <p>
+        {{ errorMessage() || 'This public share link is invalid, expired, or has been revoked.' }}
+      </p>
+      <a mat-flat-button color="primary" routerLink="/login">Go to Sign In</a>
+    </div>
+  } @else if (board(); as b) {
+    <div
+      class="board-surface"
+      [class]="'board-surface bg-' + backgroundClass()"
+      [style.--board-accent]="b.accentColor"
+      [style.background-image]="coverImageStyle()"
+    >
+      <header class="board-header">
+        <div class="board-title-row">
+          <span
+            class="board-badge-icon"
+            [style.background-color]="b.accentColor"
+            aria-hidden="true"
+          >
+            <mat-icon>{{ b.icon }}</mat-icon>
+          </span>
+          <div class="board-heading">
+            <h1>{{ b.title }}</h1>
+            <span class="prefix-tag">{{ b.keyPrefix }}</span>
+          </div>
+        </div>
+        @if (b.description) {
+          <p class="board-desc">{{ b.description }}</p>
+        }
+      </header>
+
+      @if (orderedColumns().length > 0) {
+        <div class="mobile-column-tabs" role="tablist" aria-label="Board columns">
+          @for (col of orderedColumns(); track col.id) {
+            <button
+              type="button"
+              role="tab"
+              class="mobile-column-tab"
+              [class.active]="activeMobileColumn()?.id === col.id"
+              [attr.aria-selected]="activeMobileColumn()?.id === col.id"
+              (click)="mobileActiveColumnId.set(col.id)"
+            >
+              <span>{{ col.title }}</span>
+              <span class="tab-count">{{ columnCards(col.id).length }}</span>
+            </button>
+          }
+        </div>
+      }
+
+      <div class="columns-scroller">
+        @for (col of orderedColumns(); track col.id) {
+          <section
+            class="kanban-column"
+            [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
+            data-testid="public-kanban-column"
+          >
+            <div
+              class="column-accent-bar"
+              [style.background-color]="col.color || b.accentColor"
+              aria-hidden="true"
+            ></div>
+            <header class="column-header">
+              <h2 class="column-title">{{ col.title }}</h2>
+              <span class="wip-badge">
+                {{ columnCards(col.id).length }}
+                @if (col.wipLimit !== null) {
+                  / {{ col.wipLimit }}
+                }
+              </span>
+            </header>
+
+            <div class="card-list">
+              @for (card of columnCards(col.id); track card.id) {
+                <article
+                  class="kanban-card"
+                  [class.density-compact]="b.defaultCardDensity === cardDensityConstants.Compact"
+                  data-testid="public-kanban-card"
+                >
+                  @if (
+                    card.coverAttachmentId && b.defaultCardDensity !== cardDensityConstants.Compact
+                  ) {
+                    <img
+                      class="card-cover-img"
+                      [src]="coverThumbnailUrl(card.id, card.coverAttachmentId)"
+                      [alt]="'Cover image for ' + card.cardKey"
+                      loading="lazy"
+                    />
+                  } @else if (
+                    card.coverColor && b.defaultCardDensity !== cardDensityConstants.Compact
+                  ) {
+                    <div
+                      class="card-cover"
+                      [style.background-color]="card.coverColor"
+                      aria-hidden="true"
+                    ></div>
+                  }
+
+                  <div class="card-top-row">
+                    <span class="card-key">{{ card.cardKey }}</span>
+                    @if (card.isBlocked) {
+                      <span class="blocked-badge" data-testid="card-blocked-badge">
+                        <mat-icon aria-hidden="true">block</mat-icon>
+                        <span>Blocked</span>
+                      </span>
+                    }
+                    @if (card.priority !== cardPriorityConstants.None) {
+                      <span
+                        class="priority-dot"
+                        [style.background-color]="priorityColor(card.priority)"
+                        [attr.title]="priorityLabel(card.priority)"
+                      ></span>
+                    }
+                  </div>
+
+                  <button
+                    type="button"
+                    class="public-card-title-btn"
+                    (click)="openCard(card)"
+                    data-testid="public-card-btn"
+                  >
+                    {{ card.title }}
+                  </button>
+
+                  @if (b.defaultCardDensity !== cardDensityConstants.Compact) {
+                    @if (cardLabels(card).length > 0) {
+                      <div class="card-labels">
+                        @for (lbl of cardLabels(card); track lbl.id) {
+                          <span class="mini-label" [style.background-color]="lbl.color">
+                            {{ lbl.name }}
+                          </span>
+                        }
+                      </div>
+                    }
+
+                    <div class="card-footer-meta">
+                      @if (card.dueDate) {
+                        <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
+                          <mat-icon aria-hidden="true">event</mat-icon>
+                          <span>{{ card.dueDate | date: 'MMM d' }}</span>
+                        </span>
+                      }
+                      @if (card.checklistItemCount > 0) {
+                        <span class="meta-badge">
+                          <mat-icon aria-hidden="true">check_box</mat-icon>
+                          <span
+                            >{{ card.completedChecklistItemCount }}/{{
+                              card.checklistItemCount
+                            }}</span
+                          >
+                        </span>
+                      }
+                      @if (card.attachmentCount > 0) {
+                        <span class="meta-badge">
+                          <mat-icon aria-hidden="true">attach_file</mat-icon>
+                          <span>{{ card.attachmentCount }}</span>
+                        </span>
+                      }
+                      @if (card.assigneeUsernames.length > 0) {
+                        <span class="assignee-stack">
+                          @for (username of card.assigneeUsernames; track username) {
+                            <span class="assignee-avatar" [attr.title]="username">
+                              {{ username.charAt(0).toUpperCase() }}
+                            </span>
+                          }
+                        </span>
+                      }
+                    </div>
+                  }
+                </article>
+              }
+            </div>
+          </section>
+        }
+      </div>
+    </div>
+  }
+</div>
+
+@if (selectedCard(); as card) {
+  <div class="modal-backdrop" role="presentation" (click)="closeCard()"></div>
+  <aside
+    class="public-card-modal"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="'Card ' + card.cardKey"
+    data-testid="public-card-modal"
+  >
+    <header class="modal-header">
+      <div class="modal-title-group">
+        <span class="card-key">{{ card.cardKey }}</span>
+        <h2>{{ card.title }}</h2>
+      </div>
+      <button mat-icon-button type="button" (click)="closeCard()" aria-label="Close card preview">
+        <mat-icon>close</mat-icon>
+      </button>
+    </header>
+
+    <div class="modal-body">
+      @if (card.coverAttachmentId) {
+        <img
+          class="modal-cover-img"
+          [src]="coverThumbnailUrl(card.id, card.coverAttachmentId)"
+          [alt]="'Cover for ' + card.cardKey"
+        />
+      }
+
+      <div class="modal-meta-row">
+        <span
+          >Priority: <strong>{{ priorityLabel(card.priority) }}</strong></span
+        >
+        @if (card.isBlocked) {
+          <span class="blocked-badge" data-testid="modal-blocked-badge">
+            Blocked ({{ card.activeBlockerCount }})
+          </span>
+        }
+        @if (card.dueDate) {
+          <span
+            >Due: <strong>{{ card.dueDate | date: 'mediumDate' }}</strong></span
+          >
+        }
+        @if (card.storyPoints !== null) {
+          <span
+            >Effort: <strong>{{ card.storyPoints }} pts</strong></span
+          >
+        }
+      </div>
+
+      @if (card.assigneeUsernames.length > 0) {
+        <div class="modal-assignees">
+          Assignees: <strong>{{ card.assigneeUsernames.join(', ') }}</strong>
+        </div>
+      }
+
+      <div
+        class="markdown-preview"
+        [innerHTML]="
+          renderDescription(card.descriptionMarkdown) || '<p>No description provided.</p>'
+        "
+      ></div>
+    </div>
+  </aside>
+}
