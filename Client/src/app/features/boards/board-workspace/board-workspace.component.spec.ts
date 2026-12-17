@@ -14,6 +14,7 @@ import {
   CardPriorities,
   ColumnStages,
 } from '../../../core/models/board.models';
+import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
 import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
@@ -135,6 +136,27 @@ describe('BoardWorkspaceComponent', () => {
     connectBoard: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn().mockResolvedValue(undefined),
   };
+  const mockAnalyticsService = {
+    getBoardAnalytics: vi.fn().mockReturnValue(
+      of({
+        boardId: 'b-1',
+        windowDays: 30,
+        activeCardCount: 1,
+        activeStoryPoints: 0,
+        completedInWindowCount: 0,
+        completedInWindowPoints: 0,
+        blockedCardCount: 1,
+        overdueCardCount: 0,
+        averageCycleTimeHours: null,
+        medianCycleTimeHours: null,
+        averageLeadTimeHours: null,
+        medianLeadTimeHours: null,
+        columnDistribution: [],
+        weeklyThroughput: [],
+        cumulativeFlow: [],
+      }),
+    ),
+  };
   const mockCollaborationService = {
     getThumbnailObjectUrl: vi.fn().mockReturnValue(of('blob:thumb')),
     clearCache: vi.fn(),
@@ -164,6 +186,7 @@ describe('BoardWorkspaceComponent', () => {
           useValue: { saveBoardAsTemplate: vi.fn() },
         },
         { provide: BoardRealtimeService, useValue: mockRealtimeService },
+        { provide: AnalyticsService, useValue: mockAnalyticsService },
         { provide: CardCollaborationService, useValue: mockCollaborationService },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: mockSnackBar },
@@ -213,5 +236,27 @@ describe('BoardWorkspaceComponent', () => {
       'b-1',
       expect.objectContaining({ columnId: 'c-1', title: 'Write E2E' }),
     );
+  });
+
+  it('switches to analytics view and opens import/export dialog', () => {
+    mockDialog.open.mockClear();
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="view-mode-analytics"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-board-analytics-view')).toBeTruthy();
+    expect(mockAnalyticsService.getBoardAnalytics).toHaveBeenCalledWith('b-1', 30);
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="board-portability-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
   });
 });

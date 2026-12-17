@@ -50,9 +50,14 @@ import {
   BoardAutomationDialogComponent,
   BoardAutomationDialogResult,
 } from '../board-automation-dialog/board-automation-dialog.component';
+import { BoardAnalyticsViewComponent } from '../board-analytics-view/board-analytics-view.component';
 import { BoardCalendarViewComponent } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import { BoardListViewComponent } from '../board-list-view/board-list-view.component';
+import {
+  BoardPortabilityDialogComponent,
+  BoardPortabilityDialogResult,
+} from '../board-portability-dialog/board-portability-dialog.component';
 import { BoardShareDialogComponent } from '../board-share-dialog/board-share-dialog.component';
 import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-drawer.component';
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
@@ -62,7 +67,7 @@ import { ShortcutsHelpDialogComponent } from '../shortcuts-help-dialog/shortcuts
 import { SwimlaneDialogComponent } from '../swimlane-dialog/swimlane-dialog.component';
 
 export type GroupByMode = 'none' | 'custom' | 'priority' | 'assignee' | 'label';
-export type BoardViewMode = 'board' | 'list' | 'calendar';
+export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics';
 export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
 
 interface DropTargetData {
@@ -117,6 +122,7 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
     CardDetailDrawerComponent,
     BoardListViewComponent,
     BoardCalendarViewComponent,
+    BoardAnalyticsViewComponent,
   ],
   templateUrl: './board-workspace.component.html',
   styleUrl: './board-workspace.component.scss',
@@ -883,6 +889,28 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
+  protected openPortability(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    const ref = this.dialog.open(BoardPortabilityDialogComponent, {
+      width: '720px',
+      maxWidth: '95vw',
+      data: {
+        board: current,
+        canEdit: this.canEdit(),
+      },
+    });
+
+    ref.afterClosed().subscribe((result?: BoardPortabilityDialogResult) => {
+      if (result?.mutated) {
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
   protected saveAsTemplate(): void {
     const current = this.board();
     if (!current) {
@@ -925,7 +953,12 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected applySavedView(view: SavedBoardViewDto): void {
-    if (view.viewMode === 'list' || view.viewMode === 'calendar' || view.viewMode === 'board') {
+    if (
+      view.viewMode === 'list' ||
+      view.viewMode === 'calendar' ||
+      view.viewMode === 'analytics' ||
+      view.viewMode === 'board'
+    ) {
       this.viewMode.set(view.viewMode);
     }
     try {
@@ -1271,6 +1304,8 @@ export class BoardWorkspaceComponent implements OnInit {
       this.viewMode.set('list');
     } else if (event.key === '3') {
       this.viewMode.set('calendar');
+    } else if (event.key === '4') {
+      this.viewMode.set('analytics');
     } else if (event.key === 'n' && this.canEdit()) {
       const firstCol = this.orderedColumns()[0];
       if (firstCol) {

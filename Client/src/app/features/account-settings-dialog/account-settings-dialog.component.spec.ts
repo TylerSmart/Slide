@@ -7,6 +7,7 @@ import { AccountDto } from '../../core/models/account.models';
 import { AuthResponse } from '../../core/models/auth.models';
 import { AccountService } from '../../core/services/account/account.service';
 import { AuthService } from '../../core/services/auth/auth.service';
+import { CalendarFeedService } from '../../core/services/calendar-feed/calendar-feed.service';
 import { PersonalAccessTokenService } from '../../core/services/personal-access-token/personal-access-token.service';
 import { NotificationService } from '../../core/services/notification/notification.service';
 import { PushNotificationService } from '../../core/services/push-notification/push-notification.service';
@@ -171,6 +172,22 @@ describe('AccountSettingsDialogComponent', () => {
           },
         },
         {
+          provide: CalendarFeedService,
+          useValue: {
+            getFeedStatus: vi.fn(() =>
+              of({
+                hasToken: false,
+                isActive: false,
+                token: null,
+                feedPath: null,
+                updatedAt: null,
+              }),
+            ),
+            generateOrRotateToken: vi.fn(),
+            revokeToken: vi.fn(),
+          },
+        },
+        {
           provide: PwaService,
           useValue: {
             isIosInstallable: () => false,
@@ -326,6 +343,7 @@ describe('AccountSettingsDialogComponent', () => {
     createComponent();
 
     expect(component['selectedTabIndex']()).toBe(3);
+    expect(fixture.nativeElement.querySelector('app-calendar-feed-panel')).toBeTruthy();
   });
 
   it('hides Users tab when user is not admin', () => {

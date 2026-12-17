@@ -1,0 +1,86 @@
+.portability-content {
+  min-width: min(680px, 88vw);
+  max-height: 76vh;
+}
+
+.tab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+
+.port-hint {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.export-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.upload-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.file-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--mat-sys-on-surface-variant);
+  flex-wrap: wrap;
+}
+
+.full-field {
+  width: 100%;
+}
+
+.mapping-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mapping-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.checkbox-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.submit-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.port-error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+}
+
+.port-result {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+  font-size: 0.86rem;
+}

@@ -108,4 +108,17 @@ describe('BoardsHubComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('[data-testid="board-card"]').length).toBe(0);
   });
+
+  it('opens JSON board import dialog from header button', () => {
+    mockDialog.open.mockClear();
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="import-json-board-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+  });
 });

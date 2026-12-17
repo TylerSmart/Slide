@@ -1,9 +1,12 @@
 using App.Core.Account;
+using App.Core.Analytics;
 using App.Core.Authentication;
 using App.Core.Automations;
 using App.Core.Boards;
+using App.Core.Calendar;
 using App.Core.Cards;
 using App.Core.Notifications;
+using App.Core.Portability;
 using App.Core.Push;
 using App.Core.Realtime;
 using App.Core.Templates;
@@ -87,6 +90,9 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IBoardWebhookService, BoardWebhookService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IDigestService, DigestService>();
+        services.AddScoped<IBoardAnalyticsService, BoardAnalyticsService>();
+        services.AddScoped<IBoardPortabilityService, BoardPortabilityService>();
+        services.AddScoped<ICalendarFeedService, CalendarFeedService>();
 
         if (
             string.Equals(

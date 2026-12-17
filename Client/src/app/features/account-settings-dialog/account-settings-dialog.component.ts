@@ -36,6 +36,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { AccountDto } from '../../core/models/account.models';
 import { AccountService, AccountSettingsTab } from '../../core/services/account/account.service';
 import { AuthService } from '../../core/services/auth/auth.service';
+import { CalendarFeedPanelComponent } from '../calendar-feed/calendar-feed-panel/calendar-feed-panel.component';
 import { PersonalAccessTokensPanelComponent } from '../mcp-tokens/personal-access-tokens-panel/personal-access-tokens-panel.component';
 import { NotificationPreferencesPanelComponent } from '../notifications/notification-preferences-panel/notification-preferences-panel.component';
 import { PushNotificationsPanelComponent } from '../push-notifications/push-notifications-panel/push-notifications-panel.component';
@@ -81,6 +82,7 @@ class ConfirmPasswordErrorStateMatcher implements ErrorStateMatcher {
     PersonalAccessTokensPanelComponent,
     NotificationPreferencesPanelComponent,
     PushNotificationsPanelComponent,
+    CalendarFeedPanelComponent,
     UsersManagementPanelComponent,
   ],
   templateUrl: './account-settings-dialog.component.html',

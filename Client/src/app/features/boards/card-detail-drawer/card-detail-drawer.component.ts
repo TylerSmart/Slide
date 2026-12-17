@@ -175,7 +175,7 @@ export class CardDetailDrawerComponent {
     priority: [CardPriorities.None],
     startDate: [''],
     dueDate: [''],
-    storyPoints: [''],
+    storyPoints: ['' as string | number | null],
     coverColor: [''],
   });
 
@@ -340,7 +340,10 @@ export class CardDetailDrawerComponent {
     }
 
     const raw = this.form.getRawValue();
-    const storyRaw = raw.storyPoints.trim();
+    const storyRaw =
+      raw.storyPoints === null || raw.storyPoints === undefined
+        ? ''
+        : String(raw.storyPoints).trim();
     const storyPoints = storyRaw ? Number(storyRaw) : null;
     if (storyPoints !== null && (Number.isNaN(storyPoints) || storyPoints < 0)) {
       this.errorMessage.set('Effort / story points must be 0 or greater.');

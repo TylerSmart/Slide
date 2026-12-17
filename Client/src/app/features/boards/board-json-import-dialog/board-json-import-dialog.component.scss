@@ -1,0 +1,37 @@
+.json-import-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: min(560px, 88vw);
+}
+
+.json-error {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font-size: 0.85rem;
+}
+
+.file-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--mat-sys-on-surface-variant);
+  flex-wrap: wrap;
+}
+
+.full-field {
+  width: 100%;
+}
+
+.override-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+
+  @media (max-width: 520px) {
+    grid-template-columns: 1fr;
+  }
+}

@@ -61,6 +61,16 @@
             <mat-icon>calendar_month</mat-icon>
             <span>Calendar</span>
           </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active-view-btn]="viewMode() === 'analytics'"
+            (click)="viewMode.set('analytics')"
+            data-testid="view-mode-analytics"
+          >
+            <mat-icon>insights</mat-icon>
+            <span>Analytics</span>
+          </button>
         </div>
 
         <mat-form-field appearance="outline" class="card-search-field" subscriptSizing="dynamic">
@@ -366,6 +376,16 @@
         <button
           mat-stroked-button
           type="button"
+          (click)="openPortability()"
+          data-testid="board-portability-btn"
+        >
+          <mat-icon>import_export</mat-icon>
+          <span>Import / Export</span>
+        </button>
+
+        <button
+          mat-stroked-button
+          type="button"
           (click)="openShareDialog()"
           data-testid="share-board-btn"
         >
@@ -618,6 +638,8 @@
         (openCard)="openLinkedCard($event)"
         (rescheduleCard)="onCalendarReschedule($event)"
       ></app-board-calendar-view>
+    } @else if (viewMode() === 'analytics') {
+      <app-board-analytics-view [boardId]="b.id" />
     } @else if (groupBy() === 'none') {
       <!-- Mobile Column Pager Tabs (shown < 768px) -->
       @if (orderedColumns().length > 0) {
