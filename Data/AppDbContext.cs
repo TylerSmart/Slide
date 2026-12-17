@@ -22,7 +22,31 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
 
-    public DbSet<TodoItem> TodoItems => Set<TodoItem>();
+    public DbSet<BoardFolder> BoardFolders => Set<BoardFolder>();
+
+    public DbSet<Board> Boards => Set<Board>();
+
+    public DbSet<BoardMember> BoardMembers => Set<BoardMember>();
+
+    public DbSet<BoardColumn> BoardColumns => Set<BoardColumn>();
+
+    public DbSet<BoardSwimlane> BoardSwimlanes => Set<BoardSwimlane>();
+
+    public DbSet<BoardLabel> BoardLabels => Set<BoardLabel>();
+
+    public DbSet<Card> Cards => Set<Card>();
+
+    public DbSet<CardLabel> CardLabels => Set<CardLabel>();
+
+    public DbSet<CardAssignee> CardAssignees => Set<CardAssignee>();
+
+    public DbSet<CardChecklist> CardChecklists => Set<CardChecklist>();
+
+    public DbSet<CardChecklistItem> CardChecklistItems => Set<CardChecklistItem>();
+
+    public DbSet<CardComment> CardComments => Set<CardComment>();
+
+    public DbSet<CardActivity> CardActivities => Set<CardActivity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

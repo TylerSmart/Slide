@@ -1,0 +1,102 @@
+<div class="dialog-shell">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>label</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">Board Labels</h2>
+        <p class="dialog-subtitle">Categorize cards across columns and swimlanes.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close(labels())"
+      aria-label="Close label manager"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content label-manager-body">
+    @if (errorMessage()) {
+      <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+    }
+
+    @if (data.canEdit) {
+      <form [formGroup]="form" (ngSubmit)="submit()" class="label-form">
+        <mat-form-field appearance="outline" class="name-field">
+          <mat-label>{{ editingLabelId() ? 'Rename label' : 'New label name' }}</mat-label>
+          <input matInput formControlName="name" placeholder="e.g. Blocked" maxlength="60" />
+        </mat-form-field>
+
+        <div class="swatch-row">
+          @for (color of colorOptions; track color) {
+            <button
+              type="button"
+              class="color-swatch"
+              [style.background-color]="color"
+              [class.selected]="form.controls.color.value === color"
+              [attr.aria-label]="'Label color ' + color"
+              [attr.aria-pressed]="form.controls.color.value === color"
+              (click)="selectColor(color)"
+            >
+              @if (form.controls.color.value === color) {
+                <mat-icon>check</mat-icon>
+              }
+            </button>
+          }
+        </div>
+
+        <div class="form-buttons">
+          @if (editingLabelId()) {
+            <button mat-button type="button" (click)="cancelEdit()">Cancel Edit</button>
+          }
+          <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
+            {{ editingLabelId() ? 'Save Label' : 'Add Label' }}
+          </button>
+        </div>
+      </form>
+    }
+
+    <div class="label-list">
+      @if (labels().length === 0) {
+        <p class="empty-note">No labels defined on this board yet.</p>
+      } @else {
+        @for (label of labels(); track label.id) {
+          <div class="label-row">
+            <span class="label-pill" [style.background-color]="label.color">{{ label.name }}</span>
+            @if (data.canEdit) {
+              <div class="row-actions">
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="startEdit(label)"
+                  [attr.aria-label]="'Edit label ' + label.name"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="deleteLabel(label)"
+                  [attr.aria-label]="'Delete label ' + label.name"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button mat-flat-button color="primary" type="button" (click)="dialogRef.close(labels())">
+      Done
+    </button>
+  </mat-dialog-actions>
+</div>

@@ -8,39 +8,34 @@ public sealed class ClientSmokeTests : E2ETestBase
 {
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
-    public async Task RegisterAndCrudTodoTasks_WorksEndToEnd()
+    public async Task RegisterAndCreateBoardAndCard_WorksEndToEnd()
     {
         await RegisterAndLoginAsync();
 
-        await Expect(Page.Locator("h1")).ToContainTextAsync("My Tasks");
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Boards");
 
-        // Create a new task
-        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
-        var dialog = Page.Locator("app-todo-dialog");
+        // Create a board from the hub
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var dialog = Page.Locator("app-board-dialog");
         await Expect(dialog).ToBeVisibleAsync();
 
-        var taskTitle = $"E2E Task {Guid.NewGuid():N}"[..20];
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
-        await dialog
-            .Locator("textarea[formcontrolname='description']")
-            .FillAsync("Verify full-stack CRUD flow.");
+        var boardTitle = $"Smoke Board {Guid.NewGuid():N}"[..22];
+        await dialog.Locator("input[formcontrolname='title']").FillAsync(boardTitle);
+        await dialog.Locator("input[formcontrolname='keyPrefix']").FillAsync("SMK");
         await dialog.Locator("button[type='submit']").ClickAsync();
         await Expect(dialog).Not.ToBeVisibleAsync();
 
-        var card = Page.Locator("mat-card.todo-card", new() { HasText = taskTitle });
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+        await Expect(Page.Locator("h1")).ToContainTextAsync(boardTitle);
+
+        // Quick-add a card in the first column
+        var firstColumn = Page.GetByTestId("kanban-column").First;
+        await firstColumn.GetByTestId("quick-add-trigger").ClickAsync();
+        await firstColumn.GetByTestId("quick-add-input").FillAsync("First Kanban card");
+        await firstColumn.GetByTestId("quick-add-submit-btn").ClickAsync();
+
+        var card = Page.GetByTestId("kanban-card").Filter(new() { HasText = "First Kanban card" });
         await Expect(card).ToBeVisibleAsync();
-        await Expect(card.Locator(".status-badge")).ToContainTextAsync("Active");
-
-        // Toggle completion
-        await card.Locator("mat-checkbox input").ClickAsync();
-        await Expect(card.Locator(".status-badge")).ToContainTextAsync("Completed");
-
-        // Delete task via ConfirmDialogComponent
-        await card.Locator("button[aria-label^='Options for']").ClickAsync();
-        await Page.Locator("button[role='menuitem']", new() { HasText = "Delete" }).ClickAsync();
-        var confirmDialog = Page.Locator("app-confirm-dialog");
-        await Expect(confirmDialog).ToBeVisibleAsync();
-        await confirmDialog.Locator("button", new() { HasText = "Delete" }).ClickAsync();
-        await Expect(card).Not.ToBeVisibleAsync();
+        await Expect(card).ToContainTextAsync("SMK-1");
     }
 }

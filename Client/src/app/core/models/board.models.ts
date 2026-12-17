@@ -1,0 +1,266 @@
+import type { CardSummaryDto } from './card.models';
+
+export type BoardRole = 0 | 1 | 2;
+
+export const BoardRoles = {
+  Owner: 0 as BoardRole,
+  Editor: 1 as BoardRole,
+  Viewer: 2 as BoardRole,
+} as const;
+
+export type BoardBackgroundType = 0 | 1 | 2 | 3 | 4;
+
+export const BoardBackgroundTypes = {
+  Default: 0 as BoardBackgroundType,
+  Tint: 1 as BoardBackgroundType,
+  Dots: 2 as BoardBackgroundType,
+  Grid: 3 as BoardBackgroundType,
+  CoverImage: 4 as BoardBackgroundType,
+} as const;
+
+export type CardDensity = 0 | 1 | 2;
+
+export const CardDensities = {
+  Compact: 0 as CardDensity,
+  Comfortable: 1 as CardDensity,
+  Detailed: 2 as CardDensity,
+} as const;
+
+export type ColumnStage = 0 | 1 | 2;
+
+export const ColumnStages = {
+  Backlog: 0 as ColumnStage,
+  Active: 1 as ColumnStage,
+  Done: 2 as ColumnStage,
+} as const;
+
+export type CardPriority = 0 | 1 | 2 | 3 | 4;
+
+export const CardPriorities = {
+  None: 0 as CardPriority,
+  Low: 1 as CardPriority,
+  Medium: 2 as CardPriority,
+  High: 3 as CardPriority,
+  Urgent: 4 as CardPriority,
+} as const;
+
+export type CardActivityType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+export const CardActivityTypes = {
+  Created: 0 as CardActivityType,
+  Updated: 1 as CardActivityType,
+  Moved: 2 as CardActivityType,
+  Archived: 3 as CardActivityType,
+  Restored: 4 as CardActivityType,
+  Commented: 5 as CardActivityType,
+  Assigned: 6 as CardActivityType,
+  Unassigned: 7 as CardActivityType,
+  ChecklistCompleted: 8 as CardActivityType,
+  LabelChanged: 9 as CardActivityType,
+} as const;
+
+export interface BoardFolderDto {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string | null;
+  readonly sortOrder: number;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+}
+
+export interface CreateBoardFolderRequest {
+  readonly name: string;
+  readonly color?: string | null;
+  readonly sortOrder?: number | null;
+}
+
+export interface UpdateBoardFolderRequest {
+  readonly name: string;
+  readonly color?: string | null;
+  readonly sortOrder: number;
+}
+
+export interface BoardMemberSummaryDto {
+  readonly userId: string;
+  readonly username: string;
+  readonly role: BoardRole;
+  readonly isFavorite: boolean;
+  readonly folderId: string | null;
+}
+
+export interface BoardSummaryDto {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly keyPrefix: string;
+  readonly icon: string;
+  readonly accentColor: string;
+  readonly backgroundType: BoardBackgroundType;
+  readonly backgroundValue: string | null;
+  readonly defaultCardDensity: CardDensity;
+  readonly role: BoardRole;
+  readonly isFavorite: boolean;
+  readonly folderId: string | null;
+  readonly isArchived: boolean;
+  readonly archivedAt: string | null;
+  readonly activeCardCount: number;
+  readonly overdueCardCount: number;
+  readonly columnCount: number;
+  readonly updatedAt: string;
+}
+
+export interface BoardColumnDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly title: string;
+  readonly position: string;
+  readonly color: string | null;
+  readonly icon: string | null;
+  readonly wipLimit: number | null;
+  readonly enforceWipLimit: boolean;
+  readonly stage: ColumnStage;
+  readonly isCollapsed: boolean;
+  readonly isArchived: boolean;
+  readonly archivedAt: string | null;
+}
+
+export interface BoardSwimlaneDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly title: string;
+  readonly position: string;
+  readonly color: string | null;
+  readonly isCollapsed: boolean;
+  readonly isArchived: boolean;
+  readonly archivedAt: string | null;
+}
+
+export interface BoardLabelDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly name: string;
+  readonly color: string;
+}
+
+export interface BoardDetailDto {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly keyPrefix: string;
+  readonly icon: string;
+  readonly accentColor: string;
+  readonly backgroundType: BoardBackgroundType;
+  readonly backgroundValue: string | null;
+  readonly defaultCardDensity: CardDensity;
+  readonly role: BoardRole;
+  readonly isFavorite: boolean;
+  readonly folderId: string | null;
+  readonly isArchived: boolean;
+  readonly archivedAt: string | null;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+  readonly members: readonly BoardMemberSummaryDto[];
+  readonly columns: readonly BoardColumnDto[];
+  readonly swimlanes: readonly BoardSwimlaneDto[];
+  readonly labels: readonly BoardLabelDto[];
+  readonly cards: readonly CardSummaryDto[];
+}
+
+export interface FocusCardPreviewDto {
+  readonly cardId: string;
+  readonly boardId: string;
+  readonly boardTitle: string;
+  readonly boardAccentColor: string;
+  readonly cardKey: string;
+  readonly title: string;
+  readonly priority: CardPriority;
+  readonly dueDate: string | null;
+  readonly columnTitle: string;
+  readonly isOverdue: boolean;
+}
+
+export interface BoardHubSummaryDto {
+  readonly folders: readonly BoardFolderDto[];
+  readonly boards: readonly BoardSummaryDto[];
+  readonly focusCards: readonly FocusCardPreviewDto[];
+}
+
+export interface CreateBoardRequest {
+  readonly title: string;
+  readonly description?: string | null;
+  readonly keyPrefix?: string | null;
+  readonly icon?: string | null;
+  readonly accentColor?: string | null;
+  readonly backgroundType?: BoardBackgroundType;
+  readonly backgroundValue?: string | null;
+  readonly defaultCardDensity?: CardDensity;
+  readonly folderId?: string | null;
+  readonly createDefaultColumns?: boolean;
+}
+
+export interface UpdateBoardRequest {
+  readonly title: string;
+  readonly description?: string | null;
+  readonly keyPrefix?: string | null;
+  readonly icon?: string | null;
+  readonly accentColor?: string | null;
+  readonly backgroundType?: BoardBackgroundType;
+  readonly backgroundValue?: string | null;
+  readonly defaultCardDensity?: CardDensity;
+}
+
+export interface UpdateBoardMembershipPreferencesRequest {
+  readonly isFavorite?: boolean | null;
+  readonly folderId?: string | null;
+  readonly clearFolder?: boolean;
+}
+
+export interface CreateBoardColumnRequest {
+  readonly title: string;
+  readonly stage?: ColumnStage;
+  readonly color?: string | null;
+  readonly icon?: string | null;
+  readonly wipLimit?: number | null;
+  readonly enforceWipLimit?: boolean;
+}
+
+export interface UpdateBoardColumnRequest {
+  readonly title: string;
+  readonly stage?: ColumnStage;
+  readonly color?: string | null;
+  readonly icon?: string | null;
+  readonly wipLimit?: number | null;
+  readonly enforceWipLimit?: boolean;
+  readonly isCollapsed?: boolean;
+}
+
+export interface MoveBoardColumnRequest {
+  readonly beforeColumnId?: string | null;
+  readonly afterColumnId?: string | null;
+}
+
+export interface CreateBoardSwimlaneRequest {
+  readonly title: string;
+  readonly color?: string | null;
+}
+
+export interface UpdateBoardSwimlaneRequest {
+  readonly title: string;
+  readonly color?: string | null;
+  readonly isCollapsed?: boolean;
+}
+
+export interface MoveBoardSwimlaneRequest {
+  readonly beforeSwimlaneId?: string | null;
+  readonly afterSwimlaneId?: string | null;
+}
+
+export interface CreateBoardLabelRequest {
+  readonly name: string;
+  readonly color: string;
+}
+
+export interface UpdateBoardLabelRequest {
+  readonly name: string;
+  readonly color: string;
+}

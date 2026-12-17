@@ -1,0 +1,89 @@
+<div class="dialog-shell">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>view_column</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Column' : 'Add Column' }}
+        </h2>
+        <p class="dialog-subtitle">Configure workflow stage, WIP limit, and visual accent.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close()"
+      aria-label="Close column dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content column-form">
+      @if (errorMessage()) {
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+      }
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Column title</mat-label>
+        <input matInput formControlName="title" placeholder="e.g. In Review" maxlength="120" />
+        @if (form.controls.title.hasError('required') && form.controls.title.touched) {
+          <mat-error>Column title is required.</mat-error>
+        }
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Workflow stage</mat-label>
+        <mat-select formControlName="stage">
+          @for (stage of stageOptions; track stage.value) {
+            <mat-option [value]="stage.value">{{ stage.label }}</mat-option>
+          }
+        </mat-select>
+        <mat-hint>Done stage marks cards completed and suppresses overdue badges.</mat-hint>
+      </mat-form-field>
+
+      <div class="wip-row">
+        <mat-form-field appearance="outline" class="wip-input">
+          <mat-label>WIP limit (optional)</mat-label>
+          <input matInput type="number" min="1" max="9999" formControlName="wipLimit" />
+        </mat-form-field>
+
+        <mat-slide-toggle formControlName="enforceWipLimit" data-testid="enforce-wip-toggle">
+          Strict WIP block
+        </mat-slide-toggle>
+      </div>
+
+      <div class="swatch-section">
+        <span class="field-label">Accent color</span>
+        <div class="swatch-row">
+          @for (color of colorOptions; track color) {
+            <button
+              type="button"
+              class="color-swatch"
+              [style.background-color]="color"
+              [class.selected]="form.controls.color.value === color"
+              [attr.aria-label]="'Column color ' + color"
+              [attr.aria-pressed]="form.controls.color.value === color"
+              (click)="selectColor(color)"
+            >
+              @if (form.controls.color.value === color) {
+                <mat-icon>check</mat-icon>
+              }
+            </button>
+          }
+        </div>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions align="end" class="dialog-actions">
+      <button mat-button type="button" (click)="dialogRef.close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Saving...' : isEdit ? 'Save Column' : 'Add Column' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

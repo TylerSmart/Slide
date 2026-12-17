@@ -1,0 +1,164 @@
+import { HttpClient } from '@angular/common/http';
+import { Service, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { apiUrl } from '../../api/api-url';
+import {
+  CardChecklistDto,
+  CardChecklistItemDto,
+  CardCommentDto,
+  CardDetailDto,
+  CardSummaryDto,
+  CreateCardRequest,
+  CreateChecklistItemRequest,
+  CreateChecklistRequest,
+  CreateCommentRequest,
+  MoveCardRequest,
+  UpdateCardRequest,
+  UpdateChecklistItemRequest,
+  UpdateChecklistRequest,
+  UpdateCommentRequest,
+} from '../../models/card.models';
+
+@Service()
+export class CardService {
+  private readonly http = inject(HttpClient);
+
+  getCard(boardId: string, cardId: string): Observable<CardDetailDto> {
+    return this.http.get<CardDetailDto>(apiUrl(`/boards/${boardId}/cards/${cardId}`));
+  }
+
+  getCardByKey(boardId: string, cardKey: string): Observable<CardDetailDto> {
+    return this.http.get<CardDetailDto>(
+      apiUrl(`/boards/${boardId}/cards/by-key/${encodeURIComponent(cardKey)}`),
+    );
+  }
+
+  listArchivedCards(boardId: string): Observable<CardSummaryDto[]> {
+    return this.http.get<CardSummaryDto[]>(apiUrl(`/boards/${boardId}/cards/archived`));
+  }
+
+  createCard(boardId: string, request: CreateCardRequest): Observable<CardDetailDto> {
+    return this.http.post<CardDetailDto>(apiUrl(`/boards/${boardId}/cards`), request);
+  }
+
+  updateCard(
+    boardId: string,
+    cardId: string,
+    request: UpdateCardRequest,
+  ): Observable<CardDetailDto> {
+    return this.http.put<CardDetailDto>(apiUrl(`/boards/${boardId}/cards/${cardId}`), request);
+  }
+
+  moveCard(boardId: string, cardId: string, request: MoveCardRequest): Observable<CardSummaryDto> {
+    return this.http.post<CardSummaryDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/move`),
+      request,
+    );
+  }
+
+  archiveCard(boardId: string, cardId: string): Observable<CardSummaryDto> {
+    return this.http.post<CardSummaryDto>(apiUrl(`/boards/${boardId}/cards/${cardId}/archive`), {});
+  }
+
+  restoreCard(boardId: string, cardId: string): Observable<CardSummaryDto> {
+    return this.http.post<CardSummaryDto>(apiUrl(`/boards/${boardId}/cards/${cardId}/restore`), {});
+  }
+
+  deleteCardPermanently(boardId: string, cardId: string): Observable<void> {
+    return this.http.delete<void>(apiUrl(`/boards/${boardId}/cards/${cardId}`));
+  }
+
+  createChecklist(
+    boardId: string,
+    cardId: string,
+    request: CreateChecklistRequest,
+  ): Observable<CardChecklistDto> {
+    return this.http.post<CardChecklistDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists`),
+      request,
+    );
+  }
+
+  updateChecklist(
+    boardId: string,
+    cardId: string,
+    checklistId: string,
+    request: UpdateChecklistRequest,
+  ): Observable<CardChecklistDto> {
+    return this.http.put<CardChecklistDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists/${checklistId}`),
+      request,
+    );
+  }
+
+  deleteChecklist(boardId: string, cardId: string, checklistId: string): Observable<void> {
+    return this.http.delete<void>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists/${checklistId}`),
+    );
+  }
+
+  createChecklistItem(
+    boardId: string,
+    cardId: string,
+    checklistId: string,
+    request: CreateChecklistItemRequest,
+  ): Observable<CardChecklistItemDto> {
+    return this.http.post<CardChecklistItemDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists/${checklistId}/items`),
+      request,
+    );
+  }
+
+  updateChecklistItem(
+    boardId: string,
+    cardId: string,
+    checklistId: string,
+    itemId: string,
+    request: UpdateChecklistItemRequest,
+  ): Observable<CardChecklistItemDto> {
+    return this.http.put<CardChecklistItemDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists/${checklistId}/items/${itemId}`),
+      request,
+    );
+  }
+
+  deleteChecklistItem(
+    boardId: string,
+    cardId: string,
+    checklistId: string,
+    itemId: string,
+  ): Observable<void> {
+    return this.http.delete<void>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/checklists/${checklistId}/items/${itemId}`),
+    );
+  }
+
+  createComment(
+    boardId: string,
+    cardId: string,
+    request: CreateCommentRequest,
+  ): Observable<CardCommentDto> {
+    return this.http.post<CardCommentDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/comments`),
+      request,
+    );
+  }
+
+  updateComment(
+    boardId: string,
+    cardId: string,
+    commentId: string,
+    request: UpdateCommentRequest,
+  ): Observable<CardCommentDto> {
+    return this.http.put<CardCommentDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/comments/${commentId}`),
+      request,
+    );
+  }
+
+  deleteComment(boardId: string, cardId: string, commentId: string): Observable<void> {
+    return this.http.delete<void>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/comments/${commentId}`),
+    );
+  }
+}

@@ -24,19 +24,39 @@ export const routes: Routes = [
       {
         path: '',
         pathMatch: 'full',
-        redirectTo: 'dashboard',
+        redirectTo: 'boards',
       },
       {
         path: 'dashboard',
+        redirectTo: 'boards',
+      },
+      {
+        path: 'boards',
         loadComponent: () =>
-          import('./features/dashboard/dashboard/dashboard.component').then(
-            (m) => m.DashboardComponent,
+          import('./features/boards/boards-hub/boards-hub.component').then(
+            (m) => m.BoardsHubComponent,
           ),
+      },
+      {
+        path: 'boards/:boardId',
+        loadComponent: () =>
+          import('./features/boards/board-workspace/board-workspace.component').then(
+            (m) => m.BoardWorkspaceComponent,
+          ),
+        data: { fullWidth: true },
+      },
+      {
+        path: 'boards/:boardId/cards/:cardKey',
+        loadComponent: () =>
+          import('./features/boards/board-workspace/board-workspace.component').then(
+            (m) => m.BoardWorkspaceComponent,
+          ),
+        data: { fullWidth: true },
       },
     ],
   },
   {
     path: '**',
-    redirectTo: 'dashboard',
+    redirectTo: 'boards',
   },
 ];

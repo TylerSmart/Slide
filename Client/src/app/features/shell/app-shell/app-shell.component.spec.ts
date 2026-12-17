@@ -92,7 +92,7 @@ describe('AppShellComponent', () => {
 
     const text = fixture.nativeElement.textContent;
     expect(text).toContain(APP_NAME);
-    expect(text).toContain('Tasks');
+    expect(text).toContain('Boards');
 
     if (APP_BRAND_MARK_SRC) {
       const brandImg = fixture.nativeElement.querySelector(

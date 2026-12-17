@@ -2,7 +2,7 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
 
   <header class="top-bar">
-    <a class="brand-section" routerLink="/dashboard" [attr.aria-label]="appName + ' home'">
+    <a class="brand-section" routerLink="/boards" [attr.aria-label]="appName + ' home'">
       <span
         class="brand-badge"
         [class.has-svg-mark]="!!brandMarkSrc"
@@ -19,9 +19,9 @@
     </a>
 
     <nav class="desktop-nav" aria-label="Main Navigation">
-      <a mat-button routerLink="/dashboard" routerLinkActive="active-nav-link" class="nav-link">
-        <mat-icon>checklist</mat-icon>
-        <span>Tasks</span>
+      <a mat-button routerLink="/boards" routerLinkActive="active-nav-link" class="nav-link">
+        <mat-icon>view_kanban</mat-icon>
+        <span>Boards</span>
       </a>
     </nav>
 

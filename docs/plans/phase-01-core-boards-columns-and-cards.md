@@ -1,7 +1,7 @@
 # Phase 01: Core Boards, Columns, Swimlanes & Cards
 
 > **Branch:** `feature/phase-01-core-boards-columns-and-cards`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **PRD Reference:** `docs/prd.md` — Sections 3, 4.1, 4.3, 4.4, 4.5, 4.6, 4.7, 4.10
 > **Target Execution:** Two-part execution: Part C (`Core/`, `Data/`, `API/`, Backend Tests) followed by Part D (`Client/` Angular UI, Unit Tests & `Tests/Client.E2ETests`).
 
@@ -135,11 +135,11 @@ Update existing E2E routes/tests replacing `/dashboard` + Todo assertions with `
 
 ## 6. Execution Checklist
 
-- [ ] **Task 1 (Part C): Core & Data Layer + Migration**
+- [x] **Task 1 (Part C): Core & Data Layer + Migration**
   - Remove `TodoItem` backend slice, implement `FractionalIndex`, `Board*`/`Card*` contracts, Entities, Configurations, `BoardService`, `CardService`, migration `AddCoreKanbanDomain`, and `FractionalIndexTests`.
-- [ ] **Task 2 (Part C): API Controllers, `BoardMcpTools` & Backend Tests**
+- [x] **Task 2 (Part C): API Controllers, `BoardMcpTools` & Backend Tests**
   - Implement all 6 Kanban controllers + `BoardMcpTools`, `BoardsIntegrationTests`, `CardsIntegrationTests`, updated `OpenApiIntegrationTests` & `McpServerIntegrationTests`. Verify `dotnet build App.slnx`, `dotnet csharpier check .`, and all 3 backend test projects pass 100%.
-- [ ] **Task 3 (Part D): Angular Client & Unit Tests**
+- [x] **Task 3 (Part D): Angular Client & Unit Tests**
   - Remove `Todo` frontend slice, implement models/services/components/routes under `Client/`, run `npm run lint`, `npm run format:check`, `npm test -- --watch=false`, and `npm run build:production`.
-- [ ] **Task 4 (Part D): Playwright E2E Verification & Final Formatting**
+- [x] **Task 4 (Part D): Playwright E2E Verification & Final Formatting**
   - Implement `KanbanBoardE2ETests` and update shared E2E tests for `/boards`, run `Tests/Client.E2ETests`, verify `360px` mobile views, format C# & Angular, mark plan `[x] Completed`.

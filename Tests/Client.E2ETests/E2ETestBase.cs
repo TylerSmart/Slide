@@ -175,7 +175,7 @@ public abstract class E2ETestBase : PageTest
         await registerForm.Locator("input[formcontrolname='confirmPassword']").FillAsync(password);
 
         await registerForm.Locator("button[type='submit']").ClickAsync();
-        await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"), new() { Timeout = 15000 });
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards.*"), new() { Timeout = 15000 });
 
         return (username, email);
     }

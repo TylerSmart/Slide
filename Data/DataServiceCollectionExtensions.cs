@@ -1,7 +1,8 @@
 using App.Core.Account;
 using App.Core.Authentication;
+using App.Core.Boards;
+using App.Core.Cards;
 using App.Core.Push;
-using App.Core.Todos;
 using App.Data.Auditing;
 using App.Data.Services;
 using Microsoft.EntityFrameworkCore;
@@ -59,7 +60,8 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IUserInviteService, UserInviteService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
-        services.AddScoped<ITodoService, TodoService>();
+        services.AddScoped<IBoardService, BoardService>();
+        services.AddScoped<ICardService, CardService>();
 
         if (
             string.Equals(

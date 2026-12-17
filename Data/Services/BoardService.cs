@@ -1,0 +1,1442 @@
+using App.Core.Boards;
+using App.Core.Exceptions;
+using App.Core.Ordering;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace App.Data.Services;
+
+public sealed class BoardService(AppDbContext dbContext) : IBoardService
+{
+    public async Task<BoardHubSummaryDto> GetHubAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var folders = await dbContext
+            .BoardFolders.AsNoTracking()
+            .Where(f => f.OwnerId == userId)
+            .OrderBy(f => f.SortOrder)
+            .ThenBy(f => f.Name)
+            .Select(f => MapFolder(f))
+            .ToListAsync(cancellationToken);
+
+        var boards = await ListBoardsAsync(userId, includeArchived: false, cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        var memberBoardIds = boards.Select(b => b.Id).ToHashSet();
+
+        var candidateCards = await dbContext
+            .Cards.AsNoTracking()
+            .Include(c => c.Board)
+                .ThenInclude(b => b.Members)
+            .Include(c => c.Column)
+            .Include(c => c.Assignees)
+            .Where(c =>
+                memberBoardIds.Contains(c.BoardId)
+                && !c.IsArchived
+                && !c.Board.IsArchived
+                && !c.Column.IsArchived
+                && c.Column.Stage != ColumnStage.Done
+                && (c.Assignees.Any(a => a.UserId == userId) || c.Board.Members.Count == 1)
+            )
+            .ToListAsync(cancellationToken);
+
+        var focusCards = candidateCards
+            .Select(c => new { Card = c, IsOverdue = c.DueDate.HasValue && c.DueDate.Value < now })
+            .OrderByDescending(x => x.IsOverdue)
+            .ThenBy(x => x.Card.DueDate is null)
+            .ThenBy(x => x.Card.DueDate)
+            .ThenByDescending(x => x.Card.Priority)
+            .ThenByDescending(x => x.Card.ModifiedAt)
+            .Take(10)
+            .Select(x => new FocusCardPreviewDto(
+                x.Card.Id,
+                x.Card.BoardId,
+                x.Card.Board.Title,
+                x.Card.Board.AccentColor,
+                x.Card.CardKey,
+                x.Card.Title,
+                x.Card.Priority,
+                x.Card.DueDate,
+                x.Card.Column.Title,
+                x.IsOverdue
+            ))
+            .ToList();
+
+        return new BoardHubSummaryDto(folders, boards, focusCards);
+    }
+
+    public async Task<BoardFolderDto> CreateFolderAsync(
+        Guid userId,
+        CreateBoardFolderRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new DomainValidationException(
+                "Folder name cannot be empty.",
+                "Invalid folder name"
+            );
+        }
+
+        var nextOrder =
+            request.SortOrder
+            ?? (
+                await dbContext
+                    .BoardFolders.Where(f => f.OwnerId == userId)
+                    .Select(f => (int?)f.SortOrder)
+                    .MaxAsync(cancellationToken)
+                ?? -1
+            ) + 1;
+
+        var folder = new BoardFolder
+        {
+            Id = Guid.NewGuid(),
+            OwnerId = userId,
+            Name = request.Name.Trim(),
+            Color = NormalizeOptional(request.Color),
+            SortOrder = nextOrder,
+        };
+
+        dbContext.BoardFolders.Add(folder);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapFolder(folder);
+    }
+
+    public async Task<BoardFolderDto> UpdateFolderAsync(
+        Guid userId,
+        Guid folderId,
+        UpdateBoardFolderRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new DomainValidationException(
+                "Folder name cannot be empty.",
+                "Invalid folder name"
+            );
+        }
+
+        var folder =
+            await dbContext.BoardFolders.FirstOrDefaultAsync(
+                f => f.Id == folderId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Folder '{folderId}' was not found.");
+
+        if (folder.OwnerId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to update this folder.");
+        }
+
+        folder.Name = request.Name.Trim();
+        folder.Color = NormalizeOptional(request.Color);
+        folder.SortOrder = request.SortOrder;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapFolder(folder);
+    }
+
+    public async Task DeleteFolderAsync(
+        Guid userId,
+        Guid folderId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var folder =
+            await dbContext.BoardFolders.FirstOrDefaultAsync(
+                f => f.Id == folderId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Folder '{folderId}' was not found.");
+
+        if (folder.OwnerId != userId)
+        {
+            throw new ForbiddenException("You do not have permission to delete this folder.");
+        }
+
+        var memberships = await dbContext
+            .BoardMembers.Where(m => m.FolderId == folderId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var membership in memberships)
+        {
+            membership.FolderId = null;
+        }
+
+        dbContext.BoardFolders.Remove(folder);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
+        Guid userId,
+        bool includeArchived = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var memberships = await dbContext
+            .BoardMembers.AsNoTracking()
+            .Include(m => m.Board)
+                .ThenInclude(b => b.Columns)
+            .Include(m => m.Board)
+                .ThenInclude(b => b.Cards)
+                    .ThenInclude(c => c.Column)
+            .Where(m => m.UserId == userId && (includeArchived || !m.Board.IsArchived))
+            .ToListAsync(cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+
+        return memberships
+            .Select(m => MapBoardSummary(m.Board, m, now))
+            .OrderBy(b => b.IsArchived)
+            .ThenByDescending(b => b.IsFavorite)
+            .ThenByDescending(b => b.UpdatedAt)
+            .ToList();
+    }
+
+    public async Task<BoardDetailDto> GetBoardAsync(
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var board =
+            await dbContext
+                .Boards.AsNoTracking()
+                .Include(b => b.Members)
+                    .ThenInclude(m => m.User)
+                .Include(b => b.Columns)
+                .Include(b => b.Swimlanes)
+                .Include(b => b.Labels)
+                .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Board '{boardId}' was not found.");
+
+        var cardsQuery = dbContext
+            .Cards.AsNoTracking()
+            .Include(c => c.Labels)
+            .Include(c => c.Assignees)
+                .ThenInclude(a => a.User)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Include(c => c.Comments)
+            .Include(c => c.Column)
+            .Where(c => c.BoardId == boardId);
+
+        if (!includeArchivedCards)
+        {
+            cardsQuery = cardsQuery.Where(c => !c.IsArchived && !c.Column.IsArchived);
+        }
+
+        var cards = await cardsQuery.ToListAsync(cancellationToken);
+
+        var columns = board
+            .Columns.Where(c => !c.IsArchived)
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .Select(MapColumn)
+            .ToList();
+
+        var swimlanes = board
+            .Swimlanes.Where(s => !s.IsArchived)
+            .OrderBy(s => s.Position, StringComparer.Ordinal)
+            .Select(MapSwimlane)
+            .ToList();
+
+        var labels = board
+            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(MapLabel)
+            .ToList();
+
+        var members = board
+            .Members.OrderBy(m => m.Role)
+            .ThenBy(m => m.User.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(m => new BoardMemberSummaryDto(
+                m.UserId,
+                m.User.Username,
+                m.Role,
+                m.IsFavorite,
+                m.FolderId
+            ))
+            .ToList();
+
+        var mappedCards = cards
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .Select(KanbanAccessHelper.MapCardSummary)
+            .ToList();
+
+        return new BoardDetailDto(
+            board.Id,
+            board.Title,
+            board.Description,
+            board.KeyPrefix,
+            board.Icon,
+            board.AccentColor,
+            board.BackgroundType,
+            board.BackgroundValue,
+            board.DefaultCardDensity,
+            membership.Role,
+            membership.IsFavorite,
+            membership.FolderId,
+            board.IsArchived,
+            board.ArchivedAt,
+            board.CreatedAt,
+            board.ModifiedAt,
+            members,
+            columns,
+            swimlanes,
+            labels,
+            mappedCards
+        );
+    }
+
+    public async Task<BoardDetailDto> CreateBoardAsync(
+        Guid userId,
+        CreateBoardRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Board title cannot be empty.",
+                "Invalid board title"
+            );
+        }
+
+        if (request.FolderId.HasValue)
+        {
+            var folder =
+                await dbContext
+                    .BoardFolders.AsNoTracking()
+                    .FirstOrDefaultAsync(f => f.Id == request.FolderId.Value, cancellationToken)
+                ?? throw new DomainValidationException(
+                    $"Folder '{request.FolderId.Value}' was not found.",
+                    "Invalid folder"
+                );
+
+            if (folder.OwnerId != userId)
+            {
+                throw new ForbiddenException("You do not own the target folder.");
+            }
+        }
+
+        var trimmedTitle = request.Title.Trim();
+        var keyPrefix = KanbanAccessHelper.NormalizeOrDeriveKeyPrefix(
+            request.KeyPrefix,
+            trimmedTitle
+        );
+
+        var board = new Board
+        {
+            Id = Guid.NewGuid(),
+            Title = trimmedTitle,
+            Description = NormalizeOptional(request.Description),
+            KeyPrefix = keyPrefix,
+            NextCardNumber = 1,
+            Icon = string.IsNullOrWhiteSpace(request.Icon) ? "view_kanban" : request.Icon.Trim(),
+            AccentColor = string.IsNullOrWhiteSpace(request.AccentColor)
+                ? "#2563eb"
+                : request.AccentColor.Trim(),
+            BackgroundType = request.BackgroundType,
+            BackgroundValue = NormalizeOptional(request.BackgroundValue),
+            DefaultCardDensity = request.DefaultCardDensity,
+            OwnerId = userId,
+        };
+
+        var membership = new BoardMember
+        {
+            Id = Guid.NewGuid(),
+            BoardId = board.Id,
+            UserId = userId,
+            Role = BoardRole.Owner,
+            IsFavorite = false,
+            FolderId = request.FolderId,
+        };
+
+        dbContext.Boards.Add(board);
+        dbContext.BoardMembers.Add(membership);
+
+        if (request.CreateDefaultColumns)
+        {
+            var keys = FractionalIndex.GenerateNKeysBetween(null, null, 4);
+            var defaultColumns = new[]
+            {
+                new BoardColumn
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Title = "Backlog",
+                    Position = keys[0],
+                    Stage = ColumnStage.Backlog,
+                    Color = "#64748b",
+                    Icon = "inbox",
+                },
+                new BoardColumn
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Title = "To Do",
+                    Position = keys[1],
+                    Stage = ColumnStage.Active,
+                    Color = "#2563eb",
+                    Icon = "checklist",
+                },
+                new BoardColumn
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Title = "In Progress",
+                    Position = keys[2],
+                    Stage = ColumnStage.Active,
+                    Color = "#d97706",
+                    Icon = "pending",
+                },
+                new BoardColumn
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Title = "Done",
+                    Position = keys[3],
+                    Stage = ColumnStage.Done,
+                    Color = "#16a34a",
+                    Icon = "check_circle",
+                },
+            };
+
+            var defaultLabels = new[]
+            {
+                new BoardLabel
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Name = "Bug",
+                    Color = "#dc2626",
+                },
+                new BoardLabel
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Name = "Feature",
+                    Color = "#2563eb",
+                },
+                new BoardLabel
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Name = "Urgent",
+                    Color = "#ea580c",
+                },
+                new BoardLabel
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Name = "Chore",
+                    Color = "#64748b",
+                },
+            };
+
+            dbContext.BoardColumns.AddRange(defaultColumns);
+            dbContext.BoardLabels.AddRange(defaultLabels);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetBoardAsync(
+            userId,
+            board.Id,
+            includeArchivedCards: false,
+            cancellationToken
+        );
+    }
+
+    public async Task<BoardSummaryDto> UpdateBoardAsync(
+        Guid userId,
+        Guid boardId,
+        UpdateBoardRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Board title cannot be empty.",
+                "Invalid board title"
+            );
+        }
+
+        var (board, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Owner,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        board.Title = request.Title.Trim();
+        board.Description = NormalizeOptional(request.Description);
+        if (!string.IsNullOrWhiteSpace(request.KeyPrefix))
+        {
+            board.KeyPrefix = KanbanAccessHelper.NormalizeOrDeriveKeyPrefix(
+                request.KeyPrefix,
+                board.Title
+            );
+        }
+        board.Icon = string.IsNullOrWhiteSpace(request.Icon) ? board.Icon : request.Icon.Trim();
+        board.AccentColor = string.IsNullOrWhiteSpace(request.AccentColor)
+            ? board.AccentColor
+            : request.AccentColor.Trim();
+        board.BackgroundType = request.BackgroundType;
+        board.BackgroundValue = NormalizeOptional(request.BackgroundValue);
+        board.DefaultCardDensity = request.DefaultCardDensity;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
+    }
+
+    public async Task<BoardSummaryDto> UpdateBoardPreferencesAsync(
+        Guid userId,
+        Guid boardId,
+        UpdateBoardMembershipPreferencesRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        if (request.IsFavorite.HasValue)
+        {
+            membership.IsFavorite = request.IsFavorite.Value;
+        }
+
+        if (request.ClearFolder)
+        {
+            membership.FolderId = null;
+        }
+        else if (request.FolderId.HasValue)
+        {
+            var folder =
+                await dbContext
+                    .BoardFolders.AsNoTracking()
+                    .FirstOrDefaultAsync(f => f.Id == request.FolderId.Value, cancellationToken)
+                ?? throw new DomainValidationException(
+                    $"Folder '{request.FolderId.Value}' was not found.",
+                    "Invalid folder"
+                );
+
+            if (folder.OwnerId != userId)
+            {
+                throw new ForbiddenException("You do not own the target folder.");
+            }
+
+            membership.FolderId = folder.Id;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
+    }
+
+    public async Task<BoardSummaryDto> ArchiveBoardAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (board, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Owner,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        if (!board.IsArchived)
+        {
+            board.IsArchived = true;
+            board.ArchivedAt = DateTimeOffset.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
+    }
+
+    public async Task<BoardSummaryDto> RestoreBoardAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (board, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Owner,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        if (board.IsArchived)
+        {
+            board.IsArchived = false;
+            board.ArchivedAt = null;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return await LoadBoardSummaryAsync(boardId, membership, cancellationToken);
+    }
+
+    public async Task DeleteBoardPermanentlyAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Owner,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        // Clean up Restrict-linked children explicitly so deletes succeed on both SQL Server and EF InMemory.
+        var cardIds = await dbContext
+            .Cards.Where(c => c.BoardId == boardId)
+            .Select(c => c.Id)
+            .ToListAsync(cancellationToken);
+
+        var activities = await dbContext
+            .CardActivities.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardActivities.RemoveRange(activities);
+
+        if (cardIds.Count > 0)
+        {
+            var cardLabels = await dbContext
+                .CardLabels.Where(cl => cardIds.Contains(cl.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardLabels.RemoveRange(cardLabels);
+
+            var cardAssignees = await dbContext
+                .CardAssignees.Where(ca => cardIds.Contains(ca.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardAssignees.RemoveRange(cardAssignees);
+
+            var comments = await dbContext
+                .CardComments.Where(cm => cardIds.Contains(cm.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardComments.RemoveRange(comments);
+
+            var checklists = await dbContext
+                .CardChecklists.Include(cl => cl.Items)
+                .Where(cl => cardIds.Contains(cl.CardId))
+                .ToListAsync(cancellationToken);
+            foreach (var checklist in checklists)
+            {
+                dbContext.CardChecklistItems.RemoveRange(checklist.Items);
+            }
+            dbContext.CardChecklists.RemoveRange(checklists);
+
+            var cards = await dbContext
+                .Cards.Where(c => c.BoardId == boardId)
+                .ToListAsync(cancellationToken);
+            dbContext.Cards.RemoveRange(cards);
+        }
+
+        var columns = await dbContext
+            .BoardColumns.Where(c => c.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardColumns.RemoveRange(columns);
+
+        var swimlanes = await dbContext
+            .BoardSwimlanes.Where(s => s.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardSwimlanes.RemoveRange(swimlanes);
+
+        var labels = await dbContext
+            .BoardLabels.Where(l => l.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardLabels.RemoveRange(labels);
+
+        var members = await dbContext
+            .BoardMembers.Where(m => m.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardMembers.RemoveRange(members);
+
+        dbContext.Boards.Remove(board);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<BoardColumnDto> CreateColumnAsync(
+        Guid userId,
+        Guid boardId,
+        CreateBoardColumnRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Column title cannot be empty.",
+                "Invalid column title"
+            );
+        }
+
+        if (request.EnforceWipLimit && !request.WipLimit.HasValue)
+        {
+            throw new DomainValidationException(
+                "WIP limit must be set when strict WIP enforcement is enabled.",
+                "Invalid WIP settings"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var existingPositions = await dbContext
+            .BoardColumns.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived)
+            .Select(c => c.Position)
+            .ToListAsync(cancellationToken);
+
+        var lastPos = existingPositions.OrderBy(p => p, StringComparer.Ordinal).LastOrDefault();
+
+        var column = new BoardColumn
+        {
+            Id = Guid.NewGuid(),
+            BoardId = boardId,
+            Title = request.Title.Trim(),
+            Position = FractionalIndex.GenerateKeyBetween(lastPos, null),
+            Color = NormalizeOptional(request.Color),
+            Icon = NormalizeOptional(request.Icon),
+            WipLimit = request.WipLimit,
+            EnforceWipLimit = request.EnforceWipLimit,
+            Stage = request.Stage,
+        };
+
+        dbContext.BoardColumns.Add(column);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapColumn(column);
+    }
+
+    public async Task<BoardColumnDto> UpdateColumnAsync(
+        Guid userId,
+        Guid boardId,
+        Guid columnId,
+        UpdateBoardColumnRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Column title cannot be empty.",
+                "Invalid column title"
+            );
+        }
+
+        if (request.EnforceWipLimit && !request.WipLimit.HasValue)
+        {
+            throw new DomainValidationException(
+                "WIP limit must be set when strict WIP enforcement is enabled.",
+                "Invalid WIP settings"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == columnId && c.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Column '{columnId}' was not found.");
+
+        column.Title = request.Title.Trim();
+        column.Stage = request.Stage;
+        column.Color = NormalizeOptional(request.Color);
+        column.Icon = NormalizeOptional(request.Icon);
+        column.WipLimit = request.WipLimit;
+        column.EnforceWipLimit = request.EnforceWipLimit;
+        column.IsCollapsed = request.IsCollapsed;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapColumn(column);
+    }
+
+    public async Task<BoardColumnDto> MoveColumnAsync(
+        Guid userId,
+        Guid boardId,
+        Guid columnId,
+        MoveBoardColumnRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == columnId && c.BoardId == boardId && !c.IsArchived,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Column '{columnId}' was not found.");
+
+        var siblings = await dbContext
+            .BoardColumns.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived && c.Id != columnId)
+            .Select(c => new { c.Id, c.Position })
+            .ToListAsync(cancellationToken);
+
+        var ordered = siblings
+            .OrderBy(s => s.Position, StringComparer.Ordinal)
+            .Select(s => (s.Id, s.Position))
+            .ToList();
+
+        column.Position = KanbanAccessHelper.ResolvePositionBetween(
+            ordered,
+            request.BeforeColumnId,
+            request.AfterColumnId,
+            "column"
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapColumn(column);
+    }
+
+    public async Task<BoardColumnDto> ArchiveColumnAsync(
+        Guid userId,
+        Guid boardId,
+        Guid columnId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == columnId && c.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Column '{columnId}' was not found.");
+
+        if (!column.IsArchived)
+        {
+            column.IsArchived = true;
+            column.ArchivedAt = DateTimeOffset.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return MapColumn(column);
+    }
+
+    public async Task<BoardColumnDto> RestoreColumnAsync(
+        Guid userId,
+        Guid boardId,
+        Guid columnId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == columnId && c.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Column '{columnId}' was not found.");
+
+        if (column.IsArchived)
+        {
+            var lastPos = (
+                await dbContext
+                    .BoardColumns.AsNoTracking()
+                    .Where(c => c.BoardId == boardId && !c.IsArchived)
+                    .Select(c => c.Position)
+                    .ToListAsync(cancellationToken)
+            )
+                .OrderBy(p => p, StringComparer.Ordinal)
+                .LastOrDefault();
+
+            column.IsArchived = false;
+            column.ArchivedAt = null;
+            column.Position = FractionalIndex.GenerateKeyBetween(lastPos, null);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return MapColumn(column);
+    }
+
+    public async Task DeleteColumnPermanentlyAsync(
+        Guid userId,
+        Guid boardId,
+        Guid columnId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == columnId && c.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Column '{columnId}' was not found.");
+
+        var hasCards = await dbContext.Cards.AnyAsync(
+            c => c.ColumnId == columnId,
+            cancellationToken
+        );
+        if (hasCards)
+        {
+            throw new DomainValidationException(
+                "Move or permanently delete all cards in this column before deleting the column.",
+                "Column is not empty"
+            );
+        }
+
+        dbContext.BoardColumns.Remove(column);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<BoardSwimlaneDto> CreateSwimlaneAsync(
+        Guid userId,
+        Guid boardId,
+        CreateBoardSwimlaneRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Swimlane title cannot be empty.",
+                "Invalid swimlane title"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var lastPos = (
+            await dbContext
+                .BoardSwimlanes.AsNoTracking()
+                .Where(s => s.BoardId == boardId && !s.IsArchived)
+                .Select(s => s.Position)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .LastOrDefault();
+
+        var swimlane = new BoardSwimlane
+        {
+            Id = Guid.NewGuid(),
+            BoardId = boardId,
+            Title = request.Title.Trim(),
+            Position = FractionalIndex.GenerateKeyBetween(lastPos, null),
+            Color = NormalizeOptional(request.Color),
+        };
+
+        dbContext.BoardSwimlanes.Add(swimlane);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapSwimlane(swimlane);
+    }
+
+    public async Task<BoardSwimlaneDto> UpdateSwimlaneAsync(
+        Guid userId,
+        Guid boardId,
+        Guid swimlaneId,
+        UpdateBoardSwimlaneRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Swimlane title cannot be empty.",
+                "Invalid swimlane title"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var swimlane =
+            await dbContext.BoardSwimlanes.FirstOrDefaultAsync(
+                s => s.Id == swimlaneId && s.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Swimlane '{swimlaneId}' was not found.");
+
+        swimlane.Title = request.Title.Trim();
+        swimlane.Color = NormalizeOptional(request.Color);
+        swimlane.IsCollapsed = request.IsCollapsed;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapSwimlane(swimlane);
+    }
+
+    public async Task<BoardSwimlaneDto> MoveSwimlaneAsync(
+        Guid userId,
+        Guid boardId,
+        Guid swimlaneId,
+        MoveBoardSwimlaneRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var swimlane =
+            await dbContext.BoardSwimlanes.FirstOrDefaultAsync(
+                s => s.Id == swimlaneId && s.BoardId == boardId && !s.IsArchived,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Swimlane '{swimlaneId}' was not found.");
+
+        var siblings = await dbContext
+            .BoardSwimlanes.AsNoTracking()
+            .Where(s => s.BoardId == boardId && !s.IsArchived && s.Id != swimlaneId)
+            .Select(s => new { s.Id, s.Position })
+            .ToListAsync(cancellationToken);
+
+        var ordered = siblings
+            .OrderBy(s => s.Position, StringComparer.Ordinal)
+            .Select(s => (s.Id, s.Position))
+            .ToList();
+
+        swimlane.Position = KanbanAccessHelper.ResolvePositionBetween(
+            ordered,
+            request.BeforeSwimlaneId,
+            request.AfterSwimlaneId,
+            "swimlane"
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapSwimlane(swimlane);
+    }
+
+    public async Task<BoardSwimlaneDto> ArchiveSwimlaneAsync(
+        Guid userId,
+        Guid boardId,
+        Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var swimlane =
+            await dbContext.BoardSwimlanes.FirstOrDefaultAsync(
+                s => s.Id == swimlaneId && s.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Swimlane '{swimlaneId}' was not found.");
+
+        if (!swimlane.IsArchived)
+        {
+            swimlane.IsArchived = true;
+            swimlane.ArchivedAt = DateTimeOffset.UtcNow;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return MapSwimlane(swimlane);
+    }
+
+    public async Task<BoardSwimlaneDto> RestoreSwimlaneAsync(
+        Guid userId,
+        Guid boardId,
+        Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var swimlane =
+            await dbContext.BoardSwimlanes.FirstOrDefaultAsync(
+                s => s.Id == swimlaneId && s.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Swimlane '{swimlaneId}' was not found.");
+
+        if (swimlane.IsArchived)
+        {
+            var lastPos = (
+                await dbContext
+                    .BoardSwimlanes.AsNoTracking()
+                    .Where(s => s.BoardId == boardId && !s.IsArchived)
+                    .Select(s => s.Position)
+                    .ToListAsync(cancellationToken)
+            )
+                .OrderBy(p => p, StringComparer.Ordinal)
+                .LastOrDefault();
+
+            swimlane.IsArchived = false;
+            swimlane.ArchivedAt = null;
+            swimlane.Position = FractionalIndex.GenerateKeyBetween(lastPos, null);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return MapSwimlane(swimlane);
+    }
+
+    public async Task DeleteSwimlanePermanentlyAsync(
+        Guid userId,
+        Guid boardId,
+        Guid swimlaneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var swimlane =
+            await dbContext.BoardSwimlanes.FirstOrDefaultAsync(
+                s => s.Id == swimlaneId && s.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Swimlane '{swimlaneId}' was not found.");
+
+        var cardsInLane = await dbContext
+            .Cards.Where(c => c.SwimlaneId == swimlaneId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var card in cardsInLane)
+        {
+            card.SwimlaneId = null;
+        }
+
+        dbContext.BoardSwimlanes.Remove(swimlane);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<BoardLabelDto> CreateLabelAsync(
+        Guid userId,
+        Guid boardId,
+        CreateBoardLabelRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new DomainValidationException(
+                "Label name cannot be empty.",
+                "Invalid label name"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var trimmedName = request.Name.Trim();
+        var existingNames = await dbContext
+            .BoardLabels.AsNoTracking()
+            .Where(l => l.BoardId == boardId)
+            .Select(l => l.Name)
+            .ToListAsync(cancellationToken);
+
+        if (
+            existingNames.Any(n =>
+                string.Equals(n, trimmedName, StringComparison.OrdinalIgnoreCase)
+            )
+        )
+        {
+            throw new ConflictException(
+                $"A label named '{trimmedName}' already exists on this board.",
+                "Duplicate label"
+            );
+        }
+
+        var label = new BoardLabel
+        {
+            Id = Guid.NewGuid(),
+            BoardId = boardId,
+            Name = trimmedName,
+            Color = request.Color.Trim(),
+        };
+
+        dbContext.BoardLabels.Add(label);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapLabel(label);
+    }
+
+    public async Task<BoardLabelDto> UpdateLabelAsync(
+        Guid userId,
+        Guid boardId,
+        Guid labelId,
+        UpdateBoardLabelRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new DomainValidationException(
+                "Label name cannot be empty.",
+                "Invalid label name"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var label =
+            await dbContext.BoardLabels.FirstOrDefaultAsync(
+                l => l.Id == labelId && l.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Label '{labelId}' was not found.");
+
+        var trimmedName = request.Name.Trim();
+        var otherNames = await dbContext
+            .BoardLabels.AsNoTracking()
+            .Where(l => l.BoardId == boardId && l.Id != labelId)
+            .Select(l => l.Name)
+            .ToListAsync(cancellationToken);
+
+        if (otherNames.Any(n => string.Equals(n, trimmedName, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ConflictException(
+                $"A label named '{trimmedName}' already exists on this board.",
+                "Duplicate label"
+            );
+        }
+
+        label.Name = trimmedName;
+        label.Color = request.Color.Trim();
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapLabel(label);
+    }
+
+    public async Task DeleteLabelAsync(
+        Guid userId,
+        Guid boardId,
+        Guid labelId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var label =
+            await dbContext.BoardLabels.FirstOrDefaultAsync(
+                l => l.Id == labelId && l.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Label '{labelId}' was not found.");
+
+        var cardLabels = await dbContext
+            .CardLabels.Where(cl => cl.LabelId == labelId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardLabels.RemoveRange(cardLabels);
+
+        dbContext.BoardLabels.Remove(label);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<BoardSummaryDto> LoadBoardSummaryAsync(
+        Guid boardId,
+        BoardMember membership,
+        CancellationToken cancellationToken
+    )
+    {
+        var board = await dbContext
+            .Boards.AsNoTracking()
+            .Include(b => b.Columns)
+            .Include(b => b.Cards)
+                .ThenInclude(c => c.Column)
+            .FirstAsync(b => b.Id == boardId, cancellationToken);
+
+        return MapBoardSummary(board, membership, DateTimeOffset.UtcNow);
+    }
+
+    private static BoardFolderDto MapFolder(BoardFolder folder) =>
+        new(
+            folder.Id,
+            folder.Name,
+            folder.Color,
+            folder.SortOrder,
+            folder.CreatedAt,
+            folder.ModifiedAt
+        );
+
+    private static BoardSummaryDto MapBoardSummary(
+        Board board,
+        BoardMember membership,
+        DateTimeOffset now
+    )
+    {
+        var activeCards = board.Cards.Where(c => !c.IsArchived && !c.Column.IsArchived).ToList();
+        var overdueCount = activeCards.Count(c =>
+            c.Column.Stage != ColumnStage.Done && c.DueDate.HasValue && c.DueDate.Value < now
+        );
+        var columnCount = board.Columns.Count(c => !c.IsArchived);
+
+        return new BoardSummaryDto(
+            board.Id,
+            board.Title,
+            board.Description,
+            board.KeyPrefix,
+            board.Icon,
+            board.AccentColor,
+            board.BackgroundType,
+            board.BackgroundValue,
+            board.DefaultCardDensity,
+            membership.Role,
+            membership.IsFavorite,
+            membership.FolderId,
+            board.IsArchived,
+            board.ArchivedAt,
+            activeCards.Count,
+            overdueCount,
+            columnCount,
+            board.ModifiedAt
+        );
+    }
+
+    private static BoardColumnDto MapColumn(BoardColumn col) =>
+        new(
+            col.Id,
+            col.BoardId,
+            col.Title,
+            col.Position,
+            col.Color,
+            col.Icon,
+            col.WipLimit,
+            col.EnforceWipLimit,
+            col.Stage,
+            col.IsCollapsed,
+            col.IsArchived,
+            col.ArchivedAt
+        );
+
+    private static BoardSwimlaneDto MapSwimlane(BoardSwimlane lane) =>
+        new(
+            lane.Id,
+            lane.BoardId,
+            lane.Title,
+            lane.Position,
+            lane.Color,
+            lane.IsCollapsed,
+            lane.IsArchived,
+            lane.ArchivedAt
+        );
+
+    private static BoardLabelDto MapLabel(BoardLabel label) =>
+        new(label.Id, label.BoardId, label.Name, label.Color);
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

@@ -1,0 +1,68 @@
+<div class="dialog-shell">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>view_agenda</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Edit Swimlane' : 'Add Swimlane' }}
+        </h2>
+        <p class="dialog-subtitle">Organize cards into horizontal workstreams across columns.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close()"
+      aria-label="Close swimlane dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-content lane-form">
+      @if (errorMessage()) {
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+      }
+
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Swimlane title</mat-label>
+        <input matInput formControlName="title" placeholder="e.g. Backend API" maxlength="120" />
+        @if (form.controls.title.hasError('required') && form.controls.title.touched) {
+          <mat-error>Swimlane title is required.</mat-error>
+        }
+      </mat-form-field>
+
+      <div class="swatch-section">
+        <span class="field-label">Accent color</span>
+        <div class="swatch-row">
+          @for (color of colorOptions; track color) {
+            <button
+              type="button"
+              class="color-swatch"
+              [style.background-color]="color"
+              [class.selected]="form.controls.color.value === color"
+              [attr.aria-label]="'Swimlane color ' + color"
+              [attr.aria-pressed]="form.controls.color.value === color"
+              (click)="selectColor(color)"
+            >
+              @if (form.controls.color.value === color) {
+                <mat-icon>check</mat-icon>
+              }
+            </button>
+          }
+        </div>
+      </div>
+    </mat-dialog-content>
+
+    <mat-dialog-actions align="end" class="dialog-actions">
+      <button mat-button type="button" (click)="dialogRef.close()">Cancel</button>
+      <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
+        {{ saving() ? 'Saving...' : isEdit ? 'Save Swimlane' : 'Add Swimlane' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

@@ -1,0 +1,54 @@
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace App.Data.Configurations;
+
+public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
+{
+    public void Configure(EntityTypeBuilder<Card> builder)
+    {
+        builder.ToTable("Cards");
+
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Id).ValueGeneratedNever();
+
+        builder.Property(c => c.CardKey).IsRequired().HasMaxLength(24);
+        builder.Property(c => c.Title).IsRequired().HasMaxLength(300);
+        builder.Property(c => c.DescriptionMarkdown).HasMaxLength(20000);
+        builder.Property(c => c.Position).IsRequired().HasMaxLength(128);
+        builder.Property(c => c.StoryPoints).HasPrecision(6, 2);
+        builder.Property(c => c.CoverColor).HasMaxLength(32);
+        builder.Property(c => c.CreatedBy).IsRequired().HasMaxLength(256);
+        builder.Property(c => c.ModifiedBy).IsRequired().HasMaxLength(256);
+
+        builder.HasIndex(c => new { c.BoardId, c.CardKey }).IsUnique();
+        builder.HasIndex(c => new { c.BoardId, c.CardNumber }).IsUnique();
+        builder.HasIndex(c => new
+        {
+            c.BoardId,
+            c.ColumnId,
+            c.SwimlaneId,
+            c.Position,
+        });
+        builder.HasIndex(c => c.DueDate);
+
+        builder
+            .HasOne(c => c.Board)
+            .WithMany(b => b.Cards)
+            .HasForeignKey(c => c.BoardId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder
+            .HasOne(c => c.Column)
+            .WithMany(col => col.Cards)
+            .HasForeignKey(c => c.ColumnId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder
+            .HasOne(c => c.Swimlane)
+            .WithMany(s => s.Cards)
+            .HasForeignKey(c => c.SwimlaneId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+}
