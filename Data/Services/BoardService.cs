@@ -784,6 +784,33 @@ public sealed class BoardService(
             .ToListAsync(cancellationToken);
         dbContext.SavedBoardViews.RemoveRange(savedViews);
 
+        var recurringRules = await dbContext
+            .RecurringCardRules.Where(r => r.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.RecurringCardRules.RemoveRange(recurringRules);
+
+        var cardTemplates = await dbContext
+            .CardTemplates.Where(t => t.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardTemplates.RemoveRange(cardTemplates);
+
+        var automationRules = await dbContext
+            .BoardAutomationRules.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardAutomationRules.RemoveRange(automationRules);
+
+        var webhooks = await dbContext
+            .BoardWebhooks.Where(w => w.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardWebhooks.RemoveRange(webhooks);
+
+        var boardNotifications = await dbContext
+            .UserNotifications.Where(n =>
+                n.BoardId == boardId || (n.CardId.HasValue && cardIds.Contains(n.CardId.Value))
+            )
+            .ToListAsync(cancellationToken);
+        dbContext.UserNotifications.RemoveRange(boardNotifications);
+
         if (cardIds.Count > 0)
         {
             var cardLabels = await dbContext
@@ -1181,6 +1208,29 @@ public sealed class BoardService(
             );
         }
 
+        var columnRecurringRules = await dbContext
+            .RecurringCardRules.Where(r => r.TargetColumnId == columnId)
+            .ToListAsync(cancellationToken);
+        dbContext.RecurringCardRules.RemoveRange(columnRecurringRules);
+
+        var columnAutomationRules = await dbContext
+            .BoardAutomationRules.Where(a =>
+                a.TriggerColumnId == columnId || a.ActionColumnId == columnId
+            )
+            .ToListAsync(cancellationToken);
+        foreach (var rule in columnAutomationRules)
+        {
+            if (rule.TriggerColumnId == columnId)
+            {
+                rule.TriggerColumnId = null;
+            }
+            if (rule.ActionColumnId == columnId)
+            {
+                rule.ActionColumnId = null;
+            }
+            rule.IsEnabled = false;
+        }
+
         dbContext.BoardColumns.Remove(column);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -1498,6 +1548,14 @@ public sealed class BoardService(
             card.SwimlaneId = null;
         }
 
+        var laneRecurringRules = await dbContext
+            .RecurringCardRules.Where(r => r.TargetSwimlaneId == swimlaneId)
+            .ToListAsync(cancellationToken);
+        foreach (var rule in laneRecurringRules)
+        {
+            rule.TargetSwimlaneId = null;
+        }
+
         dbContext.BoardSwimlanes.Remove(swimlane);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -1675,6 +1733,15 @@ public sealed class BoardService(
             .CardLabels.Where(cl => cl.LabelId == labelId)
             .ToListAsync(cancellationToken);
         dbContext.CardLabels.RemoveRange(cardLabels);
+
+        var labelAutomationRules = await dbContext
+            .BoardAutomationRules.Where(a => a.ActionLabelId == labelId)
+            .ToListAsync(cancellationToken);
+        foreach (var rule in labelAutomationRules)
+        {
+            rule.ActionLabelId = null;
+            rule.IsEnabled = false;
+        }
 
         dbContext.BoardLabels.Remove(label);
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using App.Core.Boards;
@@ -5,6 +6,7 @@ using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
 using App.Core.Realtime;
+using App.Core.Templates;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,9 +15,13 @@ namespace App.Data.Services;
 internal static partial class KanbanAccessHelper
 {
     private static readonly Regex KeyPrefixRegex = MyKeyPrefixRegex();
+    private static readonly Regex MentionRegex = MyMentionRegex();
 
     [GeneratedRegex("^[A-Z0-9]{2,10}$", RegexOptions.CultureInvariant)]
     private static partial Regex MyKeyPrefixRegex();
+
+    [GeneratedRegex("(?<![A-Za-z0-9_])@([A-Za-z0-9_.-]{2,50})", RegexOptions.CultureInvariant)]
+    private static partial Regex MyMentionRegex();
 
     public static async Task<(Board Board, BoardMember Membership)> RequireBoardAccessAsync(
         AppDbContext dbContext,
@@ -390,6 +396,497 @@ internal static partial class KanbanAccessHelper
             MapCustomFieldValues(card),
             ComputeTotalTrackedSeconds(card)
         );
+    }
+
+    public static IQueryable<Card> LoadCardSummaryQuery(
+        AppDbContext dbContext,
+        bool asNoTracking = true
+    )
+    {
+        var query = asNoTracking ? dbContext.Cards.AsNoTracking() : dbContext.Cards;
+        return query
+            .Include(c => c.Labels)
+            .Include(c => c.Assignees)
+                .ThenInclude(a => a.User)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Include(c => c.Comments)
+            .Include(c => c.Attachments)
+            .Include(c => c.CustomFieldValues)
+            .Include(c => c.TimeEntries)
+            .Include(c => c.OutgoingLinks)
+            .Include(c => c.IncomingLinks)
+                .ThenInclude(l => l.SourceCard)
+                    .ThenInclude(sc => sc.Column);
+    }
+
+    public static IQueryable<Card> LoadCardDetailQuery(
+        AppDbContext dbContext,
+        bool asNoTracking = true
+    )
+    {
+        return LoadCardSummaryQuery(dbContext, asNoTracking)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+                    .ThenInclude(i => i.Assignee)
+            .Include(c => c.Comments)
+                .ThenInclude(cm => cm.Author)
+            .Include(c => c.Activities)
+                .ThenInclude(a => a.ActorUser)
+            .Include(c => c.Attachments)
+                .ThenInclude(a => a.UploadedByUser)
+            .Include(c => c.TimeEntries)
+                .ThenInclude(t => t.User)
+            .Include(c => c.OutgoingLinks)
+                .ThenInclude(l => l.TargetCard)
+                    .ThenInclude(tc => tc.Column);
+    }
+
+    public static CardDetailDto MapCardDetail(Card card)
+    {
+        var checklists = card
+            .Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
+            .Select(MapChecklist)
+            .ToList();
+
+        var comments = card
+            .Comments.OrderBy(cm => cm.CreatedAt)
+            .Select(cm => new CardCommentDto(
+                cm.Id,
+                cm.CardId,
+                cm.AuthorId,
+                cm.Author?.Username ?? "Unknown",
+                cm.BodyMarkdown,
+                cm.IsEdited,
+                cm.CreatedAt,
+                cm.ModifiedAt
+            ))
+            .ToList();
+
+        var activities = card
+            .Activities.OrderByDescending(a => a.OccurredAt)
+            .Select(a => new CardActivityDto(
+                a.Id,
+                a.BoardId,
+                a.CardId,
+                a.ActorUserId,
+                a.ActorUser?.Username ?? "System",
+                a.EventType,
+                a.FromColumnId,
+                a.ToColumnId,
+                a.FromStage,
+                a.ToStage,
+                a.Summary,
+                a.OccurredAt
+            ))
+            .ToList();
+
+        var attachments = card
+            .Attachments.OrderByDescending(a => a.CreatedAt)
+            .Select(a => new CardAttachmentDto(
+                a.Id,
+                a.CardId,
+                a.BoardId,
+                a.UploadedByUserId,
+                a.UploadedByUser?.Username ?? "Unknown",
+                a.OriginalFileName,
+                a.ContentType,
+                a.ByteSize,
+                a.IsImage,
+                !string.IsNullOrEmpty(a.ThumbnailStorageKey),
+                card.CoverAttachmentId == a.Id,
+                a.CreatedAt
+            ))
+            .ToList();
+
+        var links = MapCardLinks(card);
+        var (isBlocked, activeBlockerCount) = ComputeBlockedMetrics(card);
+        var customFieldValues = MapCustomFieldValues(card);
+        var timeEntries = card
+            .TimeEntries.OrderByDescending(t => t.StartedAt)
+            .Select(t => new CardTimeEntryDto(
+                t.Id,
+                t.BoardId,
+                t.CardId,
+                t.UserId,
+                t.User?.Username ?? "Unknown",
+                t.StartedAt,
+                t.EndedAt,
+                t.EndedAt.HasValue
+                    ? Math.Max(0, t.DurationSeconds)
+                    : Math.Max(
+                        0,
+                        (int)Math.Round((DateTimeOffset.UtcNow - t.StartedAt).TotalSeconds)
+                    ),
+                t.Note,
+                t.IsManual,
+                t.CreatedAt
+            ))
+            .ToList();
+        var totalTrackedSeconds = ComputeTotalTrackedSeconds(card);
+
+        return new CardDetailDto(
+            card.Id,
+            card.BoardId,
+            card.ColumnId,
+            card.SwimlaneId,
+            card.CardNumber,
+            card.CardKey,
+            card.Title,
+            card.DescriptionMarkdown,
+            card.Position,
+            card.Priority,
+            card.StartDate,
+            card.DueDate,
+            card.CompletedAt,
+            card.StoryPoints,
+            card.CoverColor,
+            card.CoverAttachmentId,
+            card.IsArchived,
+            card.ArchivedAt,
+            isBlocked,
+            activeBlockerCount,
+            card.Labels.Select(l => l.LabelId).ToList(),
+            card.Assignees.Select(a => new CardAssigneeDto(a.UserId, a.User?.Username ?? "Unknown"))
+                .OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            checklists,
+            comments,
+            activities,
+            attachments,
+            links,
+            card.CreatedAt,
+            card.ModifiedAt,
+            customFieldValues,
+            timeEntries,
+            totalTrackedSeconds
+        );
+    }
+
+    public static CardChecklistDto MapChecklist(CardChecklist checklist) =>
+        new(
+            checklist.Id,
+            checklist.CardId,
+            checklist.Title,
+            checklist.Position,
+            checklist
+                .Items.OrderBy(i => i.Position, StringComparer.Ordinal)
+                .Select(i => MapChecklistItem(i, i.Assignee?.Username))
+                .ToList()
+        );
+
+    public static CardChecklistItemDto MapChecklistItem(
+        CardChecklistItem item,
+        string? assigneeUsername
+    ) =>
+        new(
+            item.Id,
+            item.ChecklistId,
+            item.Title,
+            item.IsCompleted,
+            item.Position,
+            item.DueDate,
+            item.AssigneeId,
+            assigneeUsername
+        );
+
+    public static async Task<CardDetailDto> LoadCardDetailAsync(
+        AppDbContext dbContext,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var card =
+            await LoadCardDetailQuery(dbContext, asNoTracking: true)
+                .FirstOrDefaultAsync(c => c.Id == cardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        return MapCardDetail(card);
+    }
+
+    public static async Task<BoardDetailDto> LoadBoardDetailAsync(
+        AppDbContext dbContext,
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards = false,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (_, membership) = await RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var board =
+            await dbContext
+                .Boards.AsNoTracking()
+                .Include(b => b.Members)
+                    .ThenInclude(m => m.User)
+                .Include(b => b.Columns)
+                .Include(b => b.Swimlanes)
+                .Include(b => b.Labels)
+                .Include(b => b.CustomFields)
+                .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Board '{boardId}' was not found.");
+
+        var cardsQuery = LoadCardSummaryQuery(dbContext, asNoTracking: true)
+            .Include(c => c.Column)
+            .Where(c => c.BoardId == boardId);
+
+        if (!includeArchivedCards)
+        {
+            cardsQuery = cardsQuery.Where(c => !c.IsArchived && !c.Column.IsArchived);
+        }
+
+        var cards = await cardsQuery.ToListAsync(cancellationToken);
+
+        var columns = board
+            .Columns.Where(c => !c.IsArchived)
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .Select(col => new BoardColumnDto(
+                col.Id,
+                col.BoardId,
+                col.Title,
+                col.Position,
+                col.Color,
+                col.Icon,
+                col.WipLimit,
+                col.EnforceWipLimit,
+                col.Stage,
+                col.IsCollapsed,
+                col.IsArchived,
+                col.ArchivedAt
+            ))
+            .ToList();
+
+        var swimlanes = board
+            .Swimlanes.Where(s => !s.IsArchived)
+            .OrderBy(s => s.Position, StringComparer.Ordinal)
+            .Select(lane => new BoardSwimlaneDto(
+                lane.Id,
+                lane.BoardId,
+                lane.Title,
+                lane.Position,
+                lane.Color,
+                lane.IsCollapsed,
+                lane.IsArchived,
+                lane.ArchivedAt
+            ))
+            .ToList();
+
+        var labels = board
+            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(label => new BoardLabelDto(label.Id, label.BoardId, label.Name, label.Color))
+            .ToList();
+
+        var members = board
+            .Members.OrderBy(m => m.Role)
+            .ThenBy(m => m.User.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(m => new BoardMemberSummaryDto(
+                m.UserId,
+                m.User.Username,
+                m.Role,
+                m.IsFavorite,
+                m.FolderId
+            ))
+            .ToList();
+
+        var mappedCards = cards
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .Select(MapCardSummary)
+            .ToList();
+
+        var customFields = board
+            .CustomFields.OrderBy(f => f.Position, StringComparer.Ordinal)
+            .Select(f => new BoardCustomFieldDto(
+                f.Id,
+                f.BoardId,
+                f.Name,
+                f.FieldType,
+                DeserializeFieldOptions(f.OptionsJson),
+                f.ShowOnCardFace,
+                f.Position,
+                f.CreatedAt,
+                f.ModifiedAt
+            ))
+            .ToList();
+
+        var rawSavedViews = await dbContext
+            .SavedBoardViews.AsNoTracking()
+            .Include(v => v.CreatedByUser)
+            .Where(v => v.BoardId == boardId && (v.IsShared || v.CreatedByUserId == userId))
+            .ToListAsync(cancellationToken);
+
+        var savedViews = rawSavedViews
+            .OrderByDescending(v => v.IsShared)
+            .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(v => new SavedBoardViewDto(
+                v.Id,
+                v.BoardId,
+                v.CreatedByUserId,
+                v.CreatedByUser.Username,
+                v.Name,
+                v.ViewMode,
+                v.FilterJson,
+                v.IsShared,
+                v.CreatedAt,
+                v.ModifiedAt
+            ))
+            .ToList();
+
+        return new BoardDetailDto(
+            board.Id,
+            board.Title,
+            board.Description,
+            board.KeyPrefix,
+            board.Icon,
+            board.AccentColor,
+            board.BackgroundType,
+            board.BackgroundValue,
+            board.DefaultCardDensity,
+            membership.Role,
+            membership.IsFavorite,
+            membership.FolderId,
+            board.IsArchived,
+            board.ArchivedAt,
+            board.CreatedAt,
+            board.ModifiedAt,
+            members,
+            columns,
+            swimlanes,
+            labels,
+            mappedCards,
+            customFields,
+            savedViews
+        );
+    }
+
+    public static async Task<string> NextCardPositionInColumnAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        Guid columnId,
+        Guid? swimlaneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var positions = (
+            await dbContext
+                .Cards.AsNoTracking()
+                .Where(c =>
+                    c.BoardId == boardId
+                    && c.ColumnId == columnId
+                    && c.SwimlaneId == swimlaneId
+                    && !c.IsArchived
+                )
+                .Select(c => c.Position)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToList();
+
+        return FractionalIndex.GenerateKeyBetween(positions.LastOrDefault(), null);
+    }
+
+    public static string ExpandTitleTokens(string pattern, DateTimeOffset utcNow)
+    {
+        var expanded = pattern
+            .Replace("{{date}}", utcNow.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+            .Replace("{{weekday}}", utcNow.ToString("dddd", CultureInfo.InvariantCulture))
+            .Replace("{{month}}", utcNow.ToString("MMMM", CultureInfo.InvariantCulture))
+            .Replace("{{year}}", utcNow.ToString("yyyy", CultureInfo.InvariantCulture))
+            .Trim();
+
+        if (string.IsNullOrWhiteSpace(expanded))
+        {
+            expanded = "Untitled Card";
+        }
+
+        return expanded.Length > 300 ? expanded[..300] : expanded;
+    }
+
+    public static async Task ApplyTemplateLabelsAndChecklistsAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        Guid cardId,
+        IReadOnlyList<Guid> labelIds,
+        IReadOnlyList<CardTemplateChecklistDef> checklists,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (labelIds.Count > 0)
+        {
+            var existingLabelIds = await dbContext
+                .BoardLabels.AsNoTracking()
+                .Where(l => l.BoardId == boardId)
+                .Select(l => l.Id)
+                .ToListAsync(cancellationToken);
+            var labelSet = existingLabelIds.ToHashSet();
+
+            foreach (var labelId in labelIds.Distinct())
+            {
+                if (labelSet.Contains(labelId))
+                {
+                    dbContext.CardLabels.Add(new CardLabel { CardId = cardId, LabelId = labelId });
+                }
+            }
+        }
+
+        if (checklists.Count > 0)
+        {
+            var clKeys = FractionalIndex.GenerateNKeysBetween(null, null, checklists.Count);
+            for (var i = 0; i < checklists.Count; i++)
+            {
+                var def = checklists[i];
+                var checklist = new CardChecklist
+                {
+                    Id = Guid.NewGuid(),
+                    CardId = cardId,
+                    Title = def.Title,
+                    Position = clKeys[i],
+                };
+                dbContext.CardChecklists.Add(checklist);
+
+                if (def.Items.Count > 0)
+                {
+                    var itemKeys = FractionalIndex.GenerateNKeysBetween(
+                        null,
+                        null,
+                        def.Items.Count
+                    );
+                    for (var j = 0; j < def.Items.Count; j++)
+                    {
+                        dbContext.CardChecklistItems.Add(
+                            new CardChecklistItem
+                            {
+                                Id = Guid.NewGuid(),
+                                ChecklistId = checklist.Id,
+                                Title = def.Items[j],
+                                Position = itemKeys[j],
+                            }
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    public static IReadOnlyList<string> ExtractMentions(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        return MentionRegex
+            .Matches(text)
+            .Select(m => m.Groups[1].Value)
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private static int FindIndex(IReadOnlyList<(Guid Id, string Position)> siblings, Guid id)

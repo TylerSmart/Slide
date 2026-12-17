@@ -43,8 +43,13 @@ import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
+import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import {
+  BoardAutomationDialogComponent,
+  BoardAutomationDialogResult,
+} from '../board-automation-dialog/board-automation-dialog.component';
 import { BoardCalendarViewComponent } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import { BoardListViewComponent } from '../board-list-view/board-list-view.component';
@@ -124,6 +129,7 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly cardCollaborationService = inject(CardCollaborationService);
   private readonly cardService = inject(CardService);
   private readonly savedViewService = inject(SavedViewService);
+  private readonly templateService = inject(TemplateService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -852,6 +858,55 @@ export class BoardWorkspaceComponent implements OnInit {
         this.loadBoard(current.id);
       }
     });
+  }
+
+  protected openAutomations(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    const ref = this.dialog.open(BoardAutomationDialogComponent, {
+      width: '760px',
+      maxWidth: '95vw',
+      data: {
+        board: current,
+        isOwner: this.isOwner(),
+        canEdit: this.canEdit(),
+      },
+    });
+
+    ref.afterClosed().subscribe((result?: BoardAutomationDialogResult) => {
+      if (result?.mutated) {
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
+  protected saveAsTemplate(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    this.templateService
+      .saveBoardAsTemplate(current.id, {
+        name: `${current.title} Template`,
+        description: current.description,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (tpl) => {
+          this.snackBar.open(`Saved "${tpl.name}" to your board templates.`, 'Close', {
+            duration: 3000,
+          });
+        },
+        error: (err) => {
+          this.snackBar.open(apiErrorMessage(err, 'Unable to save board as template.'), 'Close', {
+            duration: 3500,
+          });
+        },
+      });
   }
 
   protected openShortcutsHelp(): void {

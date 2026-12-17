@@ -3,6 +3,7 @@ using App.API.Hosting;
 using App.API.Http;
 using App.API.Hubs;
 using App.API.Mcp;
+using App.API.Workers;
 using App.Core;
 using App.Core.Authentication;
 using App.Core.Realtime;
@@ -194,6 +195,7 @@ builder.Services.AddDataServices(builder.Configuration);
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<BoardPresenceTracker>();
 builder.Services.AddSingleton<IBoardRealtimeNotifier, SignalRBoardRealtimeNotifier>();
+builder.Services.AddHostedService<SlideAutomationWorker>();
 builder.Services.AddAppAuthentication(builder.Configuration);
 builder.Services.AddAppMcpServer(builder.Configuration);
 builder.AddLenser(options =>

@@ -1,0 +1,95 @@
+<section class="prefs-card" data-testid="notification-preferences-panel">
+  <div class="prefs-header">
+    <div>
+      <h3>Alert Preferences & Quiet Hours</h3>
+      <p>Choose which Slide events notify you and configure quiet hours for Web Push.</p>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <div class="prefs-loading">
+      <mat-spinner diameter="22"></mat-spinner>
+      <span>Loading notification preferences...</span>
+    </div>
+  } @else {
+    @if (errorMessage(); as error) {
+      <div class="prefs-error" role="alert">{{ error }}</div>
+    }
+
+    <form [formGroup]="form" class="prefs-form" (ngSubmit)="save()">
+      <div class="toggle-grid">
+        <mat-slide-toggle formControlName="notifyOnMention" data-testid="pref-mention-toggle">
+          @Mentions in comments
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="notifyOnAssignment" data-testid="pref-assign-toggle">
+          Card assignments
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="notifyOnComment" data-testid="pref-comment-toggle">
+          Comments on my cards
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="notifyOnDueSoon" data-testid="pref-due-toggle">
+          Due soon & overdue cards
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="notifyOnBoardShare" data-testid="pref-share-toggle">
+          Board sharing invites
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="notifyOnAutomation" data-testid="pref-auto-toggle">
+          Automation notifications
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="enableWebPush" data-testid="pref-webpush-toggle">
+          Bridge alerts to Web Push
+        </mat-slide-toggle>
+        <mat-slide-toggle formControlName="enableEmailDigest" data-testid="pref-digest-toggle">
+          Email digest (when SMTP enabled)
+        </mat-slide-toggle>
+      </div>
+
+      <div class="select-row">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Digest Frequency</mat-label>
+          <mat-select formControlName="digestFrequency">
+            <mat-option [value]="digestFrequencies.Off">Off</mat-option>
+            <mat-option [value]="digestFrequencies.Daily">Daily</mat-option>
+            <mat-option [value]="digestFrequencies.Weekly">Weekly</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Quiet Start (UTC)</mat-label>
+          <mat-select formControlName="quietHoursStartUtc">
+            <mat-option [value]="null">Off</mat-option>
+            @for (hour of utcHours; track hour) {
+              <mat-option [value]="hour">{{ hour.toString().padStart(2, '0') }}:00</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Quiet End (UTC)</mat-label>
+          <mat-select formControlName="quietHoursEndUtc">
+            <mat-option [value]="null">Off</mat-option>
+            @for (hour of utcHours; track hour) {
+              <mat-option [value]="hour">{{ hour.toString().padStart(2, '0') }}:00</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      <div class="prefs-actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="saving()"
+          data-testid="save-notification-prefs-btn"
+        >
+          @if (saving()) {
+            <span>Saving...</span>
+          } @else {
+            <span>Save Preferences</span>
+          }
+        </button>
+      </div>
+    </form>
+  }
+</section>

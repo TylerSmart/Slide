@@ -1,9 +1,13 @@
 using App.Core.Authentication;
+using App.Core.Automations;
+using App.Core.Email;
 using App.Core.Push;
 using App.Core.Storage;
 using App.Infrastructure.Authentication;
+using App.Infrastructure.Email;
 using App.Infrastructure.Push;
 using App.Infrastructure.Storage;
+using App.Infrastructure.Webhooks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -30,6 +34,10 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+
+        services.AddHttpClient<IWebhookSender, HttpWebhookSender>();
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         return services;
     }

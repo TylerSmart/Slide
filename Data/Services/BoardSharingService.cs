@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Core.Realtime;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +11,9 @@ namespace App.Data.Services;
 
 public sealed class BoardSharingService(
     AppDbContext dbContext,
-    IBoardRealtimeNotifier realtimeNotifier
+    IBoardRealtimeNotifier realtimeNotifier,
+    INotificationService notificationService,
+    IBoardWebhookService boardWebhookService
 ) : IBoardSharingService
 {
     public async Task<IReadOnlyList<BoardMemberDetailDto>> ListMembersAsync(
@@ -115,6 +119,35 @@ public sealed class BoardSharingService(
             userId,
             includePublicShare: false,
             detail: $"Added member {targetUser.Username}",
+            cancellationToken
+        );
+
+        if (targetUser.Id != userId)
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    targetUser.Id,
+                    NotificationType.BoardShared,
+                    $"Added to board '{board.Title}'",
+                    $"You were granted {member.Role} access to '{board.Title}'.",
+                    $"/boards/{boardId}",
+                    boardId,
+                    DeduplicationKey: $"board-share:{boardId}:{targetUser.Id}:{member.Id}"
+                ),
+                cancellationToken
+            );
+        }
+
+        await boardWebhookService.DispatchBoardEventAsync(
+            boardId,
+            BoardRealtimeEvents.BoardUpdated,
+            $"Added member {targetUser.Username} ({member.Role}) to '{board.Title}'",
+            new
+            {
+                memberId = member.Id,
+                targetUserId = targetUser.Id,
+                role = member.Role,
+            },
             cancellationToken
         );
 

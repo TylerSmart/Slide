@@ -1,0 +1,337 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using App.Core.Authentication;
+using App.Core.Automations;
+using App.Core.Boards;
+using App.Core.Cards;
+using App.Core.Templates;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace App.API.IntegrationTests;
+
+[TestClass]
+public sealed class TemplatesAndRecurrenceIntegrationTests
+{
+    private AppWebApplicationFactory _factory = null!;
+    private HttpClient _ownerClient = null!;
+    private HttpClient _otherClient = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _factory = new AppWebApplicationFactory();
+        _ownerClient = _factory.CreateClient();
+        _otherClient = _factory.CreateClient();
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _ownerClient.Dispose();
+        _otherClient.Dispose();
+        _factory.Dispose();
+    }
+
+    [TestMethod]
+    public async Task BoardTemplates_BuiltInAndCustomLifecycle_WorksEndToEnd()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "tpl-owner@example.com", "tplowner");
+        await RegisterAndAuthorizeAsync(_otherClient, "tpl-other@example.com", "tplother");
+
+        // 1. Built-in templates returned by default
+        var builtIns = await _ownerClient.GetFromJsonAsync<List<BoardTemplateDto>>(
+            "/api/templates/boards"
+        );
+        Assert.IsNotNull(builtIns);
+        Assert.HasCount(4, builtIns);
+        Assert.IsTrue(builtIns.All(t => t.IsBuiltIn));
+        Assert.IsTrue(builtIns.Any(t => t.TemplateKey == "personal-sprint"));
+
+        // 2. Create board from built-in template
+        var createResp = await _ownerClient.PostAsJsonAsync(
+            "/api/templates/boards/instantiate",
+            new CreateBoardFromTemplateRequest("personal-sprint", "Q1 Focus Sprint", "SPRINT")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var sprintBoard = await createResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(sprintBoard);
+        Assert.AreEqual("Q1 Focus Sprint", sprintBoard.Title);
+        Assert.AreEqual("SPRINT", sprintBoard.KeyPrefix);
+        Assert.HasCount(4, sprintBoard.Columns);
+        Assert.HasCount(4, sprintBoard.Labels);
+        Assert.HasCount(1, sprintBoard.CustomFields);
+        Assert.AreEqual(3, sprintBoard.Columns[2].WipLimit);
+
+        // 3. Save existing board as custom template
+        var saveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/templates/boards/from-board/{sprintBoard.Id}",
+            new SaveBoardAsTemplateRequest("Team Sprint Clone", "Reusable sprint layout")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, saveResp.StatusCode);
+        var customTemplate = await saveResp.Content.ReadFromJsonAsync<BoardTemplateDto>();
+        Assert.IsNotNull(customTemplate);
+        Assert.IsFalse(customTemplate.IsBuiltIn);
+        Assert.IsNotNull(customTemplate.Id);
+        Assert.IsTrue(customTemplate.TemplateKey.StartsWith("custom:", StringComparison.Ordinal));
+
+        // 4. Create second board from custom template
+        var cloneResp = await _ownerClient.PostAsJsonAsync(
+            "/api/templates/boards/instantiate",
+            new CreateBoardFromTemplateRequest(customTemplate.TemplateKey, "Q2 Sprint", "Q2SP")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, cloneResp.StatusCode);
+        var cloneBoard = await cloneResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(cloneBoard);
+        Assert.HasCount(4, cloneBoard.Columns);
+        Assert.HasCount(4, cloneBoard.Labels);
+        Assert.HasCount(1, cloneBoard.CustomFields);
+
+        // 5. Other user cannot delete owner's custom template; owner can
+        var forbiddenDelete = await _otherClient.DeleteAsync(
+            $"/api/templates/boards/{customTemplate.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.Forbidden, forbiddenDelete.StatusCode);
+
+        var deleteResp = await _ownerClient.DeleteAsync(
+            $"/api/templates/boards/{customTemplate.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, deleteResp.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task CardTemplates_CrudInstantiateTokenExpansionAndCleanup_WorkEndToEnd()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "ct-owner@example.com", "ctowner");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Engineering Hub", KeyPrefix: "ENG")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+        var bugLabel = board.Labels[0];
+
+        // 1. Create card template with title tokens, label, and checklist
+        var createCtResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/card-templates",
+            new CreateCardTemplateRequest(
+                Name: "Daily Release Check",
+                TitlePattern: "Release {{date}} ({{weekday}})",
+                DescriptionMarkdown: "Run smoke suite before deploy.",
+                Priority: CardPriority.High,
+                StoryPoints: 3,
+                CoverColor: "#2563eb",
+                LabelIds: [bugLabel.Id],
+                Checklists: [new CardTemplateChecklistDef("Checklist", ["Build", "Verify"])]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createCtResp.StatusCode);
+        var cardTemplate = await createCtResp.Content.ReadFromJsonAsync<CardTemplateDto>();
+        Assert.IsNotNull(cardTemplate);
+        Assert.AreEqual("Daily Release Check", cardTemplate.Name);
+        Assert.HasCount(1, cardTemplate.Checklists);
+
+        // 2. Update template
+        var updateResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/card-templates/{cardTemplate.Id}",
+            new UpdateCardTemplateRequest(
+                Name: "Daily Release Check v2",
+                TitlePattern: "Release {{date}}",
+                DescriptionMarkdown: "Updated runbook.",
+                Priority: CardPriority.Urgent,
+                StoryPoints: 5,
+                CoverColor: "#dc2626",
+                LabelIds: [bugLabel.Id],
+                Checklists: [new CardTemplateChecklistDef("Gate", ["Lint", "Tests"])]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateResp.StatusCode);
+
+        // 3. Instantiate card from template
+        var instantiateResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/card-templates/{cardTemplate.Id}/instantiate",
+            new InstantiateCardTemplateRequest(col.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, instantiateResp.StatusCode);
+        var card = await instantiateResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+        var today = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd");
+        Assert.IsTrue(card.Title.Contains(today, StringComparison.Ordinal));
+        Assert.AreEqual(CardPriority.Urgent, card.Priority);
+        Assert.AreEqual(5m, card.StoryPoints);
+        Assert.HasCount(1, card.LabelIds);
+        Assert.AreEqual(bugLabel.Id, card.LabelIds[0]);
+        Assert.HasCount(1, card.Checklists);
+        Assert.HasCount(2, card.Checklists[0].Items);
+
+        // 4. Delete template
+        var delResp = await _ownerClient.DeleteAsync(
+            $"/api/boards/{board.Id}/card-templates/{cardTemplate.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, delResp.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task RecurringCardRules_RunNowDueProcessingOnMoveToDoneAndSafeDeletes_WorkEndToEnd()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "rec-owner@example.com", "recowner");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Ops Cadence", KeyPrefix: "OPS")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var activeCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var templateResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/card-templates",
+            new CreateCardTemplateRequest(
+                "Triage Steps",
+                "Standup {{date}}",
+                Checklists: [new CardTemplateChecklistDef("Notes", ["Metrics", "Blockers"])]
+            )
+        );
+        templateResp.EnsureSuccessStatusCode();
+        var template = await templateResp.Content.ReadFromJsonAsync<CardTemplateDto>();
+        Assert.IsNotNull(template);
+
+        var sourceCardResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(backlogCol.Id, Title: "Sprint Review Prep")
+        );
+        sourceCardResp.EnsureSuccessStatusCode();
+        var sourceCard = await sourceCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(sourceCard);
+
+        // 1. Weekly rule + Run Now
+        var weeklyResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "Weekly Ops Sync",
+                TitlePattern: "Ops Sync {{date}}",
+                DescriptionMarkdown: null,
+                Priority: CardPriority.Medium,
+                TargetColumnId: activeCol.Id,
+                CardTemplateId: template.Id,
+                Frequency: RecurrenceFrequency.Weekly,
+                IntervalDays: 7,
+                NextRunAt: DateTimeOffset.UtcNow.AddMinutes(-5)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, weeklyResp.StatusCode);
+        var weeklyRule = await weeklyResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(weeklyRule);
+
+        var runNowResp = await _ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/recurring-rules/{weeklyRule.Id}/run-now",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.Created, runNowResp.StatusCode);
+        var spawnedByRunNow = await runNowResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(spawnedByRunNow);
+        Assert.HasCount(1, spawnedByRunNow.Checklists);
+        Assert.IsTrue(
+            spawnedByRunNow.Activities.Any(a => a.EventType == CardActivityType.RecurringCreated)
+        );
+
+        // Verify schedule advanced past now
+        var rulesAfterRun = await _ownerClient.GetFromJsonAsync<List<RecurringCardRuleDto>>(
+            $"/api/boards/{board.Id}/recurring-rules"
+        );
+        Assert.IsNotNull(rulesAfterRun);
+        Assert.IsTrue(rulesAfterRun[0].NextRunAt > DateTimeOffset.UtcNow.AddDays(5));
+
+        // 2. Due rule picked up by ProcessDueRulesAsync
+        var customResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "Custom 5-Day Audit",
+                TitlePattern: "Security Check {{date}}",
+                DescriptionMarkdown: "Review tokens.",
+                Priority: CardPriority.High,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.CustomDays,
+                IntervalDays: 5,
+                NextRunAt: DateTimeOffset.UtcNow.AddMinutes(-15)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, customResp.StatusCode);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var recurringService =
+                scope.ServiceProvider.GetRequiredService<IRecurringCardService>();
+            var processed = await recurringService.ProcessDueRulesAsync();
+            Assert.AreEqual(1, processed);
+        }
+
+        // 3. OnMoveToDone triggers fresh card when linked source card moves to Done
+        var onDoneResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "Next Sprint Review",
+                TitlePattern: "Sprint Review Follow-Up",
+                DescriptionMarkdown: null,
+                Priority: CardPriority.Low,
+                TargetColumnId: backlogCol.Id,
+                SourceCardId: sourceCard.Id,
+                Frequency: RecurrenceFrequency.OnMoveToDone
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, onDoneResp.StatusCode);
+
+        var moveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{sourceCard.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
+
+        var boardDetail = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(boardDetail);
+        Assert.IsTrue(
+            boardDetail.Cards.Any(c =>
+                c.Title == "Sprint Review Follow-Up" && c.ColumnId == backlogCol.Id
+            )
+        );
+
+        // 4. Clean deletions with recurring rules and templates attached
+        var delSourceCard = await _ownerClient.DeleteAsync(
+            $"/api/boards/{board.Id}/cards/{sourceCard.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, delSourceCard.StatusCode);
+
+        var delBoard = await _ownerClient.DeleteAsync($"/api/boards/{board.Id}");
+        Assert.AreEqual(HttpStatusCode.NoContent, delBoard.StatusCode);
+    }
+
+    private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
+        HttpClient client,
+        string email,
+        string username
+    )
+    {
+        var resp = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest(email, username, "Password123!")
+        );
+        resp.EnsureSuccessStatusCode();
+        var auth = await resp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(auth);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+        return auth;
+    }
+}

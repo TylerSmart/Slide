@@ -101,7 +101,7 @@ public sealed class PlaywrightServerFixture : IAsyncDisposable
         {
             FileName = "dotnet",
             Arguments =
-                $"exec \"{apiDllPath}\" --urls \"{ServerUrl}\" --environment Testing --UseInMemoryDatabase=true --InMemoryDatabaseName={inMemoryDbName} --Storage:UploadsPath=\"{_uploadsDir}\" --webroot \"{webRootPath}\" --Authentication:Jwt:Secret=super-secret-key-that-is-at-least-32-bytes-long-for-tests --Authentication:Jwt:Issuer=App --Authentication:Jwt:Audience=App --Authentication:Registration:Mode=Open --Authentication:Registration:GrantAdminOnOpenRegistration=true --RateLimiting:AuthPermitLimit=1000 --RateLimiting:AuthReadPermitLimit=1000 --RateLimiting:SensitiveWritePermitLimit=1000 --RateLimiting:GlobalApiPermitLimit=5000{extraArgs}",
+                $"exec \"{apiDllPath}\" --urls \"{ServerUrl}\" --environment Testing --UseInMemoryDatabase=true --InMemoryDatabaseName={inMemoryDbName} --Storage:UploadsPath=\"{_uploadsDir}\" --BackgroundWorkers:Enabled=false --webroot \"{webRootPath}\" --Authentication:Jwt:Secret=super-secret-key-that-is-at-least-32-bytes-long-for-tests --Authentication:Jwt:Issuer=App --Authentication:Jwt:Audience=App --Authentication:Registration:Mode=Open --Authentication:Registration:GrantAdminOnOpenRegistration=true --RateLimiting:AuthPermitLimit=1000 --RateLimiting:AuthReadPermitLimit=1000 --RateLimiting:SensitiveWritePermitLimit=1000 --RateLimiting:GlobalApiPermitLimit=5000{extraArgs}",
             WorkingDirectory = Path.Combine(solutionDir, "API"),
             UseShellExecute = false,
             CreateNoWindow = true,

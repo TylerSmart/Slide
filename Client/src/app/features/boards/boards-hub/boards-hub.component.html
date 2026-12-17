@@ -16,6 +16,15 @@
         <span>New Folder</span>
       </button>
       <button
+        mat-stroked-button
+        type="button"
+        (click)="openCreateFromTemplate()"
+        data-testid="new-from-template-btn"
+      >
+        <mat-icon>auto_awesome</mat-icon>
+        <span>From Template</span>
+      </button>
+      <button
         mat-flat-button
         color="primary"
         type="button"

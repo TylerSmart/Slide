@@ -8,6 +8,7 @@ import { AuthResponse } from '../../core/models/auth.models';
 import { AccountService } from '../../core/services/account/account.service';
 import { AuthService } from '../../core/services/auth/auth.service';
 import { PersonalAccessTokenService } from '../../core/services/personal-access-token/personal-access-token.service';
+import { NotificationService } from '../../core/services/notification/notification.service';
 import { PushNotificationService } from '../../core/services/push-notification/push-notification.service';
 import { PwaService } from '../../core/services/pwa/pwa.service';
 import { UserInviteService } from '../../core/services/user-invite/user-invite.service';
@@ -130,6 +131,27 @@ describe('AccountSettingsDialogComponent', () => {
         { provide: AccountService, useValue: mockAccountService },
         { provide: AuthService, useValue: mockAuthService },
         { provide: PersonalAccessTokenService, useValue: mockTokenService },
+        {
+          provide: NotificationService,
+          useValue: {
+            getPreferences: vi.fn(() =>
+              of({
+                notifyOnMention: true,
+                notifyOnAssignment: true,
+                notifyOnComment: true,
+                notifyOnDueSoon: true,
+                notifyOnBoardShare: true,
+                notifyOnAutomation: true,
+                enableWebPush: true,
+                enableEmailDigest: false,
+                digestFrequency: 1,
+                quietHoursStartUtc: null,
+                quietHoursEndUtc: null,
+              }),
+            ),
+            updatePreferences: vi.fn((req) => of(req)),
+          },
+        },
         {
           provide: PushNotificationService,
           useValue: {

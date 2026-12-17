@@ -1,0 +1,593 @@
+<h2 mat-dialog-title>Board Automations &amp; Templates — {{ board.title }}</h2>
+
+<mat-dialog-content class="auto-dialog-content">
+  @if (loading()) {
+    <div class="auto-loading">
+      <mat-spinner diameter="28"></mat-spinner>
+      <span>Loading templates, rules &amp; webhooks...</span>
+    </div>
+  } @else {
+    @if (errorMessage(); as error) {
+      <div class="auto-error" role="alert">{{ error }}</div>
+    }
+
+    <mat-tab-group animationDuration="0ms">
+      <mat-tab label="Card Templates">
+        <div class="tab-panel" data-testid="tab-card-templates">
+          @if (canEdit && board.columns.length > 0) {
+            <div class="instantiate-column-bar">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Target Column for 1-Click Create</mat-label>
+                <mat-select
+                  [value]="instantiateColumnId()"
+                  (selectionChange)="instantiateColumnId.set($event.value)"
+                >
+                  @for (col of board.columns; track col.id) {
+                    <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          }
+
+          @if (cardTemplates().length === 0) {
+            <p class="empty-note">No card templates yet on this board.</p>
+          } @else {
+            <div class="item-list">
+              @for (tpl of cardTemplates(); track tpl.id) {
+                <div class="item-row" data-testid="card-template-row">
+                  <div class="item-info">
+                    <div class="item-title">{{ tpl.name }}</div>
+                    <div class="item-sub">
+                      Pattern: <code>{{ tpl.titlePattern }}</code> · Priority:
+                      {{ priorityLabel(tpl.priority) }} · {{ tpl.checklists.length }} checklist(s)
+                    </div>
+                  </div>
+                  @if (canEdit) {
+                    <div class="item-actions">
+                      <button
+                        mat-stroked-button
+                        color="primary"
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="instantiateCardTemplate(tpl)"
+                        data-testid="instantiate-card-template-btn"
+                      >
+                        <mat-icon>add_card</mat-icon>
+                        <span>Create Card</span>
+                      </button>
+                      <button
+                        mat-icon-button
+                        type="button"
+                        aria-label="Delete card template"
+                        [disabled]="busy()"
+                        (click)="deleteCardTemplate(tpl)"
+                        data-testid="delete-card-template-btn"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          @if (canEdit) {
+            <form
+              [formGroup]="cardTemplateForm"
+              class="create-form"
+              (ngSubmit)="createCardTemplate()"
+            >
+              <h4>New Card Template</h4>
+              <div class="form-grid">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Template Name</mat-label>
+                  <input
+                    matInput
+                    formControlName="name"
+                    maxlength="100"
+                    data-testid="ct-name-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Title Pattern ({{ tokenHint }})</mat-label>
+                  <input
+                    matInput
+                    formControlName="titlePattern"
+                    maxlength="300"
+                    [placeholder]="standupPlaceholder"
+                    data-testid="ct-title-pattern-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Priority</mat-label>
+                  <mat-select formControlName="priority">
+                    <mat-option [value]="priorities.None">None</mat-option>
+                    <mat-option [value]="priorities.Low">Low</mat-option>
+                    <mat-option [value]="priorities.Medium">Medium</mat-option>
+                    <mat-option [value]="priorities.High">High</mat-option>
+                    <mat-option [value]="priorities.Urgent">Urgent</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                @if (board.labels.length > 0) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Labels</mat-label>
+                    <mat-select formControlName="labelIds" multiple>
+                      @for (label of board.labels; track label.id) {
+                        <mat-option [value]="label.id">{{ label.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                <mat-form-field appearance="outline" class="span-full" subscriptSizing="dynamic">
+                  <mat-label>Description Markdown</mat-label>
+                  <textarea
+                    matInput
+                    rows="2"
+                    formControlName="descriptionMarkdown"
+                    data-testid="ct-description-input"
+                  ></textarea>
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Checklist Title (optional)</mat-label>
+                  <input
+                    matInput
+                    formControlName="checklistTitle"
+                    data-testid="ct-checklist-title-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Checklist Items (one per line)</mat-label>
+                  <textarea
+                    matInput
+                    rows="2"
+                    formControlName="checklistItemsText"
+                    data-testid="ct-checklist-items-input"
+                  ></textarea>
+                </mat-form-field>
+              </div>
+              <div class="form-submit-row">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="submit"
+                  [disabled]="busy() || cardTemplateForm.invalid"
+                  data-testid="create-card-template-submit"
+                >
+                  Save Card Template
+                </button>
+              </div>
+            </form>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Recurring Cards">
+        <div class="tab-panel" data-testid="tab-recurring-cards">
+          @if (recurringRules().length === 0) {
+            <p class="empty-note">No recurring card rules configured yet.</p>
+          } @else {
+            <div class="item-list">
+              @for (rule of recurringRules(); track rule.id) {
+                <div class="item-row" data-testid="recurring-rule-row">
+                  <div class="item-info">
+                    <div class="item-title">{{ rule.name }}</div>
+                    <div class="item-sub">
+                      {{ describeFrequency(rule) }} -> {{ rule.targetColumnTitle }} · Pattern:
+                      <code>{{ rule.titlePattern }}</code>
+                    </div>
+                  </div>
+                  @if (canEdit) {
+                    <div class="item-actions">
+                      <mat-slide-toggle
+                        [checked]="rule.isEnabled"
+                        (change)="toggleRecurringRule(rule)"
+                        aria-label="Toggle recurring rule"
+                      />
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="runRecurringNow(rule)"
+                        data-testid="run-recurring-rule-btn"
+                      >
+                        <mat-icon>play_arrow</mat-icon>
+                        <span>Run Now</span>
+                      </button>
+                      <button
+                        mat-icon-button
+                        type="button"
+                        aria-label="Delete recurring rule"
+                        [disabled]="busy()"
+                        (click)="deleteRecurringRule(rule)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          @if (canEdit && board.columns.length > 0) {
+            <form
+              [formGroup]="recurringForm"
+              class="create-form"
+              (ngSubmit)="createRecurringRule()"
+            >
+              <h4>New Recurring Card Rule</h4>
+              <div class="form-grid">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Rule Name</mat-label>
+                  <input
+                    matInput
+                    formControlName="name"
+                    maxlength="120"
+                    data-testid="rec-name-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Title Pattern</mat-label>
+                  <input
+                    matInput
+                    formControlName="titlePattern"
+                    maxlength="300"
+                    [placeholder]="weeklyPlaceholder"
+                    data-testid="rec-title-pattern-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Frequency</mat-label>
+                  <mat-select formControlName="frequency" data-testid="rec-frequency-select">
+                    <mat-option [value]="frequencies.Daily">Daily</mat-option>
+                    <mat-option [value]="frequencies.Weekly">Weekly</mat-option>
+                    <mat-option [value]="frequencies.Monthly">Monthly</mat-option>
+                    <mat-option [value]="frequencies.CustomDays">Custom Days</mat-option>
+                    <mat-option [value]="frequencies.OnMoveToDone">On Move to Done</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Target Column</mat-label>
+                  <mat-select formControlName="targetColumnId" data-testid="rec-column-select">
+                    @for (col of board.columns; track col.id) {
+                      <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+                @if (recurringForm.controls.frequency.value === frequencies.CustomDays) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Interval Days</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      min="1"
+                      max="3650"
+                      formControlName="intervalDays"
+                    />
+                  </mat-form-field>
+                }
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Priority</mat-label>
+                  <mat-select formControlName="priority">
+                    <mat-option [value]="priorities.None">None</mat-option>
+                    <mat-option [value]="priorities.Low">Low</mat-option>
+                    <mat-option [value]="priorities.Medium">Medium</mat-option>
+                    <mat-option [value]="priorities.High">High</mat-option>
+                    <mat-option [value]="priorities.Urgent">Urgent</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                @if (cardTemplates().length > 0) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Optional Card Template</mat-label>
+                    <mat-select formControlName="cardTemplateId">
+                      <mat-option [value]="null">None</mat-option>
+                      @for (tpl of cardTemplates(); track tpl.id) {
+                        <mat-option [value]="tpl.id">{{ tpl.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+              </div>
+              <div class="form-submit-row">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="submit"
+                  [disabled]="busy() || recurringForm.invalid"
+                  data-testid="create-recurring-rule-submit"
+                >
+                  Create Recurring Rule
+                </button>
+              </div>
+            </form>
+          }
+        </div>
+      </mat-tab>
+
+      <mat-tab label="Automation Rules">
+        <div class="tab-panel" data-testid="tab-automation-rules">
+          @if (!isOwner) {
+            <p class="empty-note">Board Owners manage board automation rules.</p>
+          }
+          @if (automationRules().length === 0) {
+            <p class="empty-note">No automation rules configured on this board.</p>
+          } @else {
+            <div class="item-list">
+              @for (rule of automationRules(); track rule.id) {
+                <div class="item-row" data-testid="automation-rule-row">
+                  <div class="item-info">
+                    <div class="item-title">{{ rule.name }}</div>
+                    <div class="item-sub">
+                      IF {{ describeTrigger(rule) }} -> THEN {{ describeAction(rule) }} · Ran
+                      {{ rule.executionCount }}x
+                    </div>
+                  </div>
+                  @if (isOwner) {
+                    <div class="item-actions">
+                      <mat-slide-toggle
+                        [checked]="rule.isEnabled"
+                        (change)="toggleAutomationRule(rule)"
+                        aria-label="Toggle automation rule"
+                      />
+                      <button
+                        mat-icon-button
+                        type="button"
+                        aria-label="Delete automation rule"
+                        [disabled]="busy()"
+                        (click)="deleteAutomationRule(rule)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          }
+
+          @if (isOwner) {
+            <form
+              [formGroup]="automationForm"
+              class="create-form"
+              (ngSubmit)="createAutomationRule()"
+            >
+              <h4>New IF-Trigger -&gt; THEN-Action Rule</h4>
+              <div class="form-grid">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Rule Name</mat-label>
+                  <input
+                    matInput
+                    formControlName="name"
+                    maxlength="120"
+                    data-testid="auto-name-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>When Trigger</mat-label>
+                  <mat-select formControlName="triggerType" data-testid="auto-trigger-select">
+                    <mat-option [value]="triggers.CardCreated">Card Created</mat-option>
+                    <mat-option [value]="triggers.CardMovedToColumn">Moved to Column</mat-option>
+                    <mat-option [value]="triggers.CardMovedToStage">Moved to Stage</mat-option>
+                    <mat-option [value]="triggers.ChecklistCompleted"
+                      >Checklist Completed</mat-option
+                    >
+                    <mat-option [value]="triggers.DueDateApproaching"
+                      >Due Date Approaching</mat-option
+                    >
+                  </mat-select>
+                </mat-form-field>
+
+                @if (automationForm.controls.triggerType.value === triggers.CardMovedToColumn) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Trigger Column</mat-label>
+                    <mat-select formControlName="triggerColumnId">
+                      @for (col of board.columns; track col.id) {
+                        <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                @if (automationForm.controls.triggerType.value === triggers.CardMovedToStage) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Trigger Stage</mat-label>
+                    <mat-select formControlName="triggerStage">
+                      <mat-option [value]="stages.Backlog">Backlog</mat-option>
+                      <mat-option [value]="stages.Active">Active</mat-option>
+                      <mat-option [value]="stages.Done">Done</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                }
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Then Action</mat-label>
+                  <mat-select formControlName="actionType" data-testid="auto-action-select">
+                    <mat-option [value]="actions.SetPriority">Set Priority</mat-option>
+                    <mat-option [value]="actions.MoveToColumn">Move to Column</mat-option>
+                    <mat-option [value]="actions.AddLabel">Add Label</mat-option>
+                    <mat-option [value]="actions.AssignMember">Assign Member</mat-option>
+                    <mat-option [value]="actions.StopActiveTimers">Stop Active Timers</mat-option>
+                    <mat-option [value]="actions.ArchiveCard">Archive Card</mat-option>
+                    <mat-option [value]="actions.SendNotification">Send Notification</mat-option>
+                  </mat-select>
+                </mat-form-field>
+
+                @if (automationForm.controls.actionType.value === actions.MoveToColumn) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Destination Column</mat-label>
+                    <mat-select formControlName="actionColumnId">
+                      @for (col of board.columns; track col.id) {
+                        <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                @if (automationForm.controls.actionType.value === actions.AddLabel) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Label</mat-label>
+                    <mat-select formControlName="actionLabelId">
+                      @for (label of board.labels; track label.id) {
+                        <mat-option [value]="label.id">{{ label.name }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                @if (automationForm.controls.actionType.value === actions.AssignMember) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Assignee</mat-label>
+                    <mat-select formControlName="actionUserId">
+                      @for (member of board.members; track member.userId) {
+                        <mat-option [value]="member.userId">{{ member.username }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+                @if (automationForm.controls.actionType.value === actions.SetPriority) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Priority</mat-label>
+                    <mat-select formControlName="actionPriority" data-testid="auto-priority-select">
+                      <mat-option [value]="priorities.Low">Low</mat-option>
+                      <mat-option [value]="priorities.Medium">Medium</mat-option>
+                      <mat-option [value]="priorities.High">High</mat-option>
+                      <mat-option [value]="priorities.Urgent">Urgent</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                }
+                @if (automationForm.controls.actionType.value === actions.SendNotification) {
+                  <mat-form-field appearance="outline" class="span-full" subscriptSizing="dynamic">
+                    <mat-label>Notification Message</mat-label>
+                    <input matInput formControlName="actionMessage" maxlength="500" />
+                  </mat-form-field>
+                }
+              </div>
+              <div class="form-submit-row">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="submit"
+                  [disabled]="busy() || automationForm.invalid"
+                  data-testid="create-automation-rule-submit"
+                >
+                  Save Automation Rule
+                </button>
+              </div>
+            </form>
+          }
+        </div>
+      </mat-tab>
+
+      @if (isOwner) {
+        <mat-tab label="Webhooks">
+          <div class="tab-panel" data-testid="tab-webhooks">
+            @if (webhooks().length === 0) {
+              <p class="empty-note">No outbound webhooks registered for this board.</p>
+            } @else {
+              <div class="item-list">
+                @for (hook of webhooks(); track hook.id) {
+                  <div class="item-row" data-testid="webhook-row">
+                    <div class="item-info">
+                      <div class="item-title">{{ hook.name }}</div>
+                      <div class="item-sub">
+                        {{ hook.url }} ·
+                        {{ hook.format === webhookFormats.Discord ? 'Discord' : 'JSON' }} ·
+                        {{ hook.hasSecret ? 'HMAC Signed' : 'Unsigned' }}
+                        @if (hook.lastDeliveredAt) {
+                          · Last {{ hook.lastStatusCode }} on
+                          {{ hook.lastDeliveredAt | date: 'short' }}
+                        }
+                      </div>
+                    </div>
+                    <div class="item-actions">
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="busy()"
+                        (click)="sendTestWebhook(hook)"
+                        data-testid="test-webhook-btn"
+                      >
+                        Test
+                      </button>
+                      <mat-slide-toggle
+                        [checked]="hook.isEnabled"
+                        disabled
+                        aria-label="Webhook enabled state"
+                      />
+                      <button
+                        mat-icon-button
+                        type="button"
+                        aria-label="Delete webhook"
+                        [disabled]="busy()"
+                        (click)="deleteWebhook(hook)"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            <form [formGroup]="webhookForm" class="create-form" (ngSubmit)="createWebhook()">
+              <h4>New Webhook</h4>
+              <div class="form-grid">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Webhook Name</mat-label>
+                  <input
+                    matInput
+                    formControlName="name"
+                    maxlength="120"
+                    data-testid="webhook-name-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Payload Format</mat-label>
+                  <mat-select formControlName="format">
+                    <mat-option [value]="webhookFormats.GenericJson"
+                      >Generic JSON + HMAC</mat-option
+                    >
+                    <mat-option [value]="webhookFormats.Discord">Discord Embed</mat-option>
+                  </mat-select>
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="span-full" subscriptSizing="dynamic">
+                  <mat-label>Endpoint URL (https://...)</mat-label>
+                  <input
+                    matInput
+                    formControlName="url"
+                    maxlength="2048"
+                    data-testid="webhook-url-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>HMAC Secret (optional)</mat-label>
+                  <input matInput type="password" formControlName="secret" maxlength="256" />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Events (comma-separated or *)</mat-label>
+                  <input matInput formControlName="eventsText" />
+                </mat-form-field>
+              </div>
+              <div class="form-submit-row">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="submit"
+                  [disabled]="busy() || webhookForm.invalid"
+                  data-testid="create-webhook-submit"
+                >
+                  Save Webhook
+                </button>
+              </div>
+            </form>
+          </div>
+        </mat-tab>
+      }
+    </mat-tab-group>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" (click)="close()" data-testid="close-automations-dialog">
+    Done
+  </button>
+</mat-dialog-actions>

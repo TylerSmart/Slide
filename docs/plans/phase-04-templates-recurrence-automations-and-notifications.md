@@ -1,7 +1,7 @@
 # Phase 04: Templates, Recurrence, Automations & Notifications
 
 > **Branch:** `feature/phase-04-templates-recurrence-automations-and-notifications`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **PRD Reference:** `docs/prd.md` — Section 4.8
 > **Target Execution:** Vertical slice across `Core/`, `Infrastructure/`, `Data/`, `API/`, Backend Tests, Angular UI, Unit Tests, and Playwright E2E, merged into `main` on completion.
 
@@ -28,9 +28,9 @@
 ## 2. Verification Checklist
 
 - [x] Branch & Phase 04 plan blueprint created (`feature/phase-04-templates-recurrence-automations-and-notifications`)
-- [ ] Core contracts, enums, and options added cleanly
-- [ ] Infrastructure senders, EF entities/configurations/migration, Data services, and `SlideAutomationWorker` implemented
-- [ ] Thin controllers and backend unit/integration tests passing (`Infrastructure.UnitTests`, `API.IntegrationTests`)
-- [ ] Angular UI (`BoardTemplatePickerDialog`, `BoardAutomationDialog`, `NotificationBell`, `NotificationPreferencesPanel`), ESLint, Prettier, Vitest, and production build passing
-- [ ] Playwright E2E (`AutomationTemplatesNotificationsE2ETests`) and all 5 test suites passing (0 failures, 0 skips)
-- [ ] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`
+- [x] Core contracts, enums, and options added cleanly
+- [x] Infrastructure senders, EF entities/configurations/migration, Data services, and `SlideAutomationWorker` implemented
+- [x] Thin controllers and backend unit/integration tests passing (`Infrastructure.UnitTests`, `API.IntegrationTests`)
+- [x] Angular UI (`BoardTemplatePickerDialog`, `BoardAutomationDialog`, `NotificationBell`, `NotificationPreferencesPanel`), ESLint, Prettier, Vitest, and production build passing
+- [x] Playwright E2E (`AutomationTemplatesNotificationsE2ETests`) and all 5 test suites passing (0 failures, 0 skips)
+- [x] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`

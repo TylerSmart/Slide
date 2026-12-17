@@ -1,0 +1,126 @@
+.picker-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: min(620px, 85vw);
+}
+
+.picker-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 0;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.picker-error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: var(--mat-sys-error-container);
+  color: var(--mat-sys-on-error-container);
+  font-size: 0.875rem;
+}
+
+.template-section {
+  h3 {
+    margin: 0 0 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.custom-tpl-wrap {
+  position: relative;
+  display: flex;
+
+  .template-card {
+    flex: 1 1 auto;
+    padding-right: 40px;
+  }
+
+  .delete-tpl-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+}
+
+.template-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover {
+    border-color: var(--mat-sys-primary);
+  }
+
+  &.selected {
+    border-color: var(--mat-sys-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--mat-sys-primary) 25%, transparent);
+    background: var(--mat-sys-primary-container);
+  }
+}
+
+.tpl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.tpl-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.tpl-title {
+  font-weight: 600;
+  font-size: 0.95rem;
+  margin-bottom: 2px;
+}
+
+.tpl-desc {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+  line-height: 1.35;
+}
+
+.tpl-meta {
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.board-details-form {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  padding-top: 6px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+}

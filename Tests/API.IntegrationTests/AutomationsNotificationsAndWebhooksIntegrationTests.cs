@@ -1,0 +1,573 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using App.Core.Authentication;
+using App.Core.Automations;
+using App.Core.Boards;
+using App.Core.Cards;
+using App.Core.Notifications;
+using App.Core.Push;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace App.API.IntegrationTests;
+
+[TestClass]
+public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
+{
+    private sealed class RecordingWebhookSender : IWebhookSender
+    {
+        public ConcurrentQueue<(
+            string Url,
+            WebhookFormat Format,
+            string? Secret,
+            WebhookDispatchPayload Payload
+        )> Deliveries { get; } = new();
+
+        public Task<WebhookSendResult> SendAsync(
+            string url,
+            WebhookFormat format,
+            string? secret,
+            WebhookDispatchPayload payload,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Deliveries.Enqueue((url, format, secret, payload));
+            return Task.FromResult(new WebhookSendResult(true, 200, null));
+        }
+    }
+
+    private sealed class RecordingPushNotificationService : IPushNotificationService
+    {
+        public ConcurrentQueue<(Guid UserId, PushNotificationMessage Message)> Sent { get; } =
+            new();
+
+        public Task<PushConfigDto> GetConfigAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new PushConfigDto(true, "test-public-key"));
+
+        public Task<IReadOnlyList<PushSubscriptionDto>> GetUserSubscriptionsAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult<IReadOnlyList<PushSubscriptionDto>>([]);
+
+        public Task<PushSubscriptionDto> SubscribeAsync(
+            Guid userId,
+            RegisterPushSubscriptionRequest request,
+            CancellationToken cancellationToken = default
+        ) => throw new NotImplementedException();
+
+        public Task<PushSubscriptionDto?> UpdateSubscriptionAsync(
+            Guid userId,
+            Guid subscriptionId,
+            UpdatePushSubscriptionRequest request,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult<PushSubscriptionDto?>(null);
+
+        public Task<bool> UnsubscribeByEndpointAsync(
+            Guid userId,
+            string endpoint,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(true);
+
+        public Task<bool> DeleteSubscriptionAsync(
+            Guid userId,
+            Guid subscriptionId,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(true);
+
+        public Task<PushDispatchResultDto> SendTestToUserAsync(
+            Guid userId,
+            Guid? subscriptionId = null,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new PushDispatchResultDto(1, 1, 0, 0, []));
+
+        public Task<PushDispatchResultDto> SendToUserAsync(
+            Guid userId,
+            PushNotificationMessage message,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Sent.Enqueue((userId, message));
+            return Task.FromResult(new PushDispatchResultDto(1, 1, 0, 0, []));
+        }
+
+        public Task<PushDispatchResultDto> SendToUsersAsync(
+            IEnumerable<Guid> userIds,
+            PushNotificationMessage message,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new PushDispatchResultDto(0, 0, 0, 0, []));
+
+        public Task<PushDispatchResultDto> SendToAllSubscribedUsersAsync(
+            PushNotificationMessage message,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new PushDispatchResultDto(0, 0, 0, 0, []));
+    }
+
+    [TestMethod]
+    public async Task AutomationRules_TriggersActionsStopTimersAndCyclePrevention_WorkEndToEnd()
+    {
+        using var factory = new AppWebApplicationFactory();
+        using var ownerClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(ownerClient, "auto-owner@example.com", "autoown");
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Automation Lab", KeyPrefix: "AUTO")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var todoCol = board.Columns.First(c => c.Title == "To Do");
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+        var bugLabel = board.Labels[0];
+
+        // Rule 1: CardCreated -> SetPriority(Urgent)
+        var r1Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Urgent New Cards",
+                IsEnabled: true,
+                TriggerType: AutomationTriggerType.CardCreated,
+                ActionType: AutomationActionType.SetPriority,
+                ActionPriority: CardPriority.Urgent
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, r1Resp.StatusCode);
+
+        // Rule 2: CardMovedToColumn(To Do) -> AddLabel
+        var r2Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Tag On ToDo",
+                IsEnabled: true,
+                TriggerType: AutomationTriggerType.CardMovedToColumn,
+                TriggerColumnId: todoCol.Id,
+                ActionType: AutomationActionType.AddLabel,
+                ActionLabelId: bugLabel.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, r2Resp.StatusCode);
+
+        // Rule 3: CardMovedToStage(Done) -> StopActiveTimers
+        var r3Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Stop Timers On Done",
+                IsEnabled: true,
+                TriggerType: AutomationTriggerType.CardMovedToStage,
+                TriggerStage: ColumnStage.Done,
+                ActionType: AutomationActionType.StopActiveTimers
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, r3Resp.StatusCode);
+
+        // Rule 4: ChecklistCompleted -> MoveToColumn(Done)
+        var r4Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Advance Completed Checklist",
+                IsEnabled: true,
+                TriggerType: AutomationTriggerType.ChecklistCompleted,
+                ActionType: AutomationActionType.MoveToColumn,
+                ActionColumnId: doneCol.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, r4Resp.StatusCode);
+
+        // Create card -> triggers Rule 1 (Urgent)
+        var cardResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(backlogCol.Id, Title: "Fix Gateway Timeout")
+        );
+        cardResp.EnsureSuccessStatusCode();
+        var card = await cardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+        Assert.AreEqual(CardPriority.Urgent, card.Priority);
+        Assert.IsTrue(card.Activities.Any(a => a.EventType == CardActivityType.AutomationApplied));
+
+        // Move card to To Do -> triggers Rule 2 (AddLabel)
+        var moveTodoResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/move",
+            new MoveCardRequest(todoCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveTodoResp.StatusCode);
+        var movedCard = await moveTodoResp.Content.ReadFromJsonAsync<CardSummaryDto>();
+        Assert.IsNotNull(movedCard);
+        Assert.IsTrue(movedCard.LabelIds.Contains(bugLabel.Id));
+
+        // Start timer, add checklist item, complete it -> Rule 4 moves to Done -> Rule 3 stops timer!
+        var timerResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/time-entries/start",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.Created, timerResp.StatusCode);
+
+        var clResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists",
+            new CreateChecklistRequest("QA")
+        );
+        clResp.EnsureSuccessStatusCode();
+        var checklist = await clResp.Content.ReadFromJsonAsync<CardChecklistDto>();
+        Assert.IsNotNull(checklist);
+
+        var itemResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists/{checklist.Id}/items",
+            new CreateChecklistItemRequest("Run smoke check")
+        );
+        itemResp.EnsureSuccessStatusCode();
+        var item = await itemResp.Content.ReadFromJsonAsync<CardChecklistItemDto>();
+        Assert.IsNotNull(item);
+
+        var toggleResp = await ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists/{checklist.Id}/items/{item.Id}",
+            new UpdateChecklistItemRequest("Run smoke check", IsCompleted: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, toggleResp.StatusCode);
+
+        var cardAfterChecklist = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card.Id}"
+        );
+        Assert.IsNotNull(cardAfterChecklist);
+        Assert.AreEqual(doneCol.Id, cardAfterChecklist.ColumnId);
+        Assert.HasCount(1, cardAfterChecklist.TimeEntries);
+        Assert.IsNotNull(cardAfterChecklist.TimeEntries[0].EndedAt);
+
+        // Cycle prevention test: Col ToDo -> InProgress and InProgress -> ToDo must terminate after 1 cycle!
+        var cycleBoardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Cycle Guard Board", KeyPrefix: "CYC")
+        );
+        cycleBoardResp.EnsureSuccessStatusCode();
+        var cycleBoard = await cycleBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(cycleBoard);
+        var c0 = cycleBoard.Columns[0];
+        var c1 = cycleBoard.Columns[1];
+        var c2 = cycleBoard.Columns[2];
+
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{cycleBoard.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Ping",
+                true,
+                AutomationTriggerType.CardMovedToColumn,
+                TriggerColumnId: c1.Id,
+                ActionType: AutomationActionType.MoveToColumn,
+                ActionColumnId: c2.Id
+            )
+        );
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{cycleBoard.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Pong",
+                true,
+                AutomationTriggerType.CardMovedToColumn,
+                TriggerColumnId: c2.Id,
+                ActionType: AutomationActionType.MoveToColumn,
+                ActionColumnId: c1.Id
+            )
+        );
+
+        var cycCardResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{cycleBoard.Id}/cards",
+            new CreateCardRequest(c0.Id, Title: "Loop Card")
+        );
+        cycCardResp.EnsureSuccessStatusCode();
+        var cycCard = await cycCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(cycCard);
+
+        var cycMoveResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{cycleBoard.Id}/cards/{cycCard.Id}/move",
+            new MoveCardRequest(c1.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, cycMoveResp.StatusCode);
+
+        var cycleRules = await ownerClient.GetFromJsonAsync<List<BoardAutomationRuleDto>>(
+            $"/api/boards/{cycleBoard.Id}/automations"
+        );
+        Assert.IsNotNull(cycleRules);
+        Assert.HasCount(2, cycleRules);
+        Assert.IsTrue(cycleRules.All(r => r.ExecutionCount == 1));
+    }
+
+    [TestMethod]
+    public async Task Notifications_MentionsSharesDueScanQuietHoursAndPreferences_WorkEndToEnd()
+    {
+        var pushRecorder = new RecordingPushNotificationService();
+        using var baseFactory = new AppWebApplicationFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(pushRecorder);
+            });
+        });
+
+        using var aliceClient = factory.CreateClient();
+        using var bobClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(aliceClient, "alice-n@example.com", "alice");
+        var bob = await RegisterAndAuthorizeAsync(bobClient, "bob-n@example.com", "bob");
+
+        var boardResp = await aliceClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Notify Board", KeyPrefix: "NTF")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        // 1. Share board with bob -> BoardShared notification + push bridge
+        var shareResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/sharing/members",
+            new AddBoardMemberRequest("bob", BoardRole.Editor)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, shareResp.StatusCode);
+
+        // 2. Assign bob to card due in 2h -> CardAssigned notification
+        var cardResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                col.Id,
+                Title: "Verify Alerting",
+                DueDate: DateTimeOffset.UtcNow.AddHours(2),
+                AssigneeIds: [bob.Id]
+            )
+        );
+        cardResp.EnsureSuccessStatusCode();
+        var card = await cardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+
+        // 3. Mention @bob in comment -> Mentioned notification (single notification, not duplicated as CommentAdded)
+        var commentResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/comments",
+            new CreateCommentRequest("Hey @bob please check logs!")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, commentResp.StatusCode);
+
+        // 4. Due-date scan creates DueSoon once and deduplicates on rerun
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            var firstScan = await notifSvc.ScanDueNotificationsAsync();
+            var secondScan = await notifSvc.ScanDueNotificationsAsync();
+            Assert.AreEqual(1, firstScan);
+            Assert.AreEqual(0, secondScan);
+        }
+
+        var bobFeed = await bobClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(bobFeed);
+        Assert.AreEqual(4, bobFeed.UnreadCount);
+        Assert.HasCount(4, bobFeed.Items);
+        Assert.IsTrue(bobFeed.Items.Any(i => i.Type == NotificationType.BoardShared));
+        Assert.IsTrue(bobFeed.Items.Any(i => i.Type == NotificationType.CardAssigned));
+        Assert.IsTrue(bobFeed.Items.Any(i => i.Type == NotificationType.Mentioned));
+        Assert.IsTrue(bobFeed.Items.Any(i => i.Type == NotificationType.DueSoon));
+        Assert.IsGreaterThanOrEqualTo(4, pushRecorder.Sent.Count);
+
+        // 5. Mark single read & mark all read
+        var markOne = await bobClient.PostAsync(
+            $"/api/notifications/{bobFeed.Items[0].Id}/read",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, markOne.StatusCode);
+
+        var unreadObj = await bobClient.GetFromJsonAsync<UnreadCountPayload>(
+            "/api/notifications/unread-count"
+        );
+        Assert.IsNotNull(unreadObj);
+        Assert.AreEqual(3, unreadObj.UnreadCount);
+
+        var markAll = await bobClient.PostAsync("/api/notifications/read-all", null);
+        Assert.AreEqual(HttpStatusCode.NoContent, markAll.StatusCode);
+
+        var unreadAfterAll = await bobClient.GetFromJsonAsync<UnreadCountPayload>(
+            "/api/notifications/unread-count"
+        );
+        Assert.IsNotNull(unreadAfterAll);
+        Assert.AreEqual(0, unreadAfterAll.UnreadCount);
+
+        // 6. Quiet hours suppress Web Push bridge, and opting out of mentions suppresses Mentioned feed items
+        var currentHour = DateTimeOffset.UtcNow.UtcDateTime.Hour;
+        var nextHour = (currentHour + 1) % 24;
+        var prefResp = await bobClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnMention: false,
+                NotifyOnAssignment: true,
+                EnableWebPush: true,
+                QuietHoursStartUtc: currentHour,
+                QuietHoursEndUtc: nextHour
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefResp.StatusCode);
+
+        var pushCountBeforeQuiet = pushRecorder.Sent.Count;
+
+        // Mention suppressed by NotifyOnMention = false
+        await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/comments",
+            new CreateCommentRequest("Pinging @bob again")
+        );
+
+        // Assignment created in feed, but Web Push suppressed by quiet hours!
+        var quietCardResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(col.Id, Title: "Quiet Hour Card", AssigneeIds: [bob.Id])
+        );
+        quietCardResp.EnsureSuccessStatusCode();
+
+        var bobFeedAfterPrefs = await bobClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(bobFeedAfterPrefs);
+        Assert.HasCount(1, bobFeedAfterPrefs.Items);
+        Assert.AreEqual(NotificationType.CardAssigned, bobFeedAfterPrefs.Items[0].Type);
+        Assert.HasCount(pushCountBeforeQuiet, pushRecorder.Sent);
+    }
+
+    [TestMethod]
+    public async Task Webhooks_OwnerSecuritySecretMaskingDelivery_AndDigestNoOp_WorkEndToEnd()
+    {
+        var webhookRecorder = new RecordingWebhookSender();
+        using var baseFactory = new AppWebApplicationFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IWebhookSender>();
+                services.AddSingleton<IWebhookSender>(webhookRecorder);
+            });
+        });
+
+        using var ownerClient = factory.CreateClient();
+        using var editorClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(ownerClient, "wh-owner@example.com", "whowner");
+        await RegisterAndAuthorizeAsync(editorClient, "wh-editor@example.com", "wheditor");
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Webhook Board", KeyPrefix: "WHK")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/sharing/members",
+            new AddBoardMemberRequest("wheditor", BoardRole.Editor)
+        );
+
+        // Editor forbidden from webhook management
+        var editorListResp = await editorClient.GetAsync($"/api/boards/{board.Id}/webhooks");
+        Assert.AreEqual(HttpStatusCode.Forbidden, editorListResp.StatusCode);
+
+        // Invalid URL rejected
+        var badUrlResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/webhooks",
+            new CreateBoardWebhookRequest("Bad Hook", "ftp://invalid.example.com/hook")
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badUrlResp.StatusCode);
+
+        // Create Discord webhook with secret (must never expose secret in response)
+        var createResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/webhooks",
+            new CreateBoardWebhookRequest(
+                Name: "Discord Alerts",
+                Url: "https://hooks.example.com/discord",
+                Format: WebhookFormat.Discord,
+                IsEnabled: true,
+                Secret: "top-secret-key",
+                Events: ["WebhookTest", "CardCreated"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var hook = await createResp.Content.ReadFromJsonAsync<BoardWebhookDto>();
+        Assert.IsNotNull(hook);
+        Assert.IsTrue(hook.HasSecret);
+        var rawJson = await createResp.Content.ReadAsStringAsync();
+        Assert.IsFalse(rawJson.Contains("top-secret-key", StringComparison.Ordinal));
+
+        // Send test delivery
+        var testResp = await ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/webhooks/{hook.Id}/test",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, testResp.StatusCode);
+        var testResult = await testResp.Content.ReadFromJsonAsync<WebhookSendResult>();
+        Assert.IsNotNull(testResult);
+        Assert.IsTrue(testResult.Success);
+        Assert.AreEqual(200, testResult.StatusCode);
+
+        // Create a card triggers CardCreated webhook
+        var cardResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(col.Id, Title: "Webhook Trigger Card")
+        );
+        cardResp.EnsureSuccessStatusCode();
+
+        var deliveries = webhookRecorder.Deliveries.ToArray();
+        Assert.HasCount(2, deliveries);
+        Assert.AreEqual("top-secret-key", deliveries[0].Secret);
+        Assert.AreEqual("WebhookTest", deliveries[0].Payload.EventType);
+        Assert.AreEqual(WebhookFormat.Discord, deliveries[1].Format);
+        Assert.AreEqual("CardCreated", deliveries[1].Payload.EventType);
+
+        // ClearSecret removes secret
+        var clearResp = await ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/webhooks/{hook.Id}",
+            new UpdateBoardWebhookRequest(
+                Name: "Discord Alerts",
+                Url: "https://hooks.example.com/discord",
+                Format: WebhookFormat.Discord,
+                IsEnabled: true,
+                ClearSecret: true,
+                Events: ["*"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, clearResp.StatusCode);
+        var clearedHook = await clearResp.Content.ReadFromJsonAsync<BoardWebhookDto>();
+        Assert.IsNotNull(clearedHook);
+        Assert.IsFalse(clearedHook.HasSecret);
+        Assert.AreEqual(200, clearedHook.LastStatusCode);
+
+        // Unconfigured SMTP returns 0 digests cleanly
+        using (var scope = factory.Services.CreateScope())
+        {
+            var digestSvc = scope.ServiceProvider.GetRequiredService<IDigestService>();
+            var sentCount = await digestSvc.SendDueDigestsAsync();
+            Assert.AreEqual(0, sentCount);
+        }
+    }
+
+    private sealed record UnreadCountPayload(int UnreadCount);
+
+    private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
+        HttpClient client,
+        string email,
+        string username
+    )
+    {
+        var resp = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest(email, username, "Password123!")
+        );
+        resp.EnsureSuccessStatusCode();
+        var auth = await resp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(auth);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+        return auth;
+    }
+}

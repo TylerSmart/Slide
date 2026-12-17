@@ -1,0 +1,139 @@
+<h2 mat-dialog-title>Create Board from Template</h2>
+
+<mat-dialog-content class="picker-content">
+  @if (loading()) {
+    <div class="picker-loading">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Loading templates...</span>
+    </div>
+  } @else {
+    @if (errorMessage(); as error) {
+      <div class="picker-error" role="alert">{{ error }}</div>
+    }
+
+    <div class="template-section">
+      <h3>Starter Templates</h3>
+      <div class="template-grid">
+        @for (tpl of builtInTemplates(); track tpl.templateKey) {
+          <button
+            type="button"
+            class="template-card"
+            [class.selected]="selectedTemplateKey() === tpl.templateKey"
+            (click)="selectTemplate(tpl)"
+            [attr.data-testid]="'template-option-' + tpl.templateKey"
+          >
+            <span class="tpl-icon" [style.background-color]="tpl.accentColor">
+              <mat-icon>{{ tpl.icon }}</mat-icon>
+            </span>
+            <div class="tpl-body">
+              <div class="tpl-title">{{ tpl.name }}</div>
+              @if (tpl.description) {
+                <p class="tpl-desc">{{ tpl.description }}</p>
+              }
+              <div class="tpl-meta">
+                {{ tpl.columns.length }} columns · {{ tpl.labels.length }} labels ·
+                {{ tpl.customFields.length }} fields
+              </div>
+            </div>
+          </button>
+        }
+      </div>
+    </div>
+
+    @if (customTemplates().length > 0) {
+      <div class="template-section">
+        <h3>My Custom Templates</h3>
+        <div class="template-grid">
+          @for (tpl of customTemplates(); track tpl.templateKey) {
+            <div class="custom-tpl-wrap">
+              <button
+                type="button"
+                class="template-card"
+                [class.selected]="selectedTemplateKey() === tpl.templateKey"
+                (click)="selectTemplate(tpl)"
+                [attr.data-testid]="'template-option-' + tpl.templateKey"
+              >
+                <span class="tpl-icon" [style.background-color]="tpl.accentColor">
+                  <mat-icon>{{ tpl.icon }}</mat-icon>
+                </span>
+                <div class="tpl-body">
+                  <div class="tpl-title">{{ tpl.name }}</div>
+                  @if (tpl.description) {
+                    <p class="tpl-desc">{{ tpl.description }}</p>
+                  }
+                  <div class="tpl-meta">
+                    {{ tpl.columns.length }} columns · {{ tpl.labels.length }} labels
+                  </div>
+                </div>
+              </button>
+              <button
+                mat-icon-button
+                type="button"
+                class="delete-tpl-btn"
+                aria-label="Delete custom template"
+                matTooltip="Delete custom template"
+                (click)="deleteCustomTemplate(tpl, $event)"
+                [attr.data-testid]="'delete-custom-template-' + tpl.id"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    }
+
+    <form [formGroup]="form" class="board-details-form" (ngSubmit)="submit()">
+      <mat-form-field appearance="outline" class="title-field" subscriptSizing="dynamic">
+        <mat-label>Board Title</mat-label>
+        <input
+          matInput
+          formControlName="title"
+          maxlength="160"
+          data-testid="template-board-title-input"
+        />
+      </mat-form-field>
+
+      <mat-form-field appearance="outline" class="prefix-field" subscriptSizing="dynamic">
+        <mat-label>Key Prefix (optional)</mat-label>
+        <input
+          matInput
+          formControlName="keyPrefix"
+          maxlength="10"
+          placeholder="e.g. SPRNT"
+          data-testid="template-board-prefix-input"
+        />
+      </mat-form-field>
+
+      @if (folders.length > 0) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Folder</mat-label>
+          <mat-select formControlName="folderId">
+            <mat-option [value]="null">No Folder</mat-option>
+            @for (folder of folders; track folder.id) {
+              <mat-option [value]="folder.id">{{ folder.name }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      }
+    </form>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancel</button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="loading() || submitting() || form.invalid"
+    (click)="submit()"
+    data-testid="create-from-template-submit"
+  >
+    @if (submitting()) {
+      <span>Creating...</span>
+    } @else {
+      <span>Create Board</span>
+    }
+  </button>
+</mat-dialog-actions>

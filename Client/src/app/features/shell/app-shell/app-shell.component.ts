@@ -21,6 +21,7 @@ import { AuthService } from '../../../core/services/auth/auth.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeMode, ThemeService } from '../../../core/services/theme/theme.service';
 import { CommandPaletteDialogComponent } from '../../command-palette/command-palette-dialog/command-palette-dialog.component';
+import { NotificationBellComponent } from '../../notifications/notification-bell/notification-bell.component';
 
 const THEME_ICONS: Record<ThemeMode, string> = {
   light: 'light_mode',
@@ -55,6 +56,7 @@ function hasFullWidthData(route: ActivatedRouteSnapshot): boolean {
     MatMenuModule,
     MatTooltipModule,
     MatDividerModule,
+    NotificationBellComponent,
   ],
   selector: 'app-shell',
   templateUrl: './app-shell.component.html',

@@ -19,6 +19,7 @@ import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
+import { TemplateService } from '../../../core/services/template/template.service';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
 describe('BoardWorkspaceComponent', () => {
@@ -157,6 +158,10 @@ describe('BoardWorkspaceComponent', () => {
         {
           provide: SavedViewService,
           useValue: { createView: vi.fn(), deleteView: vi.fn() },
+        },
+        {
+          provide: TemplateService,
+          useValue: { saveBoardAsTemplate: vi.fn() },
         },
         { provide: BoardRealtimeService, useValue: mockRealtimeService },
         { provide: CardCollaborationService, useValue: mockCollaborationService },
