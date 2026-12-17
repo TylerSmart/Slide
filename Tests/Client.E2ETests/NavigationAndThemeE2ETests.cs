@@ -45,11 +45,11 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
 
         // 3. Check 360px mobile layout has no horizontal overflow
         await Page.SetViewportSizeAsync(360, 640);
-        await Expect(Page.Locator("h1")).ToContainTextAsync("My Tasks");
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Boards");
         var hasOverflow = await Page.EvaluateAsync<bool>(
             "() => document.documentElement.scrollWidth > window.innerWidth + 1"
         );
-        Assert.IsFalse(hasOverflow, "Dashboard overflowed horizontally at 360px width.");
+        Assert.IsFalse(hasOverflow, "Boards hub overflowed horizontally at 360px width.");
         await Page.SetViewportSizeAsync(1280, 720);
 
         // 4. Logout
@@ -85,8 +85,8 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         {
             await Page.SetViewportSizeAsync(width, height);
             await Page.WaitForTimeoutAsync(150);
-            await Expect(Page.Locator("h1")).ToContainTextAsync("My Tasks");
-            await AssertNoHorizontalOverflowAsync($"dashboard at {width}x{height}");
+            await Expect(Page.Locator("h1")).ToContainTextAsync("Boards");
+            await AssertNoHorizontalOverflowAsync($"boards at {width}x{height}");
             await AssertVisibleIconButtonsCircularAsync(
                 Page.Locator(".top-actions button[mat-icon-button]"),
                 width,
@@ -97,12 +97,12 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(150);
 
-        await Page.Locator("button", new() { HasText = "New Task" }).ClickAsync();
-        var todoDialog = Page.Locator("app-todo-dialog");
-        await Expect(todoDialog).ToBeVisibleAsync();
-        await AssertDialogMobileHeaderAndBoundsAsync(todoDialog, 360, "todo dialog");
-        await todoDialog.Locator("button.close-btn").ClickAsync();
-        await Expect(todoDialog).Not.ToBeVisibleAsync();
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var boardDialog = Page.Locator("app-board-dialog");
+        await Expect(boardDialog).ToBeVisibleAsync();
+        await AssertDialogMobileHeaderAndBoundsAsync(boardDialog, 360, "board dialog");
+        await boardDialog.Locator("button.close-btn").ClickAsync();
+        await Expect(boardDialog).Not.ToBeVisibleAsync();
 
         await Page.Locator("button.user-profile-btn").ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Account Settings" })

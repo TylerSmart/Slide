@@ -85,12 +85,17 @@ public sealed class PwaE2ETests : E2ETestBase
             await Page.EvaluateAsync("() => navigator.serviceWorker.ready");
         }
 
-        var taskTitle = $"Offline Task {Guid.NewGuid():N}"[..20];
-        await Page.Locator("button", new() { HasText = "Create Task" }).ClickAsync();
-        var dialog = Page.Locator("app-todo-dialog");
-        await dialog.Locator("input[formcontrolname='title']").FillAsync(taskTitle);
+        var boardTitle = $"Offline Board {Guid.NewGuid():N}"[..21];
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var dialog = Page.Locator("app-board-dialog");
+        await dialog.Locator("input[formcontrolname='title']").FillAsync(boardTitle);
         await dialog.Locator("button[type='submit']").ClickAsync();
-        await Expect(Page.Locator("mat-card.todo-card", new() { HasText = taskTitle }))
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+        await Expect(Page.Locator("h1")).ToContainTextAsync(boardTitle);
+
+        await Page.Locator("a[aria-label='Back to boards']").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards$"));
+        await Expect(Page.Locator("article.board-card", new() { HasText = boardTitle }))
             .ToBeVisibleAsync();
 
         await Context.SetOfflineAsync(true);
@@ -98,10 +103,10 @@ public sealed class PwaE2ETests : E2ETestBase
         {
             await Page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
 
-            await Expect(Page).ToHaveURLAsync(new Regex(".*/dashboard.*"));
+            await Expect(Page).ToHaveURLAsync(new Regex(".*/boards.*"));
             await Expect(Page.Locator("h1"))
-                .ToContainTextAsync("My Tasks", new() { Timeout = 15000 });
-            await Expect(Page.Locator("body")).ToContainTextAsync(taskTitle);
+                .ToContainTextAsync("Boards", new() { Timeout = 15000 });
+            await Expect(Page.Locator("body")).ToContainTextAsync(boardTitle);
             await Expect(Page.Locator(".user-name")).ToContainTextAsync(username);
 
             var banner = Page.GetByTestId("connection-banner");

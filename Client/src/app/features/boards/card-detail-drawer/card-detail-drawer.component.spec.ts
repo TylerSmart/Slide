@@ -1,0 +1,152 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
+import {
+  BoardBackgroundTypes,
+  BoardDetailDto,
+  BoardRoles,
+  CardDensities,
+  CardPriorities,
+  ColumnStages,
+} from '../../../core/models/board.models';
+import { CardDetailDto } from '../../../core/models/card.models';
+import { AuthService } from '../../../core/services/auth/auth.service';
+import { CardService } from '../../../core/services/card/card.service';
+import { CardDetailDrawerComponent } from './card-detail-drawer.component';
+
+describe('CardDetailDrawerComponent', () => {
+  let fixture: ComponentFixture<CardDetailDrawerComponent>;
+  let component: CardDetailDrawerComponent;
+
+  const mockBoard: BoardDetailDto = {
+    id: 'b-1',
+    title: 'Slide Roadmap',
+    description: null,
+    keyPrefix: 'SLD',
+    icon: 'view_kanban',
+    accentColor: '#2563eb',
+    backgroundType: BoardBackgroundTypes.Default,
+    backgroundValue: null,
+    defaultCardDensity: CardDensities.Comfortable,
+    role: BoardRoles.Owner,
+    isFavorite: false,
+    folderId: null,
+    isArchived: false,
+    archivedAt: null,
+    createdAt: '',
+    modifiedAt: '',
+    members: [
+      {
+        userId: 'u-1',
+        username: 'alice',
+        role: BoardRoles.Owner,
+        isFavorite: false,
+        folderId: null,
+      },
+    ],
+    columns: [
+      {
+        id: 'c-1',
+        boardId: 'b-1',
+        title: 'To Do',
+        position: 'V',
+        color: null,
+        icon: null,
+        wipLimit: null,
+        enforceWipLimit: false,
+        stage: ColumnStages.Active,
+        isCollapsed: false,
+        isArchived: false,
+        archivedAt: null,
+      },
+    ],
+    swimlanes: [],
+    labels: [{ id: 'l-1', boardId: 'b-1', name: 'Feature', color: '#2563eb' }],
+    cards: [],
+  };
+
+  const mockCard: CardDetailDto = {
+    id: 'card-1',
+    boardId: 'b-1',
+    columnId: 'c-1',
+    swimlaneId: null,
+    cardNumber: 1,
+    cardKey: 'SLD-1',
+    title: 'Build Card Drawer',
+    descriptionMarkdown: '**Markdown** works',
+    position: 'V',
+    priority: CardPriorities.High,
+    startDate: null,
+    dueDate: null,
+    completedAt: null,
+    storyPoints: 3,
+    coverColor: null,
+    isArchived: false,
+    archivedAt: null,
+    labelIds: ['l-1'],
+    assignees: [{ userId: 'u-1', username: 'alice' }],
+    checklists: [],
+    comments: [],
+    activities: [],
+    createdAt: '2026-12-17T00:00:00Z',
+    modifiedAt: '2026-12-17T00:00:00Z',
+  };
+
+  const mockCardService = {
+    getCard: vi.fn(),
+    updateCard: vi.fn(),
+    createChecklist: vi.fn(),
+    createComment: vi.fn(),
+  };
+  const mockAuthService = { currentUser: () => ({ id: 'u-1', username: 'alice' }) };
+  const mockDialog = { open: vi.fn(), openDialogs: [] };
+  const mockSnackBar = { open: vi.fn() };
+
+  beforeEach(async () => {
+    mockCardService.updateCard.mockClear();
+
+    await TestBed.configureTestingModule({
+      imports: [CardDetailDrawerComponent],
+      providers: [
+        { provide: CardService, useValue: mockCardService },
+        { provide: AuthService, useValue: mockAuthService },
+        { provide: MatDialog, useValue: mockDialog },
+        { provide: MatSnackBar, useValue: mockSnackBar },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(CardDetailDrawerComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('board', mockBoard);
+    fixture.componentRef.setInput('card', mockCard);
+    fixture.detectChanges();
+  });
+
+  it('renders card key, title, and saves updated card details', () => {
+    const updatedCard = { ...mockCard, title: 'Updated Drawer Title' };
+    mockCardService.updateCard.mockReturnValue(of(updatedCard));
+
+    const updatedSpy = vi.fn();
+    component.cardUpdated.subscribe(updatedSpy);
+
+    expect(fixture.nativeElement.textContent).toContain('SLD-1');
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Updated Drawer Title';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="save-card-btn"]') as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.updateCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({ title: 'Updated Drawer Title' }),
+    );
+    expect(updatedSpy).toHaveBeenCalledWith(updatedCard);
+  });
+});

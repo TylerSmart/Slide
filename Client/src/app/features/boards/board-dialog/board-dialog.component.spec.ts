@@ -1,0 +1,89 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { of } from 'rxjs';
+import { BoardBackgroundTypes, BoardRoles, CardDensities } from '../../../core/models/board.models';
+import { BoardService } from '../../../core/services/board/board.service';
+import { BoardDialogComponent } from './board-dialog.component';
+
+describe('BoardDialogComponent', () => {
+  let fixture: ComponentFixture<BoardDialogComponent>;
+  let component: BoardDialogComponent;
+  const mockDialogRef = { close: vi.fn() };
+  const mockBoardService = {
+    createBoard: vi.fn(),
+    updateBoard: vi.fn(),
+  };
+
+  beforeEach(async () => {
+    mockDialogRef.close.mockClear();
+    mockBoardService.createBoard.mockClear();
+
+    await TestBed.configureTestingModule({
+      imports: [BoardDialogComponent],
+      providers: [
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MAT_DIALOG_DATA, useValue: { folders: [] } },
+        { provide: BoardService, useValue: mockBoardService },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(BoardDialogComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  });
+
+  it('creates a board with uppercase key prefix and closes dialog', () => {
+    const createdBoard = {
+      id: 'b-1',
+      title: 'Sprint Board',
+      description: null,
+      keyPrefix: 'SPR',
+      icon: 'view_kanban',
+      accentColor: '#2563eb',
+      backgroundType: BoardBackgroundTypes.Default,
+      backgroundValue: null,
+      defaultCardDensity: CardDensities.Comfortable,
+      role: BoardRoles.Owner,
+      isFavorite: false,
+      folderId: null,
+      isArchived: false,
+      archivedAt: null,
+      createdAt: '',
+      modifiedAt: '',
+      members: [],
+      columns: [],
+      swimlanes: [],
+      labels: [],
+      cards: [],
+    };
+    mockBoardService.createBoard.mockReturnValue(of(createdBoard));
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Sprint Board';
+    titleInput.dispatchEvent(new Event('input'));
+
+    const prefixInput = fixture.nativeElement.querySelector(
+      'input[formControlName="keyPrefix"]',
+    ) as HTMLInputElement;
+    prefixInput.value = 'spr';
+    prefixInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const submitBtn = fixture.nativeElement.querySelector(
+      'button[type="submit"]',
+    ) as HTMLButtonElement;
+    submitBtn.click();
+
+    expect(component).toBeTruthy();
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Sprint Board',
+        keyPrefix: 'SPR',
+        createDefaultColumns: true,
+      }),
+    );
+    expect(mockDialogRef.close).toHaveBeenCalledWith(createdBoard);
+  });
+});

@@ -1,0 +1,1330 @@
+using App.Core.Boards;
+using App.Core.Cards;
+using App.Core.Exceptions;
+using App.Core.Ordering;
+using App.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace App.Data.Services;
+
+public sealed class CardService(AppDbContext dbContext) : ICardService
+{
+    public async Task<CardDetailDto> GetCardAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await LoadCardDetailQuery(asNoTracking: true)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        return MapCardDetail(card);
+    }
+
+    public async Task<CardDetailDto> GetCardByKeyAsync(
+        Guid userId,
+        Guid boardId,
+        string cardKey,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var normalizedKey = cardKey.Trim().ToUpperInvariant();
+        var card =
+            await LoadCardDetailQuery(asNoTracking: true)
+                .FirstOrDefaultAsync(
+                    c => c.BoardId == boardId && c.CardKey == normalizedKey,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Card '{normalizedKey}' was not found.");
+
+        return MapCardDetail(card);
+    }
+
+    public async Task<IReadOnlyList<CardSummaryDto>> ListArchivedCardsAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var archived = await dbContext
+            .Cards.AsNoTracking()
+            .Include(c => c.Labels)
+            .Include(c => c.Assignees)
+                .ThenInclude(a => a.User)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Include(c => c.Comments)
+            .Where(c => c.BoardId == boardId && c.IsArchived)
+            .ToListAsync(cancellationToken);
+
+        return archived
+            .OrderByDescending(c => c.ArchivedAt ?? c.ModifiedAt)
+            .Select(KanbanAccessHelper.MapCardSummary)
+            .ToList();
+    }
+
+    public async Task<CardDetailDto> CreateCardAsync(
+        Guid userId,
+        Guid boardId,
+        CreateCardRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Card title cannot be empty.",
+                "Invalid card title"
+            );
+        }
+
+        if (
+            request.StartDate.HasValue
+            && request.DueDate.HasValue
+            && request.StartDate > request.DueDate
+        )
+        {
+            throw new DomainValidationException(
+                "Start date cannot be later than due date.",
+                "Invalid date range"
+            );
+        }
+
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: false,
+            cancellationToken
+        );
+
+        var column =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == request.ColumnId && c.BoardId == boardId && !c.IsArchived,
+                cancellationToken
+            )
+            ?? throw new DomainValidationException(
+                $"Column '{request.ColumnId}' was not found on this board.",
+                "Invalid column"
+            );
+
+        if (request.SwimlaneId.HasValue)
+        {
+            var swimlaneExists = await dbContext.BoardSwimlanes.AnyAsync(
+                s => s.Id == request.SwimlaneId.Value && s.BoardId == boardId && !s.IsArchived,
+                cancellationToken
+            );
+            if (!swimlaneExists)
+            {
+                throw new DomainValidationException(
+                    $"Swimlane '{request.SwimlaneId.Value}' was not found on this board.",
+                    "Invalid swimlane"
+                );
+            }
+        }
+
+        if (column.EnforceWipLimit && column.WipLimit.HasValue)
+        {
+            var activeCount = await dbContext.Cards.CountAsync(
+                c => c.BoardId == boardId && c.ColumnId == column.Id && !c.IsArchived,
+                cancellationToken
+            );
+            if (activeCount >= column.WipLimit.Value)
+            {
+                throw new DomainValidationException(
+                    $"Column '{column.Title}' has reached its WIP limit of {column.WipLimit.Value}.",
+                    "WIP limit reached"
+                );
+            }
+        }
+
+        var labelIds = await ValidateBoardLabelsAsync(boardId, request.LabelIds, cancellationToken);
+        var assigneeIds = await ValidateBoardMembersAsync(
+            boardId,
+            request.AssigneeIds,
+            cancellationToken
+        );
+
+        var siblingPositions = (
+            await dbContext
+                .Cards.AsNoTracking()
+                .Where(c =>
+                    c.BoardId == boardId
+                    && c.ColumnId == column.Id
+                    && c.SwimlaneId == request.SwimlaneId
+                    && !c.IsArchived
+                )
+                .Select(c => c.Position)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .ToList();
+
+        var position = request.InsertAtTop
+            ? FractionalIndex.GenerateKeyBetween(null, siblingPositions.FirstOrDefault())
+            : FractionalIndex.GenerateKeyBetween(siblingPositions.LastOrDefault(), null);
+
+        var cardNumber = board.NextCardNumber;
+        board.NextCardNumber = cardNumber + 1;
+        var cardKey = $"{board.KeyPrefix}-{cardNumber}";
+
+        var now = DateTimeOffset.UtcNow;
+        var card = new Card
+        {
+            Id = Guid.NewGuid(),
+            BoardId = boardId,
+            ColumnId = column.Id,
+            SwimlaneId = request.SwimlaneId,
+            CardNumber = cardNumber,
+            CardKey = cardKey,
+            Title = request.Title.Trim(),
+            DescriptionMarkdown = NormalizeOptional(request.DescriptionMarkdown),
+            Position = position,
+            Priority = request.Priority,
+            StartDate = request.StartDate,
+            DueDate = request.DueDate,
+            CompletedAt = column.Stage == ColumnStage.Done ? now : null,
+            StoryPoints = request.StoryPoints,
+            CoverColor = NormalizeOptional(request.CoverColor),
+        };
+
+        dbContext.Cards.Add(card);
+
+        foreach (var labelId in labelIds)
+        {
+            dbContext.CardLabels.Add(new CardLabel { CardId = card.Id, LabelId = labelId });
+        }
+
+        foreach (var assigneeId in assigneeIds)
+        {
+            dbContext.CardAssignees.Add(
+                new CardAssignee
+                {
+                    CardId = card.Id,
+                    UserId = assigneeId,
+                    AssignedAt = now,
+                }
+            );
+        }
+
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = boardId,
+                CardId = card.Id,
+                ActorUserId = userId,
+                EventType = CardActivityType.Created,
+                ToColumnId = column.Id,
+                ToStage = column.Stage,
+                Summary = $"Created {card.CardKey} in {column.Title}",
+                OccurredAt = now,
+            }
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetCardAsync(userId, boardId, card.Id, cancellationToken);
+    }
+
+    public async Task<CardDetailDto> UpdateCardAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        UpdateCardRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Card title cannot be empty.",
+                "Invalid card title"
+            );
+        }
+
+        if (
+            request.StartDate.HasValue
+            && request.DueDate.HasValue
+            && request.StartDate > request.DueDate
+        )
+        {
+            throw new DomainValidationException(
+                "Start date cannot be later than due date.",
+                "Invalid date range"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await dbContext
+                .Cards.Include(c => c.Labels)
+                .Include(c => c.Assignees)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        card.Title = request.Title.Trim();
+        card.DescriptionMarkdown = NormalizeOptional(request.DescriptionMarkdown);
+        card.Priority = request.Priority;
+        card.StartDate = request.StartDate;
+        card.DueDate = request.DueDate;
+        card.StoryPoints = request.StoryPoints;
+        card.CoverColor = NormalizeOptional(request.CoverColor);
+
+        if (request.LabelIds is not null)
+        {
+            var desiredLabels = await ValidateBoardLabelsAsync(
+                boardId,
+                request.LabelIds,
+                cancellationToken
+            );
+            var existingLabels = card.Labels.Select(l => l.LabelId).ToHashSet();
+
+            var toRemove = card.Labels.Where(l => !desiredLabels.Contains(l.LabelId)).ToList();
+            dbContext.CardLabels.RemoveRange(toRemove);
+
+            foreach (var labelId in desiredLabels.Where(id => !existingLabels.Contains(id)))
+            {
+                dbContext.CardLabels.Add(new CardLabel { CardId = card.Id, LabelId = labelId });
+            }
+        }
+
+        if (request.AssigneeIds is not null)
+        {
+            var desiredAssignees = await ValidateBoardMembersAsync(
+                boardId,
+                request.AssigneeIds,
+                cancellationToken
+            );
+            var existingAssignees = card.Assignees.Select(a => a.UserId).ToHashSet();
+
+            var toRemove = card.Assignees.Where(a => !desiredAssignees.Contains(a.UserId)).ToList();
+            dbContext.CardAssignees.RemoveRange(toRemove);
+
+            var now = DateTimeOffset.UtcNow;
+            foreach (
+                var assigneeId in desiredAssignees.Where(id => !existingAssignees.Contains(id))
+            )
+            {
+                dbContext.CardAssignees.Add(
+                    new CardAssignee
+                    {
+                        CardId = card.Id,
+                        UserId = assigneeId,
+                        AssignedAt = now,
+                    }
+                );
+            }
+        }
+
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = boardId,
+                CardId = card.Id,
+                ActorUserId = userId,
+                EventType = CardActivityType.Updated,
+                Summary = $"Updated details on {card.CardKey}",
+                OccurredAt = DateTimeOffset.UtcNow,
+            }
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return await GetCardAsync(userId, boardId, card.Id, cancellationToken);
+    }
+
+    public async Task<CardSummaryDto> MoveCardAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        MoveCardRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await dbContext
+                .Cards.Include(c => c.Column)
+                .Include(c => c.Labels)
+                .Include(c => c.Assignees)
+                    .ThenInclude(a => a.User)
+                .Include(c => c.Checklists)
+                    .ThenInclude(cl => cl.Items)
+                .Include(c => c.Comments)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        var sourceColumn = card.Column;
+        var targetColumn =
+            await dbContext.BoardColumns.FirstOrDefaultAsync(
+                c => c.Id == request.TargetColumnId && c.BoardId == boardId && !c.IsArchived,
+                cancellationToken
+            )
+            ?? throw new DomainValidationException(
+                $"Target column '{request.TargetColumnId}' was not found on this board.",
+                "Invalid target column"
+            );
+
+        if (request.TargetSwimlaneId.HasValue)
+        {
+            var swimlaneExists = await dbContext.BoardSwimlanes.AnyAsync(
+                s =>
+                    s.Id == request.TargetSwimlaneId.Value && s.BoardId == boardId && !s.IsArchived,
+                cancellationToken
+            );
+            if (!swimlaneExists)
+            {
+                throw new DomainValidationException(
+                    $"Target swimlane '{request.TargetSwimlaneId.Value}' was not found on this board.",
+                    "Invalid target swimlane"
+                );
+            }
+        }
+
+        if (
+            sourceColumn.Id != targetColumn.Id
+            && !card.IsArchived
+            && targetColumn.EnforceWipLimit
+            && targetColumn.WipLimit.HasValue
+        )
+        {
+            var activeCount = await dbContext.Cards.CountAsync(
+                c => c.BoardId == boardId && c.ColumnId == targetColumn.Id && !c.IsArchived,
+                cancellationToken
+            );
+            if (activeCount >= targetColumn.WipLimit.Value)
+            {
+                throw new DomainValidationException(
+                    $"Column '{targetColumn.Title}' has reached its WIP limit of {targetColumn.WipLimit.Value}.",
+                    "WIP limit reached"
+                );
+            }
+        }
+
+        var siblingCards = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c =>
+                c.BoardId == boardId
+                && c.ColumnId == targetColumn.Id
+                && c.SwimlaneId == request.TargetSwimlaneId
+                && !c.IsArchived
+                && c.Id != cardId
+            )
+            .Select(c => new { c.Id, c.Position })
+            .ToListAsync(cancellationToken);
+
+        var orderedSiblings = siblingCards
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .Select(c => (c.Id, c.Position))
+            .ToList();
+
+        var newPosition = KanbanAccessHelper.ResolvePositionBetween(
+            orderedSiblings,
+            request.BeforeCardId,
+            request.AfterCardId,
+            "card"
+        );
+
+        var now = DateTimeOffset.UtcNow;
+        var columnChanged = sourceColumn.Id != targetColumn.Id;
+        var swimlaneChanged = card.SwimlaneId != request.TargetSwimlaneId;
+
+        card.ColumnId = targetColumn.Id;
+        card.SwimlaneId = request.TargetSwimlaneId;
+        card.Position = newPosition;
+
+        if (targetColumn.Stage == ColumnStage.Done)
+        {
+            card.CompletedAt ??= now;
+        }
+        else
+        {
+            card.CompletedAt = null;
+        }
+
+        if (columnChanged || swimlaneChanged)
+        {
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.Moved,
+                    FromColumnId = sourceColumn.Id,
+                    ToColumnId = targetColumn.Id,
+                    FromStage = sourceColumn.Stage,
+                    ToStage = targetColumn.Stage,
+                    Summary = columnChanged
+                        ? $"Moved {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title}"
+                        : $"Moved {card.CardKey} to another swimlane in {targetColumn.Title}",
+                    OccurredAt = now,
+                }
+            );
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return KanbanAccessHelper.MapCardSummary(card);
+    }
+
+    public async Task<CardSummaryDto> ArchiveCardAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await LoadCardSummaryQuery(asNoTracking: false)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        if (!card.IsArchived)
+        {
+            var now = DateTimeOffset.UtcNow;
+            card.IsArchived = true;
+            card.ArchivedAt = now;
+
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.Archived,
+                    Summary = $"Archived {card.CardKey}",
+                    OccurredAt = now,
+                }
+            );
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return KanbanAccessHelper.MapCardSummary(card);
+    }
+
+    public async Task<CardSummaryDto> RestoreCardAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await LoadCardSummaryQuery(asNoTracking: false)
+                .Include(c => c.Column)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        if (card.IsArchived)
+        {
+            if (card.Column.IsArchived)
+            {
+                throw new DomainValidationException(
+                    $"Restore column '{card.Column.Title}' before restoring {card.CardKey}.",
+                    "Parent column archived"
+                );
+            }
+
+            if (card.Column.EnforceWipLimit && card.Column.WipLimit.HasValue)
+            {
+                var activeCount = await dbContext.Cards.CountAsync(
+                    c => c.BoardId == boardId && c.ColumnId == card.ColumnId && !c.IsArchived,
+                    cancellationToken
+                );
+                if (activeCount >= card.Column.WipLimit.Value)
+                {
+                    throw new DomainValidationException(
+                        $"Column '{card.Column.Title}' has reached its WIP limit of {card.Column.WipLimit.Value}.",
+                        "WIP limit reached"
+                    );
+                }
+            }
+
+            var lastPos = (
+                await dbContext
+                    .Cards.AsNoTracking()
+                    .Where(c =>
+                        c.BoardId == boardId
+                        && c.ColumnId == card.ColumnId
+                        && c.SwimlaneId == card.SwimlaneId
+                        && !c.IsArchived
+                    )
+                    .Select(c => c.Position)
+                    .ToListAsync(cancellationToken)
+            )
+                .OrderBy(p => p, StringComparer.Ordinal)
+                .LastOrDefault();
+
+            var now = DateTimeOffset.UtcNow;
+            card.IsArchived = false;
+            card.ArchivedAt = null;
+            card.Position = FractionalIndex.GenerateKeyBetween(lastPos, null);
+
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.Restored,
+                    Summary = $"Restored {card.CardKey}",
+                    OccurredAt = now,
+                }
+            );
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        return KanbanAccessHelper.MapCardSummary(card);
+    }
+
+    public async Task DeleteCardPermanentlyAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await dbContext
+                .Cards.Include(c => c.Labels)
+                .Include(c => c.Assignees)
+                .Include(c => c.Comments)
+                .Include(c => c.Checklists)
+                    .ThenInclude(cl => cl.Items)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        var activities = await dbContext
+            .CardActivities.Where(a => a.CardId == cardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardActivities.RemoveRange(activities);
+
+        foreach (var checklist in card.Checklists)
+        {
+            dbContext.CardChecklistItems.RemoveRange(checklist.Items);
+        }
+        dbContext.CardChecklists.RemoveRange(card.Checklists);
+        dbContext.CardComments.RemoveRange(card.Comments);
+        dbContext.CardAssignees.RemoveRange(card.Assignees);
+        dbContext.CardLabels.RemoveRange(card.Labels);
+        dbContext.Cards.Remove(card);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<CardChecklistDto> CreateChecklistAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CreateChecklistRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Checklist title cannot be empty.",
+                "Invalid checklist title"
+            );
+        }
+
+        await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var lastPos = (
+            await dbContext
+                .CardChecklists.AsNoTracking()
+                .Where(cl => cl.CardId == cardId)
+                .Select(cl => cl.Position)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .LastOrDefault();
+
+        var checklist = new CardChecklist
+        {
+            Id = Guid.NewGuid(),
+            CardId = cardId,
+            Title = request.Title.Trim(),
+            Position = FractionalIndex.GenerateKeyBetween(lastPos, null),
+        };
+
+        dbContext.CardChecklists.Add(checklist);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapChecklist(checklist);
+    }
+
+    public async Task<CardChecklistDto> UpdateChecklistAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid checklistId,
+        UpdateChecklistRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Checklist title cannot be empty.",
+                "Invalid checklist title"
+            );
+        }
+
+        await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var checklist =
+            await dbContext
+                .CardChecklists.Include(cl => cl.Items)
+                    .ThenInclude(i => i.Assignee)
+                .FirstOrDefaultAsync(
+                    cl => cl.Id == checklistId && cl.CardId == cardId,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Checklist '{checklistId}' was not found.");
+
+        checklist.Title = request.Title.Trim();
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapChecklist(checklist);
+    }
+
+    public async Task DeleteChecklistAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid checklistId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var checklist =
+            await dbContext
+                .CardChecklists.Include(cl => cl.Items)
+                .FirstOrDefaultAsync(
+                    cl => cl.Id == checklistId && cl.CardId == cardId,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Checklist '{checklistId}' was not found.");
+
+        dbContext.CardChecklistItems.RemoveRange(checklist.Items);
+        dbContext.CardChecklists.Remove(checklist);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<CardChecklistItemDto> CreateChecklistItemAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid checklistId,
+        CreateChecklistItemRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Checklist item title cannot be empty.",
+                "Invalid item title"
+            );
+        }
+
+        await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var checklistExists = await dbContext.CardChecklists.AnyAsync(
+            cl => cl.Id == checklistId && cl.CardId == cardId,
+            cancellationToken
+        );
+        if (!checklistExists)
+        {
+            throw new NotFoundException($"Checklist '{checklistId}' was not found.");
+        }
+
+        string? assigneeUsername = null;
+        if (request.AssigneeId.HasValue)
+        {
+            await ValidateBoardMembersAsync(boardId, [request.AssigneeId.Value], cancellationToken);
+            assigneeUsername = await dbContext
+                .Users.AsNoTracking()
+                .Where(u => u.Id == request.AssigneeId.Value)
+                .Select(u => u.Username)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var lastPos = (
+            await dbContext
+                .CardChecklistItems.AsNoTracking()
+                .Where(i => i.ChecklistId == checklistId)
+                .Select(i => i.Position)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(p => p, StringComparer.Ordinal)
+            .LastOrDefault();
+
+        var item = new CardChecklistItem
+        {
+            Id = Guid.NewGuid(),
+            ChecklistId = checklistId,
+            Title = request.Title.Trim(),
+            Position = FractionalIndex.GenerateKeyBetween(lastPos, null),
+            DueDate = request.DueDate,
+            AssigneeId = request.AssigneeId,
+        };
+
+        dbContext.CardChecklistItems.Add(item);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapChecklistItem(item, assigneeUsername);
+    }
+
+    public async Task<CardChecklistItemDto> UpdateChecklistItemAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid checklistId,
+        Guid itemId,
+        UpdateChecklistItemRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.Title))
+        {
+            throw new DomainValidationException(
+                "Checklist item title cannot be empty.",
+                "Invalid item title"
+            );
+        }
+
+        var card = await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var checklistExists = await dbContext.CardChecklists.AnyAsync(
+            cl => cl.Id == checklistId && cl.CardId == cardId,
+            cancellationToken
+        );
+        if (!checklistExists)
+        {
+            throw new NotFoundException($"Checklist '{checklistId}' was not found.");
+        }
+
+        var item =
+            await dbContext
+                .CardChecklistItems.Include(i => i.Assignee)
+                .FirstOrDefaultAsync(
+                    i => i.Id == itemId && i.ChecklistId == checklistId,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Checklist item '{itemId}' was not found.");
+
+        string? assigneeUsername = null;
+        if (request.AssigneeId.HasValue)
+        {
+            await ValidateBoardMembersAsync(boardId, [request.AssigneeId.Value], cancellationToken);
+            assigneeUsername = await dbContext
+                .Users.AsNoTracking()
+                .Where(u => u.Id == request.AssigneeId.Value)
+                .Select(u => u.Username)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var wasCompleted = item.IsCompleted;
+        item.Title = request.Title.Trim();
+        item.IsCompleted = request.IsCompleted;
+        item.DueDate = request.DueDate;
+        item.AssigneeId = request.AssigneeId;
+
+        if (!wasCompleted && request.IsCompleted)
+        {
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = cardId,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.ChecklistCompleted,
+                    Summary = $"Completed checklist item \"{item.Title}\" on {card.CardKey}",
+                    OccurredAt = DateTimeOffset.UtcNow,
+                }
+            );
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return MapChecklistItem(item, assigneeUsername ?? item.Assignee?.Username);
+    }
+
+    public async Task DeleteChecklistItemAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid checklistId,
+        Guid itemId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+
+        var checklistExists = await dbContext.CardChecklists.AnyAsync(
+            cl => cl.Id == checklistId && cl.CardId == cardId,
+            cancellationToken
+        );
+        if (!checklistExists)
+        {
+            throw new NotFoundException($"Checklist '{checklistId}' was not found.");
+        }
+
+        var item =
+            await dbContext.CardChecklistItems.FirstOrDefaultAsync(
+                i => i.Id == itemId && i.ChecklistId == checklistId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Checklist item '{itemId}' was not found.");
+
+        dbContext.CardChecklistItems.Remove(item);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<CardCommentDto> CreateCommentAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CreateCommentRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.BodyMarkdown))
+        {
+            throw new DomainValidationException("Comment body cannot be empty.", "Invalid comment");
+        }
+
+        var card = await RequireCardEditorAsync(userId, boardId, cardId, cancellationToken);
+        var username =
+            await dbContext
+                .Users.AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.Username)
+                .FirstOrDefaultAsync(cancellationToken)
+            ?? "Unknown";
+
+        var comment = new CardComment
+        {
+            Id = Guid.NewGuid(),
+            CardId = cardId,
+            AuthorId = userId,
+            BodyMarkdown = request.BodyMarkdown.Trim(),
+            IsEdited = false,
+        };
+
+        dbContext.CardComments.Add(comment);
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = boardId,
+                CardId = cardId,
+                ActorUserId = userId,
+                EventType = CardActivityType.Commented,
+                Summary = $"Commented on {card.CardKey}",
+                OccurredAt = DateTimeOffset.UtcNow,
+            }
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new CardCommentDto(
+            comment.Id,
+            comment.CardId,
+            comment.AuthorId,
+            username,
+            comment.BodyMarkdown,
+            comment.IsEdited,
+            comment.CreatedAt,
+            comment.ModifiedAt
+        );
+    }
+
+    public async Task<CardCommentDto> UpdateCommentAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid commentId,
+        UpdateCommentRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(request.BodyMarkdown))
+        {
+            throw new DomainValidationException("Comment body cannot be empty.", "Invalid comment");
+        }
+
+        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var cardExists = await dbContext.Cards.AnyAsync(
+            c => c.Id == cardId && c.BoardId == boardId,
+            cancellationToken
+        );
+        if (!cardExists)
+        {
+            throw new NotFoundException($"Card '{cardId}' was not found.");
+        }
+
+        var comment =
+            await dbContext
+                .CardComments.Include(cm => cm.Author)
+                .FirstOrDefaultAsync(
+                    cm => cm.Id == commentId && cm.CardId == cardId,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Comment '{commentId}' was not found.");
+
+        if (comment.AuthorId != userId && membership.Role != BoardRole.Owner)
+        {
+            throw new ForbiddenException("Only the comment author or board owner can edit it.");
+        }
+
+        comment.BodyMarkdown = request.BodyMarkdown.Trim();
+        comment.IsEdited = true;
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return new CardCommentDto(
+            comment.Id,
+            comment.CardId,
+            comment.AuthorId,
+            comment.Author.Username,
+            comment.BodyMarkdown,
+            comment.IsEdited,
+            comment.CreatedAt,
+            comment.ModifiedAt
+        );
+    }
+
+    public async Task DeleteCommentAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid commentId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var cardExists = await dbContext.Cards.AnyAsync(
+            c => c.Id == cardId && c.BoardId == boardId,
+            cancellationToken
+        );
+        if (!cardExists)
+        {
+            throw new NotFoundException($"Card '{cardId}' was not found.");
+        }
+
+        var comment =
+            await dbContext.CardComments.FirstOrDefaultAsync(
+                cm => cm.Id == commentId && cm.CardId == cardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Comment '{commentId}' was not found.");
+
+        if (comment.AuthorId != userId && membership.Role != BoardRole.Owner)
+        {
+            throw new ForbiddenException("Only the comment author or board owner can delete it.");
+        }
+
+        dbContext.CardComments.Remove(comment);
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task<Card> RequireCardEditorAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        return await dbContext
+                .Cards.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+    }
+
+    private async Task<IReadOnlyList<Guid>> ValidateBoardLabelsAsync(
+        Guid boardId,
+        IReadOnlyList<Guid>? labelIds,
+        CancellationToken cancellationToken
+    )
+    {
+        if (labelIds is null || labelIds.Count == 0)
+        {
+            return [];
+        }
+
+        var distinct = labelIds.Distinct().ToList();
+        var validCount = await dbContext.BoardLabels.CountAsync(
+            l => l.BoardId == boardId && distinct.Contains(l.Id),
+            cancellationToken
+        );
+        if (validCount != distinct.Count)
+        {
+            throw new DomainValidationException(
+                "One or more labels do not belong to this board.",
+                "Invalid labels"
+            );
+        }
+
+        return distinct;
+    }
+
+    private async Task<IReadOnlyList<Guid>> ValidateBoardMembersAsync(
+        Guid boardId,
+        IReadOnlyList<Guid>? assigneeIds,
+        CancellationToken cancellationToken
+    )
+    {
+        if (assigneeIds is null || assigneeIds.Count == 0)
+        {
+            return [];
+        }
+
+        var distinct = assigneeIds.Distinct().ToList();
+        var validCount = await dbContext.BoardMembers.CountAsync(
+            m => m.BoardId == boardId && distinct.Contains(m.UserId),
+            cancellationToken
+        );
+        if (validCount != distinct.Count)
+        {
+            throw new DomainValidationException(
+                "Assignees must be members of this board.",
+                "Invalid assignees"
+            );
+        }
+
+        return distinct;
+    }
+
+    private IQueryable<Card> LoadCardSummaryQuery(bool asNoTracking)
+    {
+        var query = asNoTracking ? dbContext.Cards.AsNoTracking() : dbContext.Cards;
+        return query
+            .Include(c => c.Labels)
+            .Include(c => c.Assignees)
+                .ThenInclude(a => a.User)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Include(c => c.Comments);
+    }
+
+    private IQueryable<Card> LoadCardDetailQuery(bool asNoTracking)
+    {
+        return LoadCardSummaryQuery(asNoTracking)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+                    .ThenInclude(i => i.Assignee)
+            .Include(c => c.Comments)
+                .ThenInclude(cm => cm.Author)
+            .Include(c => c.Activities)
+                .ThenInclude(a => a.ActorUser);
+    }
+
+    private static CardDetailDto MapCardDetail(Card card)
+    {
+        var checklists = card
+            .Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
+            .Select(MapChecklist)
+            .ToList();
+
+        var comments = card
+            .Comments.OrderBy(cm => cm.CreatedAt)
+            .Select(cm => new CardCommentDto(
+                cm.Id,
+                cm.CardId,
+                cm.AuthorId,
+                cm.Author.Username,
+                cm.BodyMarkdown,
+                cm.IsEdited,
+                cm.CreatedAt,
+                cm.ModifiedAt
+            ))
+            .ToList();
+
+        var activities = card
+            .Activities.OrderByDescending(a => a.OccurredAt)
+            .Select(a => new CardActivityDto(
+                a.Id,
+                a.BoardId,
+                a.CardId,
+                a.ActorUserId,
+                a.ActorUser.Username,
+                a.EventType,
+                a.FromColumnId,
+                a.ToColumnId,
+                a.FromStage,
+                a.ToStage,
+                a.Summary,
+                a.OccurredAt
+            ))
+            .ToList();
+
+        return new CardDetailDto(
+            card.Id,
+            card.BoardId,
+            card.ColumnId,
+            card.SwimlaneId,
+            card.CardNumber,
+            card.CardKey,
+            card.Title,
+            card.DescriptionMarkdown,
+            card.Position,
+            card.Priority,
+            card.StartDate,
+            card.DueDate,
+            card.CompletedAt,
+            card.StoryPoints,
+            card.CoverColor,
+            card.IsArchived,
+            card.ArchivedAt,
+            card.Labels.Select(l => l.LabelId).ToList(),
+            card.Assignees.Select(a => new CardAssigneeDto(a.UserId, a.User?.Username ?? "Unknown"))
+                .OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            checklists,
+            comments,
+            activities,
+            card.CreatedAt,
+            card.ModifiedAt
+        );
+    }
+
+    private static CardChecklistDto MapChecklist(CardChecklist checklist) =>
+        new(
+            checklist.Id,
+            checklist.CardId,
+            checklist.Title,
+            checklist.Position,
+            checklist
+                .Items.OrderBy(i => i.Position, StringComparer.Ordinal)
+                .Select(i => MapChecklistItem(i, i.Assignee?.Username))
+                .ToList()
+        );
+
+    private static CardChecklistItemDto MapChecklistItem(
+        CardChecklistItem item,
+        string? assigneeUsername
+    ) =>
+        new(
+            item.Id,
+            item.ChecklistId,
+            item.Title,
+            item.IsCompleted,
+            item.Position,
+            item.DueDate,
+            item.AssigneeId,
+            assigneeUsername
+        );
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}

@@ -1,0 +1,447 @@
+<div class="drawer-backdrop" role="presentation" (click)="closed.emit()"></div>
+
+<aside
+  class="drawer-panel"
+  [class.is-expanded]="isExpanded()"
+  role="dialog"
+  aria-modal="true"
+  [attr.aria-label]="'Card ' + card().cardKey"
+  data-testid="card-detail-drawer"
+>
+  @if (form.controls.coverColor.value) {
+    <div
+      class="card-cover-banner"
+      [style.background-color]="form.controls.coverColor.value"
+      aria-hidden="true"
+    ></div>
+  }
+
+  <header class="drawer-header">
+    <div class="drawer-key-row">
+      <span class="card-key-pill">{{ card().cardKey }}</span>
+      <mat-form-field appearance="outline" class="column-select" subscriptSizing="dynamic">
+        <mat-label>Column</mat-label>
+        <mat-select
+          [value]="card().columnId"
+          [disabled]="!canEdit() || busySubAction()"
+          (selectionChange)="onColumnChange($event.value)"
+        >
+          @for (col of board().columns; track col.id) {
+            <mat-option [value]="col.id">{{ col.title }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <div class="drawer-header-actions">
+      <button
+        mat-icon-button
+        type="button"
+        (click)="copyPermalink()"
+        aria-label="Copy card permalink"
+        matTooltip="Copy permalink"
+      >
+        <mat-icon>link</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        (click)="toggleExpanded()"
+        [attr.aria-label]="isExpanded() ? 'Collapse drawer' : 'Expand drawer'"
+        [matTooltip]="isExpanded() ? 'Collapse drawer' : 'Expand view'"
+      >
+        <mat-icon>{{ isExpanded() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        (click)="closed.emit()"
+        aria-label="Close card drawer"
+        data-testid="close-drawer-btn"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+  </header>
+
+  <div class="drawer-body">
+    @if (errorMessage()) {
+      <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+    }
+
+    @if (card().isArchived) {
+      <div class="archive-banner">
+        <mat-icon aria-hidden="true">inventory_2</mat-icon>
+        <span>This card is archived.</span>
+        @if (canEdit()) {
+          <button mat-button type="button" (click)="archiveOrRestore()">Restore</button>
+        }
+      </div>
+    }
+
+    <form [formGroup]="form" (ngSubmit)="saveCard()" class="card-details-form">
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Card title</mat-label>
+        <input matInput formControlName="title" [readonly]="!canEdit()" maxlength="300" />
+      </mat-form-field>
+
+      <div class="metadata-grid">
+        <mat-form-field appearance="outline">
+          <mat-label>Priority</mat-label>
+          <mat-select formControlName="priority">
+            @for (opt of priorityOptions; track opt.value) {
+              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Story points</mat-label>
+          <input
+            matInput
+            type="number"
+            min="0"
+            max="9999"
+            step="0.5"
+            formControlName="storyPoints"
+            [readonly]="!canEdit()"
+          />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Start date</mat-label>
+          <input matInput type="date" formControlName="startDate" [readonly]="!canEdit()" />
+        </mat-form-field>
+
+        <mat-form-field appearance="outline">
+          <mat-label>Due date</mat-label>
+          <input matInput type="date" formControlName="dueDate" [readonly]="!canEdit()" />
+        </mat-form-field>
+      </div>
+
+      <section class="chip-section">
+        <span class="section-label">Cover banner</span>
+        <div class="swatch-row">
+          @for (color of coverColors; track color) {
+            <button
+              type="button"
+              class="color-swatch"
+              [style.background-color]="color"
+              [class.selected]="form.controls.coverColor.value === color"
+              [disabled]="!canEdit()"
+              [attr.aria-label]="'Cover color ' + color"
+              (click)="selectCoverColor(color)"
+            >
+              @if (form.controls.coverColor.value === color) {
+                <mat-icon>check</mat-icon>
+              }
+            </button>
+          }
+          @if (form.controls.coverColor.value && canEdit()) {
+            <button mat-button type="button" (click)="form.controls.coverColor.setValue('')">
+              Clear
+            </button>
+          }
+        </div>
+      </section>
+
+      @if (board().labels.length > 0) {
+        <section class="chip-section">
+          <span class="section-label">Labels</span>
+          <div class="chip-list">
+            @for (label of board().labels; track label.id) {
+              <button
+                type="button"
+                class="toggle-chip"
+                [class.active]="selectedLabelIds().includes(label.id)"
+                [style.--chip-color]="label.color"
+                [disabled]="!canEdit()"
+                (click)="toggleLabel(label.id)"
+              >
+                <span class="chip-dot" [style.background-color]="label.color"></span>
+                <span>{{ label.name }}</span>
+              </button>
+            }
+          </div>
+        </section>
+      }
+
+      @if (board().members.length > 0) {
+        <section class="chip-section">
+          <span class="section-label">Assignees</span>
+          <div class="chip-list">
+            @for (member of board().members; track member.userId) {
+              <button
+                type="button"
+                class="toggle-chip"
+                [class.active]="selectedAssigneeIds().includes(member.userId)"
+                [disabled]="!canEdit()"
+                (click)="toggleAssignee(member.userId)"
+              >
+                <mat-icon class="chip-icon">person</mat-icon>
+                <span>{{ member.username }}</span>
+              </button>
+            }
+          </div>
+        </section>
+      }
+
+      <section class="description-section">
+        <div class="description-header">
+          <span class="section-label">Description (Markdown)</span>
+          <button mat-button type="button" (click)="previewDescription.set(!previewDescription())">
+            {{ previewDescription() ? 'Edit' : 'Preview' }}
+          </button>
+        </div>
+
+        @if (previewDescription()) {
+          <div
+            class="markdown-preview"
+            [innerHTML]="descriptionPreviewHtml() || '<p>No description yet.</p>'"
+          ></div>
+        } @else {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Notes & details</mat-label>
+            <textarea
+              matInput
+              rows="4"
+              formControlName="descriptionMarkdown"
+              [readonly]="!canEdit()"
+              placeholder="Supports **bold**, *italic*, `code`, lists, and [links](https://...)"
+            ></textarea>
+          </mat-form-field>
+        }
+      </section>
+
+      @if (canEdit()) {
+        <div class="save-row">
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            [disabled]="saving()"
+            data-testid="save-card-btn"
+          >
+            {{ saving() ? 'Saving...' : 'Save Card Details' }}
+          </button>
+        </div>
+      }
+    </form>
+
+    <section class="sub-section">
+      <h3 class="sub-heading">Checklists</h3>
+
+      @if (canEdit()) {
+        <div class="inline-composer">
+          <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+            <mat-label>New checklist title</mat-label>
+            <input
+              matInput
+              [value]="newChecklistTitle()"
+              (input)="newChecklistTitle.set($any($event.target).value)"
+              (keydown.enter)="$event.preventDefault(); addChecklist()"
+              data-testid="add-checklist-input"
+            />
+          </mat-form-field>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!newChecklistTitle().trim() || busySubAction()"
+            (click)="addChecklist()"
+            data-testid="add-checklist-btn"
+          >
+            Add
+          </button>
+        </div>
+      }
+
+      @for (checklist of card().checklists; track checklist.id) {
+        <div class="checklist-box">
+          <div class="checklist-header">
+            <span class="checklist-title">
+              {{ checklist.title }}
+              ({{ checklistCompletedCount(checklist) }}/{{ checklist.items.length }})
+            </span>
+            @if (canEdit()) {
+              <button
+                mat-icon-button
+                type="button"
+                (click)="deleteChecklist(checklist)"
+                [attr.aria-label]="'Delete checklist ' + checklist.title"
+              >
+                <mat-icon>delete</mat-icon>
+              </button>
+            }
+          </div>
+
+          <mat-progress-bar
+            mode="determinate"
+            [value]="checklistProgress(checklist)"
+          ></mat-progress-bar>
+
+          <div class="checklist-items">
+            @for (item of checklist.items; track item.id) {
+              <div class="checklist-item-row">
+                <mat-checkbox
+                  [checked]="item.isCompleted"
+                  [disabled]="!canEdit() || busySubAction()"
+                  (change)="toggleChecklistItem(checklist.id, item)"
+                >
+                  <span [class.completed-item]="item.isCompleted">{{ item.title }}</span>
+                </mat-checkbox>
+                @if (canEdit()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="deleteChecklistItem(checklist.id, item.id)"
+                    [attr.aria-label]="'Remove ' + item.title"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+
+          @if (canEdit()) {
+            <div class="inline-composer">
+              <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                <mat-label>Add checklist item</mat-label>
+                <input
+                  matInput
+                  [value]="newItemDrafts()[checklist.id] ?? ''"
+                  (input)="setItemDraft(checklist.id, $any($event.target).value)"
+                  (keydown.enter)="$event.preventDefault(); addChecklistItem(checklist.id)"
+                />
+              </mat-form-field>
+              <button
+                mat-button
+                type="button"
+                [disabled]="!(newItemDrafts()[checklist.id] ?? '').trim() || busySubAction()"
+                (click)="addChecklistItem(checklist.id)"
+              >
+                Add Item
+              </button>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <section class="sub-section">
+      <h3 class="sub-heading">Comments ({{ card().comments.length }})</h3>
+
+      @if (canEdit()) {
+        <div class="comment-composer">
+          <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+            <mat-label>Write a comment</mat-label>
+            <textarea
+              matInput
+              rows="2"
+              [value]="newCommentBody()"
+              (input)="newCommentBody.set($any($event.target).value)"
+              data-testid="comment-input"
+            ></textarea>
+          </mat-form-field>
+          <div class="save-row">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="!newCommentBody().trim() || busySubAction()"
+              (click)="postComment()"
+              data-testid="post-comment-btn"
+            >
+              Post Comment
+            </button>
+          </div>
+        </div>
+      }
+
+      @for (comment of card().comments; track comment.id) {
+        <div class="comment-card">
+          <div class="comment-meta">
+            <strong>{{ comment.authorUsername }}</strong>
+            <span>{{ comment.createdAt | date: 'short' }}</span>
+            @if (comment.isEdited) {
+              <span class="edited-tag">(edited)</span>
+            }
+          </div>
+
+          @if (editingCommentId() === comment.id) {
+            <mat-form-field appearance="outline" class="full-width">
+              <mat-label>Edit comment</mat-label>
+              <textarea
+                matInput
+                rows="2"
+                [value]="editingCommentBody()"
+                (input)="editingCommentBody.set($any($event.target).value)"
+              ></textarea>
+            </mat-form-field>
+            <div class="comment-actions">
+              <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="saveCommentEdit(comment.id)"
+              >
+                Save
+              </button>
+            </div>
+          } @else {
+            <div
+              class="markdown-preview"
+              [innerHTML]="renderCommentHtml(comment.bodyMarkdown)"
+            ></div>
+            @if (canManageComment(comment)) {
+              <div class="comment-actions">
+                <button mat-button type="button" (click)="startEditComment(comment)">Edit</button>
+                <button mat-button type="button" (click)="deleteComment(comment.id)">Delete</button>
+              </div>
+            }
+          }
+        </div>
+      }
+    </section>
+
+    <section class="sub-section">
+      <h3 class="sub-heading">Activity</h3>
+      <ul class="activity-list">
+        @for (act of card().activities; track act.id) {
+          <li class="activity-row">
+            <span class="activity-summary">
+              <strong>{{ act.actorUsername }}</strong> — {{ act.summary }}
+            </span>
+            <span class="activity-time">{{ act.occurredAt | date: 'short' }}</span>
+          </li>
+        }
+      </ul>
+    </section>
+  </div>
+
+  @if (canEdit()) {
+    <footer class="drawer-footer">
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="archiveOrRestore()"
+        [disabled]="busySubAction()"
+        data-testid="drawer-archive-btn"
+      >
+        <mat-icon>{{ card().isArchived ? 'unarchive' : 'archive' }}</mat-icon>
+        <span>{{ card().isArchived ? 'Restore Card' : 'Archive Card' }}</span>
+      </button>
+      <button
+        mat-button
+        color="warn"
+        type="button"
+        (click)="deletePermanently()"
+        [disabled]="busySubAction()"
+        data-testid="drawer-delete-btn"
+      >
+        <mat-icon>delete_forever</mat-icon>
+        <span>Delete</span>
+      </button>
+    </footer>
+  }
+</aside>

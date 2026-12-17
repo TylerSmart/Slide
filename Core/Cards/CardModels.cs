@@ -1,0 +1,159 @@
+using System.ComponentModel.DataAnnotations;
+using App.Core.Boards;
+
+namespace App.Core.Cards;
+
+public sealed record CardAssigneeDto(Guid UserId, string Username);
+
+public sealed record CardChecklistItemDto(
+    Guid Id,
+    Guid ChecklistId,
+    string Title,
+    bool IsCompleted,
+    string Position,
+    DateTimeOffset? DueDate,
+    Guid? AssigneeId,
+    string? AssigneeUsername
+);
+
+public sealed record CardChecklistDto(
+    Guid Id,
+    Guid CardId,
+    string Title,
+    string Position,
+    IReadOnlyList<CardChecklistItemDto> Items
+);
+
+public sealed record CardCommentDto(
+    Guid Id,
+    Guid CardId,
+    Guid AuthorId,
+    string AuthorUsername,
+    string BodyMarkdown,
+    bool IsEdited,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt
+);
+
+public sealed record CardActivityDto(
+    Guid Id,
+    Guid BoardId,
+    Guid CardId,
+    Guid ActorUserId,
+    string ActorUsername,
+    CardActivityType EventType,
+    Guid? FromColumnId,
+    Guid? ToColumnId,
+    ColumnStage? FromStage,
+    ColumnStage? ToStage,
+    string Summary,
+    DateTimeOffset OccurredAt
+);
+
+public sealed record CardSummaryDto(
+    Guid Id,
+    Guid BoardId,
+    Guid ColumnId,
+    Guid? SwimlaneId,
+    int CardNumber,
+    string CardKey,
+    string Title,
+    string Position,
+    CardPriority Priority,
+    DateTimeOffset? StartDate,
+    DateTimeOffset? DueDate,
+    DateTimeOffset? CompletedAt,
+    decimal? StoryPoints,
+    string? CoverColor,
+    bool IsArchived,
+    DateTimeOffset? ArchivedAt,
+    IReadOnlyList<Guid> LabelIds,
+    IReadOnlyList<CardAssigneeDto> Assignees,
+    int ChecklistItemCount,
+    int CompletedChecklistItemCount,
+    int CommentCount,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt
+);
+
+public sealed record CardDetailDto(
+    Guid Id,
+    Guid BoardId,
+    Guid ColumnId,
+    Guid? SwimlaneId,
+    int CardNumber,
+    string CardKey,
+    string Title,
+    string? DescriptionMarkdown,
+    string Position,
+    CardPriority Priority,
+    DateTimeOffset? StartDate,
+    DateTimeOffset? DueDate,
+    DateTimeOffset? CompletedAt,
+    decimal? StoryPoints,
+    string? CoverColor,
+    bool IsArchived,
+    DateTimeOffset? ArchivedAt,
+    IReadOnlyList<Guid> LabelIds,
+    IReadOnlyList<CardAssigneeDto> Assignees,
+    IReadOnlyList<CardChecklistDto> Checklists,
+    IReadOnlyList<CardCommentDto> Comments,
+    IReadOnlyList<CardActivityDto> Activities,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ModifiedAt
+);
+
+public sealed record CreateCardRequest(
+    [Required] Guid ColumnId,
+    Guid? SwimlaneId = null,
+    [Required, MaxLength(300)] string Title = "",
+    [MaxLength(20000)] string? DescriptionMarkdown = null,
+    CardPriority Priority = CardPriority.None,
+    DateTimeOffset? StartDate = null,
+    DateTimeOffset? DueDate = null,
+    [Range(0, 9999)] decimal? StoryPoints = null,
+    [MaxLength(32)] string? CoverColor = null,
+    IReadOnlyList<Guid>? LabelIds = null,
+    IReadOnlyList<Guid>? AssigneeIds = null,
+    bool InsertAtTop = false
+);
+
+public sealed record UpdateCardRequest(
+    [Required, MaxLength(300)] string Title = "",
+    [MaxLength(20000)] string? DescriptionMarkdown = null,
+    CardPriority Priority = CardPriority.None,
+    DateTimeOffset? StartDate = null,
+    DateTimeOffset? DueDate = null,
+    [Range(0, 9999)] decimal? StoryPoints = null,
+    [MaxLength(32)] string? CoverColor = null,
+    IReadOnlyList<Guid>? LabelIds = null,
+    IReadOnlyList<Guid>? AssigneeIds = null
+);
+
+public sealed record MoveCardRequest(
+    [Required] Guid TargetColumnId,
+    Guid? TargetSwimlaneId = null,
+    Guid? BeforeCardId = null,
+    Guid? AfterCardId = null
+);
+
+public sealed record CreateChecklistRequest([Required, MaxLength(160)] string Title);
+
+public sealed record UpdateChecklistRequest([Required, MaxLength(160)] string Title);
+
+public sealed record CreateChecklistItemRequest(
+    [Required, MaxLength(300)] string Title,
+    DateTimeOffset? DueDate = null,
+    Guid? AssigneeId = null
+);
+
+public sealed record UpdateChecklistItemRequest(
+    [Required, MaxLength(300)] string Title,
+    bool IsCompleted = false,
+    DateTimeOffset? DueDate = null,
+    Guid? AssigneeId = null
+);
+
+public sealed record CreateCommentRequest([Required, MaxLength(10000)] string BodyMarkdown);
+
+public sealed record UpdateCommentRequest([Required, MaxLength(10000)] string BodyMarkdown);

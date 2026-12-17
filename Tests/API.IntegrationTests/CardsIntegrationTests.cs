@@ -1,0 +1,327 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using App.Core.Authentication;
+using App.Core.Boards;
+using App.Core.Cards;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace App.API.IntegrationTests;
+
+[TestClass]
+public sealed class CardsIntegrationTests
+{
+    private AppWebApplicationFactory _factory = null!;
+    private HttpClient _client = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _factory = new AppWebApplicationFactory();
+        _client = _factory.CreateClient();
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+    }
+
+    [TestMethod]
+    public async Task CardLifecycle_KeysOrderingStageCompletedAtAndActivity_WorkCorrectly()
+    {
+        var auth = await RegisterAndAuthenticateAsync(_client, "cards1@example.com", "cardsuser1");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Release Tracker", KeyPrefix: "REL", CreateDefaultColumns: true)
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns[0];
+        var activeCol = board.Columns[1];
+        var doneCol = board.Columns[3];
+        var featureLabel = board.Labels.First(l => l.Name == "Feature");
+
+        // Create card 1 at bottom, card 2 at top
+        var c1Resp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: backlogCol.Id,
+                Title: "First Card",
+                DescriptionMarkdown: "## Details",
+                Priority: CardPriority.High,
+                StartDate: DateTimeOffset.UtcNow.AddDays(-1),
+                DueDate: DateTimeOffset.UtcNow.AddDays(3),
+                StoryPoints: 3.5m,
+                CoverColor: "#2563eb",
+                LabelIds: [featureLabel.Id],
+                AssigneeIds: [auth.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, c1Resp.StatusCode);
+        var c1 = await c1Resp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(c1);
+        Assert.AreEqual("REL-1", c1.CardKey);
+        Assert.AreEqual(1, c1.CardNumber);
+        Assert.IsNull(c1.CompletedAt);
+        Assert.HasCount(1, c1.Assignees);
+
+        var c2Resp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: backlogCol.Id,
+                Title: "Urgent Top Card",
+                Priority: CardPriority.Urgent,
+                InsertAtTop: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, c2Resp.StatusCode);
+        var c2 = await c2Resp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(c2);
+        Assert.AreEqual("REL-2", c2.CardKey);
+        Assert.IsLessThan(0, string.CompareOrdinal(c2.Position, c1.Position));
+
+        // Fetch by CardKey
+        var byKey = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/by-key/rel-1"
+        );
+        Assert.IsNotNull(byKey);
+        Assert.AreEqual(c1.Id, byKey.Id);
+
+        // Move c1 to Done -> CompletedAt set & activity logged
+        var moveToDoneResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{c1.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveToDoneResp.StatusCode);
+        var movedDone = await moveToDoneResp.Content.ReadFromJsonAsync<CardSummaryDto>();
+        Assert.IsNotNull(movedDone);
+        Assert.IsNotNull(movedDone.CompletedAt);
+
+        // Move c1 back to Active -> CompletedAt cleared
+        var moveToActiveResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{c1.Id}/move",
+            new MoveCardRequest(activeCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveToActiveResp.StatusCode);
+        var movedActive = await moveToActiveResp.Content.ReadFromJsonAsync<CardSummaryDto>();
+        Assert.IsNotNull(movedActive);
+        Assert.IsNull(movedActive.CompletedAt);
+
+        // Verify transitions recorded in CardActivity
+        var detail = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{c1.Id}"
+        );
+        Assert.IsNotNull(detail);
+        var moveActivities = detail
+            .Activities.Where(a => a.EventType == CardActivityType.Moved)
+            .ToList();
+        Assert.HasCount(2, moveActivities);
+        Assert.IsTrue(
+            moveActivities.Any(a =>
+                a.FromStage == ColumnStage.Backlog && a.ToStage == ColumnStage.Done
+            )
+        );
+        Assert.IsTrue(
+            moveActivities.Any(a =>
+                a.FromStage == ColumnStage.Done && a.ToStage == ColumnStage.Active
+            )
+        );
+    }
+
+    [TestMethod]
+    public async Task WipLimits_StrictBlocksOverLimit_SoftWarnsButAllows()
+    {
+        await RegisterAndAuthenticateAsync(_client, "wip@example.com", "wipuser");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("WIP Board", CreateDefaultColumns: true)
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var strictCol = board.Columns[2]; // In Progress
+        var sourceCol = board.Columns[0]; // Backlog
+
+        // Enable strict WIP limit of 1 on In Progress
+        var updateColResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/columns/{strictCol.Id}",
+            new UpdateBoardColumnRequest(
+                strictCol.Title,
+                strictCol.Stage,
+                strictCol.Color,
+                strictCol.Icon,
+                WipLimit: 1,
+                EnforceWipLimit: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateColResp.StatusCode);
+
+        // First card succeeds
+        var firstResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(strictCol.Id, Title: "Slot 1")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, firstResp.StatusCode);
+
+        // Second card directly in strict column fails -> 400
+        var secondResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(strictCol.Id, Title: "Slot 2 Blocked")
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, secondResp.StatusCode);
+
+        // Moving a card from Backlog into full strict column fails -> 400
+        var backlogCardResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(sourceCol.Id, Title: "Backlog Card")
+        );
+        var backlogCard = await backlogCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(backlogCard);
+
+        var blockedMoveResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{backlogCard.Id}/move",
+            new MoveCardRequest(strictCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, blockedMoveResp.StatusCode);
+
+        // Disable strict enforcement (soft WIP limit = 1) -> move succeeds
+        await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/columns/{strictCol.Id}",
+            new UpdateBoardColumnRequest(
+                strictCol.Title,
+                strictCol.Stage,
+                strictCol.Color,
+                strictCol.Icon,
+                WipLimit: 1,
+                EnforceWipLimit: false
+            )
+        );
+        var softMoveResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{backlogCard.Id}/move",
+            new MoveCardRequest(strictCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, softMoveResp.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task ChecklistsCommentsArchiveAndDelete_WorkEndToEndAndEnforceAccess()
+    {
+        await RegisterAndAuthenticateAsync(_client, "cards2@example.com", "cardsuser2");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Details Board")
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var cardResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(board.Columns[0].Id, Title: "Checklist & Comments Card")
+        );
+        var card = await cardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+
+        // Checklists & items
+        var checklistResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists",
+            new CreateChecklistRequest("Definition of Done")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, checklistResp.StatusCode);
+        var checklist = await checklistResp.Content.ReadFromJsonAsync<CardChecklistDto>();
+        Assert.IsNotNull(checklist);
+
+        var itemResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists/{checklist.Id}/items",
+            new CreateChecklistItemRequest("Write integration tests")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, itemResp.StatusCode);
+        var item = await itemResp.Content.ReadFromJsonAsync<CardChecklistItemDto>();
+        Assert.IsNotNull(item);
+
+        var toggleItemResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/checklists/{checklist.Id}/items/{item.Id}",
+            new UpdateChecklistItemRequest("Write integration tests", IsCompleted: true)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, toggleItemResp.StatusCode);
+
+        // Comments
+        var commentResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/comments",
+            new CreateCommentRequest("Looks good!")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, commentResp.StatusCode);
+        var comment = await commentResp.Content.ReadFromJsonAsync<CardCommentDto>();
+        Assert.IsNotNull(comment);
+
+        var editCommentResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/comments/{comment.Id}",
+            new UpdateCommentRequest("Looks great!")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, editCommentResp.StatusCode);
+        var editedComment = await editCommentResp.Content.ReadFromJsonAsync<CardCommentDto>();
+        Assert.IsNotNull(editedComment);
+        Assert.IsTrue(editedComment.IsEdited);
+        Assert.AreEqual("Looks great!", editedComment.BodyMarkdown);
+
+        // Cross-user cannot read or mutate card -> 403
+        using var otherClient = _factory.CreateClient();
+        await RegisterAndAuthenticateAsync(otherClient, "intruder@example.com", "intruder");
+        Assert.AreEqual(
+            HttpStatusCode.Forbidden,
+            (await otherClient.GetAsync($"/api/boards/{board.Id}/cards/{card.Id}")).StatusCode
+        );
+
+        // Archive, list archived, restore, permanent delete
+        var archiveResp = await _client.PostAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/archive",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, archiveResp.StatusCode);
+
+        var archivedList = await _client.GetFromJsonAsync<List<CardSummaryDto>>(
+            $"/api/boards/{board.Id}/cards/archived"
+        );
+        Assert.IsNotNull(archivedList);
+        Assert.HasCount(1, archivedList);
+
+        var restoreResp = await _client.PostAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/restore",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, restoreResp.StatusCode);
+
+        var deleteResp = await _client.DeleteAsync($"/api/boards/{board.Id}/cards/{card.Id}");
+        Assert.AreEqual(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        var getAfterDeleteResp = await _client.GetAsync($"/api/boards/{board.Id}/cards/{card.Id}");
+        Assert.AreEqual(HttpStatusCode.NotFound, getAfterDeleteResp.StatusCode);
+    }
+
+    private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
+        HttpClient client,
+        string email,
+        string username
+    )
+    {
+        var response = await client.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest(email, username, "Password123!")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+
+        var auth = await response.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(auth);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            auth.Token
+        );
+        return auth;
+    }
+}

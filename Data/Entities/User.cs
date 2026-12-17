@@ -39,5 +39,9 @@ public sealed class User : IAuditable
 
     public ICollection<UserInvite> CreatedInvites { get; set; } = new List<UserInvite>();
 
-    public ICollection<TodoItem> TodoItems { get; set; } = new List<TodoItem>();
+    public ICollection<BoardFolder> BoardFolders { get; set; } = new List<BoardFolder>();
+
+    public ICollection<Board> OwnedBoards { get; set; } = new List<Board>();
+
+    public ICollection<BoardMember> BoardMemberships { get; set; } = new List<BoardMember>();
 }

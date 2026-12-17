@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Authentication;
-using App.Core.Todos;
+using App.Core.Boards;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -81,7 +81,7 @@ public sealed class McpServerIntegrationTests
     }
 
     [TestMethod]
-    public async Task McpClient_ListAndExecuteTodoTools_EnforcesOwnershipAndUpdatesLastUsed()
+    public async Task McpClient_ListAndExecuteBoardCardTools_EnforcesOwnershipAndUpdatesLastUsed()
     {
         await RegisterAndAuthorizeAsync("tooltester@example.com", "tooltester", "Password123!");
         var pat = await CreatePatAsync("Tool Tester");
@@ -106,48 +106,74 @@ public sealed class McpServerIntegrationTests
         var tools = await mcpClient.ListToolsAsync();
         Assert.IsNotNull(tools);
         var toolNames = tools.Select(t => t.Name).ToHashSet();
-        Assert.IsTrue(toolNames.Contains("list_todos"));
-        Assert.IsTrue(toolNames.Contains("create_todo"));
-        Assert.IsTrue(toolNames.Contains("toggle_todo"));
-        Assert.IsTrue(toolNames.Contains("delete_todo"));
+        Assert.Contains("list_boards", toolNames);
+        Assert.Contains("create_board", toolNames);
+        Assert.Contains("get_board", toolNames);
+        Assert.Contains("create_card", toolNames);
+        Assert.Contains("move_card", toolNames);
+        Assert.Contains("archive_card", toolNames);
 
-        var createResult = await mcpClient.CallToolAsync(
-            "create_todo",
+        var createBoardResult = await mcpClient.CallToolAsync(
+            "create_board",
             new Dictionary<string, object?>
             {
-                ["title"] = "MCP Automated Task",
-                ["description"] = "Created over Streamable HTTP MCP",
+                ["title"] = "MCP Kanban Board",
+                ["keyPrefix"] = "MCP",
             }
         );
-        Assert.AreNotEqual(true, createResult.IsError);
-        var createdJson = ((TextContentBlock)createResult.Content[0]).Text;
-        using var createdDoc = JsonDocument.Parse(createdJson);
-        var todoId = createdDoc.RootElement.GetProperty("id").GetGuid();
+        Assert.AreNotEqual(true, createBoardResult.IsError);
+        var boardJson = ((TextContentBlock)createBoardResult.Content[0]).Text;
+        using var boardDoc = JsonDocument.Parse(boardJson);
+        var boardId = boardDoc.RootElement.GetProperty("id").GetGuid();
+        var columns = boardDoc.RootElement.GetProperty("columns");
+        var firstColumnId = columns[0].GetProperty("id").GetGuid();
+        var doneColumnId = columns[3].GetProperty("id").GetGuid();
 
-        var listResult = await mcpClient.CallToolAsync("list_todos");
+        var listResult = await mcpClient.CallToolAsync("list_boards");
         Assert.AreNotEqual(true, listResult.IsError);
-        var listJson = ((TextContentBlock)listResult.Content[0]).Text;
-        StringAssert.Contains(listJson, "MCP Automated Task");
+        StringAssert.Contains(((TextContentBlock)listResult.Content[0]).Text, "MCP Kanban Board");
 
-        var toggleResult = await mcpClient.CallToolAsync(
-            "toggle_todo",
-            new Dictionary<string, object?> { ["id"] = todoId, ["isCompleted"] = true }
+        var createCardResult = await mcpClient.CallToolAsync(
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = firstColumnId,
+                ["title"] = "MCP Automated Card",
+                ["descriptionMarkdown"] = "Created over Streamable HTTP MCP",
+            }
         );
-        Assert.AreNotEqual(true, toggleResult.IsError);
+        Assert.AreNotEqual(true, createCardResult.IsError);
+        using var cardDoc = JsonDocument.Parse(
+            ((TextContentBlock)createCardResult.Content[0]).Text
+        );
+        var cardId = cardDoc.RootElement.GetProperty("id").GetGuid();
+        Assert.AreEqual("MCP-1", cardDoc.RootElement.GetProperty("cardKey").GetString());
+
+        var moveResult = await mcpClient.CallToolAsync(
+            "move_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = cardId,
+                ["targetColumnId"] = doneColumnId,
+            }
+        );
+        Assert.AreNotEqual(true, moveResult.IsError);
         StringAssert.Contains(
-            ((TextContentBlock)toggleResult.Content[0]).Text,
-            "\"isCompleted\":true"
+            ((TextContentBlock)moveResult.Content[0]).Text,
+            doneColumnId.ToString()
         );
 
-        var deleteResult = await mcpClient.CallToolAsync(
-            "delete_todo",
-            new Dictionary<string, object?> { ["id"] = todoId }
+        var archiveResult = await mcpClient.CallToolAsync(
+            "archive_card",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["cardId"] = cardId }
         );
-        Assert.AreNotEqual(true, deleteResult.IsError);
+        Assert.AreNotEqual(true, archiveResult.IsError);
 
-        var todosAfter = await _client.GetFromJsonAsync<List<TodoItemDto>>("/api/todos");
-        Assert.IsNotNull(todosAfter);
-        Assert.IsFalse(todosAfter.Any(t => t.Id == todoId));
+        var fetchedBoard = await _client.GetFromJsonAsync<BoardDetailDto>($"/api/boards/{boardId}");
+        Assert.IsNotNull(fetchedBoard);
+        Assert.IsEmpty(fetchedBoard.Cards);
     }
 
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(
