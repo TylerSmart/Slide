@@ -45,7 +45,7 @@ export const CardPriorities = {
 } as const;
 
 export type CardActivityType =
-  0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
+  0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19;
 
 export const CardActivityTypes = {
   Created: 0 as CardActivityType,
@@ -66,6 +66,8 @@ export const CardActivityTypes = {
   MemberRemoved: 15 as CardActivityType,
   CustomFieldUpdated: 16 as CardActivityType,
   TimeLogged: 17 as CardActivityType,
+  AutomationApplied: 18 as CardActivityType,
+  RecurringCreated: 19 as CardActivityType,
 } as const;
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;

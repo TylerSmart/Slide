@@ -1,9 +1,12 @@
 using App.Core.Account;
 using App.Core.Authentication;
+using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Core.Notifications;
 using App.Core.Push;
 using App.Core.Realtime;
+using App.Core.Templates;
 using App.Core.Workspace;
 using App.Data.Auditing;
 using App.Data.Services;
@@ -72,6 +75,18 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<ITimeTrackingService, TimeTrackingService>();
         services.AddScoped<ISavedBoardViewService, SavedBoardViewService>();
         services.AddScoped<IWorkspaceQueryService, WorkspaceQueryService>();
+        services.AddScoped<ITemplateService, TemplateService>();
+        services.AddScoped<IRecurringCardService, RecurringCardService>();
+        services.AddScoped<BoardAutomationService>();
+        services.AddScoped<IBoardAutomationService>(sp =>
+            sp.GetRequiredService<BoardAutomationService>()
+        );
+        services.AddScoped<IAutomationRuleEngine>(sp =>
+            sp.GetRequiredService<BoardAutomationService>()
+        );
+        services.AddScoped<IBoardWebhookService, BoardWebhookService>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IDigestService, DigestService>();
 
         if (
             string.Equals(

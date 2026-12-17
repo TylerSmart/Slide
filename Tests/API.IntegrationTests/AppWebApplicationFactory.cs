@@ -20,6 +20,7 @@ public class AppWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("UseInMemoryDatabase", "true");
         builder.UseSetting("InMemoryDatabaseName", _databaseName);
         builder.UseSetting("Storage:UploadsPath", _uploadsPath);
+        builder.UseSetting("BackgroundWorkers:Enabled", "false");
         builder.UseSetting(
             "Authentication:Jwt:Secret",
             "Test_Secret_Key_For_App_Integration_Tests_12345!"

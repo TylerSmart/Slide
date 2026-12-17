@@ -62,6 +62,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<SavedBoardView> SavedBoardViews => Set<SavedBoardView>();
 
+    public DbSet<BoardTemplate> BoardTemplates => Set<BoardTemplate>();
+
+    public DbSet<CardTemplate> CardTemplates => Set<CardTemplate>();
+
+    public DbSet<RecurringCardRule> RecurringCardRules => Set<RecurringCardRule>();
+
+    public DbSet<BoardAutomationRule> BoardAutomationRules => Set<BoardAutomationRule>();
+
+    public DbSet<BoardWebhook> BoardWebhooks => Set<BoardWebhook>();
+
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+
+    public DbSet<UserNotificationPreference> UserNotificationPreferences =>
+        Set<UserNotificationPreference>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

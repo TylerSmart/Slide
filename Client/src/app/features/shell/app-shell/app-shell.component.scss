@@ -329,3 +329,13 @@
     display: inline-flex;
   }
 }
+
+@media (max-width: 480px) {
+  .top-actions button[mat-icon-button],
+  .top-actions a[mat-icon-button] {
+    --mdc-icon-button-state-layer-size: 36px;
+    width: 36px;
+    height: 36px;
+    padding: 6px;
+  }
+}

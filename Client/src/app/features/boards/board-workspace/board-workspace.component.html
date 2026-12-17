@@ -345,6 +345,27 @@
         <button
           mat-stroked-button
           type="button"
+          (click)="openAutomations()"
+          data-testid="board-automations-btn"
+        >
+          <mat-icon>bolt</mat-icon>
+          <span>Automate</span>
+        </button>
+
+        <button
+          mat-icon-button
+          type="button"
+          (click)="saveAsTemplate()"
+          aria-label="Save board as template"
+          matTooltip="Save board as template"
+          data-testid="save-board-template-btn"
+        >
+          <mat-icon>bookmark_add</mat-icon>
+        </button>
+
+        <button
+          mat-stroked-button
+          type="button"
           (click)="openShareDialog()"
           data-testid="share-board-btn"
         >

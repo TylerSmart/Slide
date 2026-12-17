@@ -59,6 +59,8 @@ public enum CardActivityType
     MemberRemoved = 15,
     CustomFieldUpdated = 16,
     TimeLogged = 17,
+    AutomationApplied = 18,
+    RecurringCreated = 19,
 }
 
 public enum CustomFieldType

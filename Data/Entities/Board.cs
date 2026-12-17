@@ -66,4 +66,14 @@ public sealed class Board : IAuditable
     public ICollection<CardTimeEntry> TimeEntries { get; set; } = new List<CardTimeEntry>();
 
     public ICollection<SavedBoardView> SavedViews { get; set; } = new List<SavedBoardView>();
+
+    public ICollection<CardTemplate> CardTemplates { get; set; } = new List<CardTemplate>();
+
+    public ICollection<RecurringCardRule> RecurringCardRules { get; set; } =
+        new List<RecurringCardRule>();
+
+    public ICollection<BoardAutomationRule> AutomationRules { get; set; } =
+        new List<BoardAutomationRule>();
+
+    public ICollection<BoardWebhook> Webhooks { get; set; } = new List<BoardWebhook>();
 }

@@ -1,6 +1,8 @@
+using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Core.Ordering;
 using App.Core.Realtime;
 using App.Core.Storage;
@@ -12,7 +14,11 @@ namespace App.Data.Services;
 public sealed class CardService(
     AppDbContext dbContext,
     IBoardRealtimeNotifier realtimeNotifier,
-    IFileStorageService fileStorage
+    IFileStorageService fileStorage,
+    IAutomationRuleEngine automationRuleEngine,
+    IRecurringCardService recurringCardService,
+    INotificationService notificationService,
+    IBoardWebhookService boardWebhookService
 ) : ICardService
 {
     public async Task<CardDetailDto> GetCardAsync(
@@ -254,6 +260,36 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        foreach (var assigneeId in assigneeIds.Where(id => id != userId))
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    assigneeId,
+                    NotificationType.CardAssigned,
+                    $"Assigned to {card.CardKey}",
+                    $"You were assigned to {card.Title}.",
+                    $"/boards/{boardId}/cards/{card.CardKey}",
+                    boardId,
+                    card.Id,
+                    $"assign-create:{card.Id}:{assigneeId}"
+                ),
+                cancellationToken
+            );
+        }
+
+        await automationRuleEngine.EvaluateAsync(
+            new AutomationTriggerContext(
+                boardId,
+                card.Id,
+                userId,
+                AutomationTriggerType.CardCreated,
+                column.Id,
+                column.Stage
+            ),
+            depth: 0,
+            cancellationToken
+        );
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -263,6 +299,19 @@ public sealed class CardService(
             userId,
             includePublicShare: true,
             detail: card.CardKey,
+            cancellationToken
+        );
+
+        await boardWebhookService.DispatchBoardEventAsync(
+            boardId,
+            BoardRealtimeEvents.CardCreated,
+            $"Card {card.CardKey} created: {card.Title}",
+            new
+            {
+                cardId = card.Id,
+                cardKey = card.CardKey,
+                title = card.Title,
+            },
             cancellationToken
         );
 
@@ -339,6 +388,7 @@ public sealed class CardService(
             }
         }
 
+        var newlyAddedAssignees = new List<Guid>();
         if (request.AssigneeIds is not null)
         {
             var desiredAssignees = await ValidateBoardMembersAsync(
@@ -364,6 +414,10 @@ public sealed class CardService(
                         AssignedAt = now,
                     }
                 );
+                if (assigneeId != userId)
+                {
+                    newlyAddedAssignees.Add(assigneeId);
+                }
             }
         }
 
@@ -382,6 +436,24 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var assignStamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var assigneeId in newlyAddedAssignees)
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    assigneeId,
+                    NotificationType.CardAssigned,
+                    $"Assigned to {card.CardKey}",
+                    $"You were assigned to {card.Title}.",
+                    $"/boards/{boardId}/cards/{card.CardKey}",
+                    boardId,
+                    card.Id,
+                    $"assign-upd:{card.Id}:{assigneeId}:{assignStamp}"
+                ),
+                cancellationToken
+            );
+        }
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -391,6 +463,19 @@ public sealed class CardService(
             userId,
             includePublicShare: true,
             detail: card.CardKey,
+            cancellationToken
+        );
+
+        await boardWebhookService.DispatchBoardEventAsync(
+            boardId,
+            BoardRealtimeEvents.CardUpdated,
+            $"Card {card.CardKey} updated",
+            new
+            {
+                cardId = card.Id,
+                cardKey = card.CardKey,
+                title = card.Title,
+            },
             cancellationToken
         );
 
@@ -545,6 +630,20 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        if (columnChanged)
+        {
+            await TriggerColumnMoveHooksAsync(
+                boardId,
+                card.Id,
+                userId,
+                targetColumn.Id,
+                targetColumn.Stage,
+                enteredDone: sourceColumn.Stage != ColumnStage.Done
+                    && targetColumn.Stage == ColumnStage.Done,
+                cancellationToken
+            );
+        }
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -557,7 +656,23 @@ public sealed class CardService(
             cancellationToken
         );
 
-        return KanbanAccessHelper.MapCardSummary(card);
+        await boardWebhookService.DispatchBoardEventAsync(
+            boardId,
+            BoardRealtimeEvents.CardMoved,
+            $"Moved {card.CardKey} to {targetColumn.Title}",
+            new
+            {
+                cardId = card.Id,
+                cardKey = card.CardKey,
+                fromColumnId = sourceColumn.Id,
+                toColumnId = targetColumn.Id,
+            },
+            cancellationToken
+        );
+
+        var refreshed = await LoadCardSummaryQuery(asNoTracking: true)
+            .FirstAsync(c => c.Id == card.Id, cancellationToken);
+        return KanbanAccessHelper.MapCardSummary(refreshed);
     }
 
     public async Task<CardSummaryDto> ArchiveCardAsync(
@@ -769,6 +884,19 @@ public sealed class CardService(
             .CardTimeEntries.Where(t => t.CardId == cardId)
             .ToListAsync(cancellationToken);
         dbContext.CardTimeEntries.RemoveRange(timeEntries);
+
+        var recurringRefs = await dbContext
+            .RecurringCardRules.Where(r => r.SourceCardId == cardId)
+            .ToListAsync(cancellationToken);
+        foreach (var rule in recurringRefs)
+        {
+            rule.SourceCardId = null;
+        }
+
+        var notifications = await dbContext
+            .UserNotifications.Where(n => n.CardId == cardId)
+            .ToListAsync(cancellationToken);
+        dbContext.UserNotifications.RemoveRange(notifications);
 
         foreach (var checklist in card.Checklists)
         {
@@ -1091,6 +1219,37 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        if (!wasCompleted && request.IsCompleted)
+        {
+            var itemStates = await dbContext
+                .CardChecklistItems.AsNoTracking()
+                .Where(i => i.Checklist.CardId == cardId)
+                .Select(i => i.IsCompleted)
+                .ToListAsync(cancellationToken);
+
+            if (itemStates.Count > 0 && itemStates.All(done => done))
+            {
+                var columnStage = await dbContext
+                    .BoardColumns.AsNoTracking()
+                    .Where(c => c.Id == card.ColumnId)
+                    .Select(c => c.Stage)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                await automationRuleEngine.EvaluateAsync(
+                    new AutomationTriggerContext(
+                        boardId,
+                        cardId,
+                        userId,
+                        AutomationTriggerType.ChecklistCompleted,
+                        card.ColumnId,
+                        columnStage
+                    ),
+                    depth: 0,
+                    cancellationToken
+                );
+            }
+        }
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -1195,6 +1354,67 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        var notifiedUserIds = new HashSet<Guid> { userId };
+        var mentionedUsernames = KanbanAccessHelper.ExtractMentions(comment.BodyMarkdown);
+        if (mentionedUsernames.Count > 0)
+        {
+            var members = await dbContext
+                .BoardMembers.AsNoTracking()
+                .Include(m => m.User)
+                .Where(m => m.BoardId == boardId)
+                .ToListAsync(cancellationToken);
+
+            var mentionedSet = mentionedUsernames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in members)
+            {
+                if (
+                    member.UserId != userId
+                    && mentionedSet.Contains(member.User.Username)
+                    && notifiedUserIds.Add(member.UserId)
+                )
+                {
+                    await notificationService.NotifyAsync(
+                        new CreateNotificationInput(
+                            member.UserId,
+                            NotificationType.Mentioned,
+                            $"{username} mentioned you on {card.CardKey}",
+                            comment.BodyMarkdown,
+                            $"/boards/{boardId}/cards/{card.CardKey}",
+                            boardId,
+                            card.Id,
+                            $"mention:{comment.Id}:{member.UserId}"
+                        ),
+                        cancellationToken
+                    );
+                }
+            }
+        }
+
+        var assigneeIds = await dbContext
+            .CardAssignees.AsNoTracking()
+            .Where(a => a.CardId == cardId)
+            .Select(a => a.UserId)
+            .ToListAsync(cancellationToken);
+        foreach (var assigneeId in assigneeIds)
+        {
+            if (notifiedUserIds.Add(assigneeId))
+            {
+                await notificationService.NotifyAsync(
+                    new CreateNotificationInput(
+                        assigneeId,
+                        NotificationType.CommentAdded,
+                        $"New comment on {card.CardKey}",
+                        $"{username}: {comment.BodyMarkdown}",
+                        $"/boards/{boardId}/cards/{card.CardKey}",
+                        boardId,
+                        card.Id,
+                        $"comment:{comment.Id}:{assigneeId}"
+                    ),
+                    cancellationToken
+                );
+            }
+        }
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -1204,6 +1424,19 @@ public sealed class CardService(
             userId,
             includePublicShare: false,
             detail: card.CardKey,
+            cancellationToken
+        );
+
+        await boardWebhookService.DispatchBoardEventAsync(
+            boardId,
+            BoardRealtimeEvents.CommentChanged,
+            $"{username} commented on {card.CardKey}",
+            new
+            {
+                cardId = card.Id,
+                cardKey = card.CardKey,
+                commentId = comment.Id,
+            },
             cancellationToken
         );
 
@@ -1412,6 +1645,8 @@ public sealed class CardService(
 
         var now = DateTimeOffset.UtcNow;
         var fileKeysToDelete = new List<(string StorageKey, string? ThumbnailStorageKey)>();
+        var bulkMovedTransitions =
+            new List<(Guid CardId, Guid ToColumnId, ColumnStage ToStage, bool EnteredDone)>();
 
         switch (request.Action)
         {
@@ -1511,6 +1746,16 @@ public sealed class CardService(
 
                     if (columnChanged || swimlaneChanged)
                     {
+                        if (columnChanged)
+                        {
+                            var enteredDone =
+                                sourceColumn.Stage != ColumnStage.Done
+                                && targetColumn.Stage == ColumnStage.Done;
+                            bulkMovedTransitions.Add(
+                                (card.Id, targetColumn.Id, targetColumn.Stage, enteredDone)
+                            );
+                        }
+
                         dbContext.CardActivities.Add(
                             new CardActivity
                             {
@@ -1741,6 +1986,23 @@ public sealed class CardService(
                     .ToListAsync(cancellationToken);
                 dbContext.CardTimeEntries.RemoveRange(timeEntries);
 
+                var recurringRefs = await dbContext
+                    .RecurringCardRules.Where(r =>
+                        r.SourceCardId.HasValue && distinctCardIds.Contains(r.SourceCardId.Value)
+                    )
+                    .ToListAsync(cancellationToken);
+                foreach (var rule in recurringRefs)
+                {
+                    rule.SourceCardId = null;
+                }
+
+                var notifications = await dbContext
+                    .UserNotifications.Where(n =>
+                        n.CardId.HasValue && distinctCardIds.Contains(n.CardId.Value)
+                    )
+                    .ToListAsync(cancellationToken);
+                dbContext.UserNotifications.RemoveRange(notifications);
+
                 foreach (var card in cards)
                 {
                     foreach (var checklist in card.Checklists)
@@ -1764,6 +2026,19 @@ public sealed class CardService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var transition in bulkMovedTransitions)
+        {
+            await TriggerColumnMoveHooksAsync(
+                boardId,
+                transition.CardId,
+                userId,
+                transition.ToColumnId,
+                transition.ToStage,
+                transition.EnteredDone,
+                cancellationToken
+            );
+        }
 
         foreach (var fileKey in fileKeysToDelete)
         {
@@ -2050,6 +2325,53 @@ public sealed class CardService(
             item.AssigneeId,
             assigneeUsername
         );
+
+    private async Task TriggerColumnMoveHooksAsync(
+        Guid boardId,
+        Guid cardId,
+        Guid userId,
+        Guid toColumnId,
+        ColumnStage toStage,
+        bool enteredDone,
+        CancellationToken cancellationToken
+    )
+    {
+        await automationRuleEngine.EvaluateAsync(
+            new AutomationTriggerContext(
+                boardId,
+                cardId,
+                userId,
+                AutomationTriggerType.CardMovedToColumn,
+                toColumnId,
+                toStage
+            ),
+            depth: 0,
+            cancellationToken
+        );
+
+        await automationRuleEngine.EvaluateAsync(
+            new AutomationTriggerContext(
+                boardId,
+                cardId,
+                userId,
+                AutomationTriggerType.CardMovedToStage,
+                toColumnId,
+                toStage
+            ),
+            depth: 0,
+            cancellationToken
+        );
+
+        if (enteredDone)
+        {
+            await recurringCardService.TriggerOnCardCompletedAsync(
+                boardId,
+                cardId,
+                userId,
+                cancellationToken
+            );
+        }
+    }
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

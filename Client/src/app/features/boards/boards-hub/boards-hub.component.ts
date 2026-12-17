@@ -21,6 +21,7 @@ import {
 import { BoardService } from '../../../core/services/board/board.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
+import { BoardTemplatePickerDialogComponent } from '../board-template-picker-dialog/board-template-picker-dialog.component';
 import { FolderDialogComponent } from '../folder-dialog/folder-dialog.component';
 
 type HubFilter = 'all' | 'starred' | 'owned' | 'shared' | 'archived';
@@ -147,6 +148,23 @@ export class BoardsHubComponent implements OnInit {
   protected openCreateBoard(defaultFolderId: string | null = null): void {
     const ref = this.dialog.open(BoardDialogComponent, {
       width: '540px',
+      maxWidth: '95vw',
+      data: {
+        folders: this.folders(),
+        defaultFolderId,
+      },
+    });
+
+    ref.afterClosed().subscribe((created?: BoardDetailDto) => {
+      if (created?.id) {
+        void this.router.navigate(['/boards', created.id]);
+      }
+    });
+  }
+
+  protected openCreateFromTemplate(defaultFolderId: string | null = null): void {
+    const ref = this.dialog.open(BoardTemplatePickerDialogComponent, {
+      width: '680px',
       maxWidth: '95vw',
       data: {
         folders: this.folders(),
