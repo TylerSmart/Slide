@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using App.Core.Authentication;
+using App.Core.Automations;
 using App.Core.Boards;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -174,6 +176,724 @@ public sealed class McpServerIntegrationTests
         var fetchedBoard = await _client.GetFromJsonAsync<BoardDetailDto>($"/api/boards/{boardId}");
         Assert.IsNotNull(fetchedBoard);
         Assert.IsEmpty(fetchedBoard.Cards);
+    }
+
+    [TestMethod]
+    public async Task McpClient_FullCopilotTools_CrudChecklistsCommentsLinksCustomFieldsTimersSearchAndAnalytics_Works()
+    {
+        await RegisterAndAuthorizeAsync("copilot@example.com", "copilot", "Password123!");
+        var pat = await CreatePatAsync("Copilot Full Suite");
+        await using var mcpClient = await CreateMcpClientAsync(pat.PlaintextToken);
+
+        var tools = await mcpClient.ListToolsAsync();
+        var toolNames = tools.Select(t => t.Name).ToHashSet();
+
+        string[] expectedTools =
+        [
+            "list_boards",
+            "get_board",
+            "create_board",
+            "update_board",
+            "archive_board",
+            "restore_board",
+            "delete_board",
+            "create_column",
+            "update_column",
+            "move_column",
+            "archive_column",
+            "restore_column",
+            "delete_column",
+            "create_swimlane",
+            "update_swimlane",
+            "archive_swimlane",
+            "restore_swimlane",
+            "delete_swimlane",
+            "create_label",
+            "update_label",
+            "delete_label",
+            "get_card",
+            "create_card",
+            "update_card",
+            "move_card",
+            "archive_card",
+            "restore_card",
+            "delete_card",
+            "bulk_update_cards",
+            "create_checklist",
+            "delete_checklist",
+            "add_checklist_item",
+            "update_checklist_item",
+            "delete_checklist_item",
+            "add_comment",
+            "update_comment",
+            "delete_comment",
+            "link_cards",
+            "unlink_cards",
+            "list_custom_fields",
+            "create_custom_field",
+            "set_card_custom_fields",
+            "get_active_timer",
+            "start_timer",
+            "stop_timer",
+            "log_time",
+            "search_workspace",
+            "get_my_focus",
+            "get_board_analytics",
+        ];
+
+        foreach (var expected in expectedTools)
+        {
+            Assert.Contains(
+                expected,
+                toolNames,
+                $"Expected MCP tool '{expected}' to be registered."
+            );
+        }
+
+        // Verify no tool schema leaks a bogus ClaimsPrincipal 'user' parameter
+        foreach (var tool in tools)
+        {
+            if (tool.JsonSchema.TryGetProperty("properties", out var props))
+            {
+                Assert.IsFalse(
+                    props.TryGetProperty("user", out _),
+                    $"Tool '{tool.Name}' unexpectedly exposed 'user' parameter in JSON schema."
+                );
+            }
+        }
+
+        var boardJson = await CallToolJsonAsync(
+            mcpClient,
+            "create_board",
+            new Dictionary<string, object?>
+            {
+                ["title"] = "Copilot Delivery",
+                ["description"] = "Initial desc",
+                ["keyPrefix"] = "CPL",
+            }
+        );
+        var boardId = boardJson.RootElement.GetProperty("id").GetGuid();
+        var columns = boardJson.RootElement.GetProperty("columns");
+        var backlogColId = columns[0].GetProperty("id").GetGuid();
+        var activeColId = columns[1].GetProperty("id").GetGuid();
+        var doneColId = columns[3].GetProperty("id").GetGuid();
+
+        var updatedBoard = await CallToolJsonAsync(
+            mcpClient,
+            "update_board",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["title"] = "Copilot Delivery V2",
+            }
+        );
+        Assert.AreEqual(
+            "Copilot Delivery V2",
+            updatedBoard.RootElement.GetProperty("title").GetString()
+        );
+        Assert.AreEqual(
+            "Initial desc",
+            updatedBoard.RootElement.GetProperty("description").GetString()
+        );
+
+        var customCol = await CallToolJsonAsync(
+            mcpClient,
+            "create_column",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["title"] = "QA Verify",
+                ["stage"] = "Active",
+                ["wipLimit"] = 3,
+            }
+        );
+        var qaColId = customCol.RootElement.GetProperty("id").GetGuid();
+
+        var swimlane = await CallToolJsonAsync(
+            mcpClient,
+            "create_swimlane",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["title"] = "Platform Team" }
+        );
+        var swimlaneId = swimlane.RootElement.GetProperty("id").GetGuid();
+
+        var label = await CallToolJsonAsync(
+            mcpClient,
+            "create_label",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["name"] = "Backend",
+                ["color"] = "#2563eb",
+            }
+        );
+        var labelId = label.RootElement.GetProperty("id").GetGuid();
+
+        var card1 = await CallToolJsonAsync(
+            mcpClient,
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = activeColId,
+                ["swimlaneId"] = swimlaneId,
+                ["title"] = "Harden API Gateway",
+                ["priority"] = "High",
+                ["storyPoints"] = 5,
+                ["dueDate"] = DateTimeOffset.UtcNow.AddDays(2),
+                ["labelIds"] = new[] { labelId },
+            }
+        );
+        var card1Id = card1.RootElement.GetProperty("id").GetGuid();
+        var card1Key = card1.RootElement.GetProperty("cardKey").GetString()!;
+
+        var card2 = await CallToolJsonAsync(
+            mcpClient,
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = backlogColId,
+                ["title"] = "Provision Edge Proxy",
+            }
+        );
+        var card2Id = card2.RootElement.GetProperty("id").GetGuid();
+
+        // Partial update preserves priority & storyPoints
+        var card1Updated = await CallToolJsonAsync(
+            mcpClient,
+            "update_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["descriptionMarkdown"] = "Rate limit token bucket checks",
+            }
+        );
+        Assert.AreEqual(5m, card1Updated.RootElement.GetProperty("storyPoints").GetDecimal());
+        Assert.AreEqual("High", card1Updated.RootElement.GetProperty("priority").GetString());
+
+        // Checklist & item partial completion toggle
+        var checklist = await CallToolJsonAsync(
+            mcpClient,
+            "create_checklist",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["title"] = "Launch Prep",
+            }
+        );
+        var checklistId = checklist.RootElement.GetProperty("id").GetGuid();
+
+        var checklistItem = await CallToolJsonAsync(
+            mcpClient,
+            "add_checklist_item",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["checklistId"] = checklistId,
+                ["title"] = "Verify metrics endpoint",
+            }
+        );
+        var itemId = checklistItem.RootElement.GetProperty("id").GetGuid();
+
+        var updatedItem = await CallToolJsonAsync(
+            mcpClient,
+            "update_checklist_item",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["checklistId"] = checklistId,
+                ["itemId"] = itemId,
+                ["isCompleted"] = true,
+            }
+        );
+        Assert.IsTrue(updatedItem.RootElement.GetProperty("isCompleted").GetBoolean());
+        Assert.AreEqual(
+            "Verify metrics endpoint",
+            updatedItem.RootElement.GetProperty("title").GetString()
+        );
+
+        // Comment & dependency link
+        var comment = await CallToolJsonAsync(
+            mcpClient,
+            "add_comment",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["bodyMarkdown"] = "ZebraGatewayToken benchmark look good.",
+            }
+        );
+        Assert.AreEqual(
+            "ZebraGatewayToken benchmark look good.",
+            comment.RootElement.GetProperty("bodyMarkdown").GetString()
+        );
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "link_cards",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["targetCardId"] = card2Id,
+                ["direction"] = "Blocks",
+            }
+        );
+
+        var fetchedBlocked = await CallToolJsonAsync(
+            mcpClient,
+            "get_card",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["cardId"] = card2Id }
+        );
+        Assert.IsTrue(fetchedBlocked.RootElement.GetProperty("isBlocked").GetBoolean());
+
+        // Custom field + card value
+        var field = await CallToolJsonAsync(
+            mcpClient,
+            "create_custom_field",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["name"] = "Customer",
+                ["fieldType"] = "Text",
+                ["showOnCardFace"] = true,
+            }
+        );
+        var fieldId = field.RootElement.GetProperty("id").GetGuid();
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "set_card_custom_fields",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["values"] = new[] { new { customFieldId = fieldId, textValue = "Northwind" } },
+            }
+        );
+
+        // Time tracking + timer start/stop + manual log
+        var startedEntry = await CallToolJsonAsync(
+            mcpClient,
+            "start_timer",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["note"] = "Load testing",
+            }
+        );
+        var entryId = startedEntry.RootElement.GetProperty("id").GetGuid();
+
+        var activeTimer = await CallToolJsonAsync(mcpClient, "get_active_timer");
+        Assert.AreEqual(card1Id, activeTimer.RootElement.GetProperty("cardId").GetGuid());
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "stop_timer",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["entryId"] = entryId,
+            }
+        );
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "log_time",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["durationSeconds"] = 1800,
+                ["note"] = "Code review",
+            }
+        );
+
+        // Bulk action & move_card -> Done
+        await CallToolJsonAsync(
+            mcpClient,
+            "bulk_update_cards",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardIds"] = new[] { card2Id },
+                ["action"] = "SetPriority",
+                ["priority"] = "Urgent",
+            }
+        );
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "move_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["targetColumnId"] = qaColId,
+            }
+        );
+        await CallToolJsonAsync(
+            mcpClient,
+            "move_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = card1Id,
+                ["targetColumnId"] = doneColId,
+            }
+        );
+
+        // Fetch by cardKey & verify search / focus / analytics
+        var byKey = await CallToolJsonAsync(
+            mcpClient,
+            "get_card",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["cardKey"] = card1Key }
+        );
+        Assert.AreEqual(card1Id, byKey.RootElement.GetProperty("id").GetGuid());
+        Assert.IsGreaterThanOrEqualTo(
+            1800,
+            byKey.RootElement.GetProperty("totalTrackedSeconds").GetInt32()
+        );
+
+        var search = await CallToolJsonAsync(
+            mcpClient,
+            "search_workspace",
+            new Dictionary<string, object?> { ["query"] = "ZebraGatewayToken" }
+        );
+        Assert.AreEqual(1, search.RootElement.GetProperty("cards").GetArrayLength());
+
+        var focus = await CallToolJsonAsync(mcpClient, "get_my_focus");
+        Assert.IsGreaterThanOrEqualTo(
+            1,
+            focus.RootElement.GetProperty("inProgressAndOther").GetArrayLength()
+        );
+
+        var analytics = await CallToolJsonAsync(
+            mcpClient,
+            "get_board_analytics",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["windowDays"] = 30 }
+        );
+        Assert.AreEqual(1, analytics.RootElement.GetProperty("completedInWindowCount").GetInt32());
+        Assert.AreEqual(
+            5m,
+            analytics.RootElement.GetProperty("completedInWindowPoints").GetDecimal()
+        );
+    }
+
+    [TestMethod]
+    public async Task McpClient_PromptsAndResources_ListReadAndEnforceBoardRole_Works()
+    {
+        await RegisterAndAuthorizeAsync("owner_mcp@example.com", "owner_mcp", "Password123!");
+        var ownerPat = await CreatePatAsync("Owner Copilot");
+        await using var ownerMcp = await CreateMcpClientAsync(ownerPat.PlaintextToken);
+
+        var sharedBoard = await CallToolJsonAsync(
+            ownerMcp,
+            "create_board",
+            new Dictionary<string, object?> { ["title"] = "Shared Roadmap", ["keyPrefix"] = "SHR" }
+        );
+        var sharedBoardId = sharedBoard.RootElement.GetProperty("id").GetGuid();
+        var activeColId = sharedBoard
+            .RootElement.GetProperty("columns")[1]
+            .GetProperty("id")
+            .GetGuid();
+
+        var privateBoard = await CallToolJsonAsync(
+            ownerMcp,
+            "create_board",
+            new Dictionary<string, object?> { ["title"] = "Secret Treasury", ["keyPrefix"] = "SEC" }
+        );
+        var privateBoardId = privateBoard.RootElement.GetProperty("id").GetGuid();
+
+        var createdCard = await CallToolJsonAsync(
+            ownerMcp,
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = sharedBoardId,
+                ["columnId"] = activeColId,
+                ["title"] = "Upgrade PostgreSQL",
+                ["descriptionMarkdown"] = "Plan major version pg_upgrade maintenance window.",
+                ["dueDate"] = DateTimeOffset.UtcNow.AddDays(-1),
+            }
+        );
+        var cardKey = createdCard.RootElement.GetProperty("cardKey").GetString()!;
+
+        // Prompts
+        var prompts = await ownerMcp.ListPromptsAsync();
+        var promptNames = prompts.Select(p => p.Name).ToHashSet();
+        Assert.Contains("triage_board", promptNames);
+        Assert.Contains("daily_standup_summary", promptNames);
+        Assert.Contains("break_down_card", promptNames);
+
+        var triagePrompt = await ownerMcp.GetPromptAsync(
+            "triage_board",
+            new Dictionary<string, object?> { ["boardId"] = sharedBoardId }
+        );
+        var triageText = ((TextContentBlock)triagePrompt.Messages[0].Content).Text;
+        StringAssert.Contains(triageText, "Shared Roadmap");
+        StringAssert.Contains(triageText, cardKey);
+
+        var standupPrompt = await ownerMcp.GetPromptAsync(
+            "daily_standup_summary",
+            new Dictionary<string, object?> { ["boardId"] = sharedBoardId }
+        );
+        var standupText = ((TextContentBlock)standupPrompt.Messages[0].Content).Text;
+        StringAssert.Contains(standupText, "Overdue (1)");
+        StringAssert.Contains(standupText, "Upgrade PostgreSQL");
+
+        var breakdownPrompt = await ownerMcp.GetPromptAsync(
+            "break_down_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = sharedBoardId,
+                ["cardIdOrKey"] = cardKey,
+            }
+        );
+        var breakdownText = ((TextContentBlock)breakdownPrompt.Messages[0].Content).Text;
+        StringAssert.Contains(breakdownText, "Plan major version pg_upgrade");
+
+        // Resources & Templates
+        var resources = await ownerMcp.ListResourcesAsync();
+        var resourceUris = resources.Select(r => r.Uri).ToHashSet();
+        Assert.Contains("slide://boards", resourceUris);
+        Assert.Contains("slide://focus", resourceUris);
+
+        var templates = await ownerMcp.ListResourceTemplatesAsync();
+        var templateUris = templates.Select(t => t.UriTemplate).ToHashSet();
+        Assert.Contains("slide://boards/{id}", templateUris);
+
+        var boardsRes = await ownerMcp.ReadResourceAsync("slide://boards");
+        var boardsText = ((TextResourceContents)boardsRes.Contents[0]).Text;
+        StringAssert.Contains(boardsText, "Shared Roadmap");
+        StringAssert.Contains(boardsText, "Secret Treasury");
+
+        var detailRes = await ownerMcp.ReadResourceAsync($"slide://boards/{sharedBoardId}");
+        var detailText = ((TextResourceContents)detailRes.Contents[0]).Text;
+        StringAssert.Contains(detailText, "Upgrade PostgreSQL");
+
+        var focusRes = await ownerMcp.ReadResourceAsync("slide://focus");
+        var focusText = ((TextResourceContents)focusRes.Contents[0]).Text;
+        StringAssert.Contains(focusText, "Upgrade PostgreSQL");
+
+        // Invite second user with Viewer role on Shared Roadmap only
+        using var viewerHttp = _factory.CreateClient();
+        var regViewerResp = await viewerHttp.PostAsJsonAsync(
+            "/api/auth/register",
+            new RegisterRequest("viewer_mcp@example.com", "viewer_mcp", "Password123!")
+        );
+        Assert.AreEqual(HttpStatusCode.OK, regViewerResp.StatusCode);
+        var viewerAuth = await regViewerResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(viewerAuth);
+        viewerHttp.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            viewerAuth.Token
+        );
+
+        var shareResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{sharedBoardId}/sharing/members",
+            new AddBoardMemberRequest("viewer_mcp@example.com", BoardRole.Viewer)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, shareResp.StatusCode);
+
+        var viewerPatResp = await viewerHttp.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest("Viewer Copilot")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, viewerPatResp.StatusCode);
+        var viewerPat =
+            await viewerPatResp.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>();
+        Assert.IsNotNull(viewerPat);
+
+        await using var viewerMcp = await CreateMcpClientAsync(viewerPat.PlaintextToken);
+
+        // Viewer CAN read shared board & resource, does NOT see private board
+        var viewerBoard = await CallToolJsonAsync(
+            viewerMcp,
+            "get_board",
+            new Dictionary<string, object?> { ["boardId"] = sharedBoardId }
+        );
+        Assert.AreEqual("Shared Roadmap", viewerBoard.RootElement.GetProperty("title").GetString());
+
+        var viewerBoardsRes = await viewerMcp.ReadResourceAsync("slide://boards");
+        var viewerBoardsText = ((TextResourceContents)viewerBoardsRes.Contents[0]).Text;
+        StringAssert.Contains(viewerBoardsText, "Shared Roadmap");
+        Assert.IsFalse(viewerBoardsText.Contains("Secret Treasury", StringComparison.Ordinal));
+
+        // Viewer CANNOT mutate shared board via MCP
+        var forbiddenCreate = await viewerMcp.CallToolAsync(
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = sharedBoardId,
+                ["columnId"] = activeColId,
+                ["title"] = "Unauthorized Edit",
+            }
+        );
+        Assert.IsTrue(forbiddenCreate.IsError);
+
+        // Viewer CANNOT read unshared private board resource
+        var threwForbidden = false;
+        try
+        {
+            await viewerMcp.ReadResourceAsync($"slide://boards/{privateBoardId}");
+        }
+        catch (McpException)
+        {
+            threwForbidden = true;
+        }
+        Assert.IsTrue(threwForbidden, "Expected viewer access to private board resource to fail.");
+    }
+
+    [TestMethod]
+    public async Task McpClient_CardMutations_EvaluateBoardAutomationRulesIdenticallyToHttp()
+    {
+        await RegisterAndAuthorizeAsync("rules_mcp@example.com", "rules_mcp", "Password123!");
+        var pat = await CreatePatAsync("Rules Copilot");
+        await using var mcpClient = await CreateMcpClientAsync(pat.PlaintextToken);
+
+        var boardJson = await CallToolJsonAsync(
+            mcpClient,
+            "create_board",
+            new Dictionary<string, object?>
+            {
+                ["title"] = "Automation Parity Board",
+                ["keyPrefix"] = "AUT",
+            }
+        );
+        var boardId = boardJson.RootElement.GetProperty("id").GetGuid();
+        var columns = boardJson.RootElement.GetProperty("columns");
+        var activeColId = columns[1].GetProperty("id").GetGuid();
+        var doneColId = columns[3].GetProperty("id").GetGuid();
+
+        var labelJson = await CallToolJsonAsync(
+            mcpClient,
+            "create_label",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["name"] = "AutoShipped",
+                ["color"] = "#16a34a",
+            }
+        );
+        var labelId = labelJson.RootElement.GetProperty("id").GetGuid();
+
+        var rule1Resp = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardId}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Tag Done Cards",
+                true,
+                AutomationTriggerType.CardMovedToStage,
+                TriggerStage: ColumnStage.Done,
+                ActionType: AutomationActionType.AddLabel,
+                ActionLabelId: labelId
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, rule1Resp.StatusCode);
+
+        var rule2Resp = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardId}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Stop Timer On Done",
+                true,
+                AutomationTriggerType.CardMovedToStage,
+                TriggerStage: ColumnStage.Done,
+                ActionType: AutomationActionType.StopActiveTimers
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, rule2Resp.StatusCode);
+
+        var cardJson = await CallToolJsonAsync(
+            mcpClient,
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = activeColId,
+                ["title"] = "Automated Release Card",
+            }
+        );
+        var cardId = cardJson.RootElement.GetProperty("id").GetGuid();
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "start_timer",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["cardId"] = cardId }
+        );
+
+        await CallToolJsonAsync(
+            mcpClient,
+            "move_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardId"] = cardId,
+                ["targetColumnId"] = doneColId,
+            }
+        );
+
+        var fetchedCard = await CallToolJsonAsync(
+            mcpClient,
+            "get_card",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["cardId"] = cardId }
+        );
+
+        var appliedLabels = fetchedCard
+            .RootElement.GetProperty("labelIds")
+            .EnumerateArray()
+            .Select(x => x.GetGuid())
+            .ToHashSet();
+        Assert.Contains(labelId, appliedLabels);
+
+        var timeEntries = fetchedCard.RootElement.GetProperty("timeEntries");
+        Assert.AreEqual(1, timeEntries.GetArrayLength());
+        Assert.IsTrue(
+            timeEntries[0].TryGetProperty("endedAt", out var endedAtProp)
+                && endedAtProp.ValueKind != JsonValueKind.Null,
+            "Expected active timer to be automatically stopped when moved to Done via MCP."
+        );
+    }
+
+    private async Task<McpClient> CreateMcpClientAsync(string bearerToken)
+    {
+        var testClient = _factory.CreateClient();
+        var transport = new HttpClientTransport(
+            new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(testClient.BaseAddress!, "/api/mcp"),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string>
+                {
+                    ["Authorization"] = $"Bearer {bearerToken}",
+                },
+            },
+            httpClient: testClient,
+            ownsHttpClient: true
+        );
+
+        return await McpClient.CreateAsync(transport);
+    }
+
+    private static async Task<JsonDocument> CallToolJsonAsync(
+        McpClient client,
+        string toolName,
+        IReadOnlyDictionary<string, object?>? args = null
+    )
+    {
+        var result = await client.CallToolAsync(toolName, args);
+        var text = result.Content.OfType<TextContentBlock>().FirstOrDefault()?.Text ?? "{}";
+        Assert.AreNotEqual(
+            true,
+            result.IsError,
+            $"MCP tool '{toolName}' failed unexpectedly: {text}"
+        );
+        return JsonDocument.Parse(text);
     }
 
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(

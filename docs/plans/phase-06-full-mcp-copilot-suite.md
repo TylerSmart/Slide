@@ -1,7 +1,7 @@
 # Phase 06: Full MCP Copilot Suite & Final Verification
 
 > **Branch:** `feature/phase-06-full-mcp-copilot-suite`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **PRD Reference:** `docs/prd.md` — Section 4.10
 > **Target Execution:** Vertical slice across `Core/`, `API/Mcp/`, `Tests/Core.UnitTests/`, `Tests/API.IntegrationTests/`, `Client/`, and `Tests/Client.E2ETests/`, merged into `main` on completion.
 
@@ -28,10 +28,10 @@
 
 ## 2. Verification Checklist
 
-- [ ] Phase 06 branch & plan blueprint committed
-- [ ] `Core/Mcp/SlidePromptFormatter` & `SlidePromptFormatterTests` passing in `Core.UnitTests`
-- [ ] Expanded `BoardMcpTools`, `CardMcpTools`, `WorkspaceAnalyticsMcpTools`, `SlideMcpPrompts`, and `SlideMcpResources` wired in `McpServiceCollectionExtensions`
-- [ ] `McpServerIntegrationTests` verifying full tool suite, prompts, resources, `Viewer`/`Owner` RBAC, SignalR & automation rule parity
-- [ ] Client `APP_MCP_CAPABILITIES` updated & Angular lint, Prettier, Vitest, and production build passing
-- [ ] Playwright E2E (`McpAndPatE2ETests`) live SignalR + automation rule parity and all 5 suites passing (0 failures, 0 skips)
-- [ ] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`
+- [x] Phase 06 branch & plan blueprint committed
+- [x] `Core/Mcp/SlidePromptFormatter` & `SlidePromptFormatterTests` passing in `Core.UnitTests`
+- [x] Expanded `BoardMcpTools`, `CardMcpTools`, `WorkspaceAnalyticsMcpTools`, `SlideMcpPrompts`, and `SlideMcpResources` wired in `McpServiceCollectionExtensions`
+- [x] `McpServerIntegrationTests` verifying full tool suite, prompts, resources, `Viewer`/`Owner` RBAC, SignalR & automation rule parity
+- [x] Client `APP_MCP_CAPABILITIES` updated & Angular lint, Prettier, Vitest, and production build passing
+- [x] Playwright E2E (`McpAndPatE2ETests`) live SignalR + automation rule parity and all 5 suites passing (0 failures, 0 skips)
+- [x] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`
