@@ -1,0 +1,140 @@
+<div class="dialog-shell">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>tune</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">Custom Fields</h2>
+        <p class="dialog-subtitle">Define typed board fields and optionally show them on cards.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close(changed())"
+      aria-label="Close custom fields dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content cf-dialog-body">
+    @if (errorMessage()) {
+      <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+    }
+
+    @if (data.canEdit) {
+      <form [formGroup]="form" (ngSubmit)="submit()" class="cf-form">
+        <div class="cf-form-row">
+          <mat-form-field appearance="outline" class="cf-name-field">
+            <mat-label>{{ editingFieldId() ? 'Rename field' : 'Field name' }}</mat-label>
+            <input
+              matInput
+              formControlName="name"
+              placeholder="e.g. Customer"
+              maxlength="80"
+              data-testid="cf-name-input"
+            />
+          </mat-form-field>
+
+          <mat-form-field appearance="outline" class="cf-type-field">
+            <mat-label>Field type</mat-label>
+            <mat-select formControlName="fieldType" data-testid="cf-type-select">
+              @for (ft of fieldTypes; track ft.value) {
+                <mat-option [value]="ft.value">{{ ft.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        @if (isDropdownSelected()) {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>Dropdown options (comma or newline separated)</mat-label>
+            <input
+              matInput
+              formControlName="optionsText"
+              placeholder="Prod, Staging, Dev"
+              data-testid="cf-options-input"
+            />
+          </mat-form-field>
+        }
+
+        <div class="cf-form-footer">
+          <mat-checkbox formControlName="showOnCardFace" data-testid="cf-show-face-checkbox">
+            Show on card face (Detailed density)
+          </mat-checkbox>
+
+          <div class="cf-buttons">
+            @if (editingFieldId()) {
+              <button mat-button type="button" (click)="cancelEdit()">Cancel Edit</button>
+            }
+            <button
+              mat-flat-button
+              color="primary"
+              type="submit"
+              [disabled]="busy()"
+              data-testid="cf-submit-btn"
+            >
+              {{ editingFieldId() ? 'Save Field' : 'Add Field' }}
+            </button>
+          </div>
+        </div>
+      </form>
+    }
+
+    <div class="cf-list">
+      @if (fields().length === 0) {
+        <p class="empty-note">No custom fields defined on this board yet.</p>
+      } @else {
+        @for (field of fields(); track field.id) {
+          <div class="cf-row" data-testid="cf-field-row">
+            <div class="cf-meta">
+              <span class="cf-name">{{ field.name }}</span>
+              <span class="cf-badge">{{ fieldTypeLabel(field.fieldType) }}</span>
+              @if (field.showOnCardFace) {
+                <span class="cf-face-tag">Card Face</span>
+              }
+              @if (field.options.length > 0) {
+                <span class="cf-options-preview">{{ field.options.join(', ') }}</span>
+              }
+            </div>
+            @if (data.canEdit) {
+              <div class="cf-actions">
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="startEdit(field)"
+                  [attr.aria-label]="'Edit field ' + field.name"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  (click)="deleteField(field)"
+                  [attr.aria-label]="'Delete field ' + field.name"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </div>
+            }
+          </div>
+        }
+      }
+    </div>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      (click)="dialogRef.close(changed())"
+      data-testid="cf-close-btn"
+    >
+      Done
+    </button>
+  </mat-dialog-actions>
+</div>

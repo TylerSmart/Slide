@@ -44,7 +44,8 @@ export const CardPriorities = {
   Urgent: 4 as CardPriority,
 } as const;
 
-export type CardActivityType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+export type CardActivityType =
+  0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17;
 
 export const CardActivityTypes = {
   Created: 0 as CardActivityType,
@@ -63,6 +64,32 @@ export const CardActivityTypes = {
   LinkRemoved: 13 as CardActivityType,
   MemberAdded: 14 as CardActivityType,
   MemberRemoved: 15 as CardActivityType,
+  CustomFieldUpdated: 16 as CardActivityType,
+  TimeLogged: 17 as CardActivityType,
+} as const;
+
+export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
+
+export const CustomFieldTypes = {
+  Text: 0 as CustomFieldType,
+  Number: 1 as CustomFieldType,
+  Dropdown: 2 as CustomFieldType,
+  Date: 3 as CustomFieldType,
+  Checkbox: 4 as CustomFieldType,
+  Url: 5 as CustomFieldType,
+} as const;
+
+export type BulkCardActionType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export const BulkCardActionTypes = {
+  MoveToColumn: 0 as BulkCardActionType,
+  SetPriority: 1 as BulkCardActionType,
+  AddLabel: 2 as BulkCardActionType,
+  RemoveLabel: 3 as BulkCardActionType,
+  AddAssignee: 4 as BulkCardActionType,
+  RemoveAssignee: 5 as BulkCardActionType,
+  Archive: 6 as BulkCardActionType,
+  Delete: 7 as BulkCardActionType,
 } as const;
 
 export type CardLinkDirection = 0 | 1 | 2 | 3 | 4;
@@ -160,6 +187,58 @@ export interface BoardLabelDto {
   readonly color: string;
 }
 
+export interface BoardCustomFieldDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly name: string;
+  readonly fieldType: CustomFieldType;
+  readonly options: readonly string[];
+  readonly showOnCardFace: boolean;
+  readonly position: string;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+}
+
+export interface CreateBoardCustomFieldRequest {
+  readonly name: string;
+  readonly fieldType: CustomFieldType;
+  readonly options?: readonly string[] | null;
+  readonly showOnCardFace?: boolean;
+}
+
+export interface UpdateBoardCustomFieldRequest {
+  readonly name: string;
+  readonly options?: readonly string[] | null;
+  readonly showOnCardFace?: boolean;
+}
+
+export interface SavedBoardViewDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly createdByUserId: string;
+  readonly createdByUsername: string;
+  readonly name: string;
+  readonly viewMode: 'board' | 'list' | 'calendar' | string;
+  readonly filterJson: string;
+  readonly isShared: boolean;
+  readonly createdAt: string;
+  readonly modifiedAt: string;
+}
+
+export interface CreateSavedBoardViewRequest {
+  readonly name: string;
+  readonly viewMode: string;
+  readonly filterJson: string;
+  readonly isShared?: boolean;
+}
+
+export interface UpdateSavedBoardViewRequest {
+  readonly name: string;
+  readonly viewMode: string;
+  readonly filterJson: string;
+  readonly isShared?: boolean;
+}
+
 export interface BoardDetailDto {
   readonly id: string;
   readonly title: string;
@@ -182,6 +261,8 @@ export interface BoardDetailDto {
   readonly swimlanes: readonly BoardSwimlaneDto[];
   readonly labels: readonly BoardLabelDto[];
   readonly cards: readonly CardSummaryDto[];
+  readonly customFields: readonly BoardCustomFieldDto[];
+  readonly savedViews: readonly SavedBoardViewDto[];
 }
 
 export interface FocusCardPreviewDto {

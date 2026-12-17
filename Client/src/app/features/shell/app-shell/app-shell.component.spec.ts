@@ -93,6 +93,10 @@ describe('AppShellComponent', () => {
     const text = fixture.nativeElement.textContent;
     expect(text).toContain(APP_NAME);
     expect(text).toContain('Boards');
+    expect(text).toContain('Focus');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="command-palette-trigger"]'),
+    ).toBeTruthy();
 
     if (APP_BRAND_MARK_SRC) {
       const brandImg = fixture.nativeElement.querySelector(

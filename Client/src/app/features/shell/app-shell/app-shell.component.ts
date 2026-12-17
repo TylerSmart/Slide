@@ -14,12 +14,13 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
-import { filter, map, startWith } from 'rxjs';
+import { filter, fromEvent, map, startWith } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeMode, ThemeService } from '../../../core/services/theme/theme.service';
+import { CommandPaletteDialogComponent } from '../../command-palette/command-palette-dialog/command-palette-dialog.component';
 
 const THEME_ICONS: Record<ThemeMode, string> = {
   light: 'light_mode',
@@ -83,6 +84,21 @@ export class AppShellComponent {
         }
       });
 
+    if (typeof window !== 'undefined') {
+      fromEvent<KeyboardEvent>(window, 'keydown')
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe((event) => {
+          if (
+            (event.ctrlKey || event.metaKey) &&
+            !event.altKey &&
+            event.key.toLowerCase() === 'k'
+          ) {
+            event.preventDefault();
+            this.openCommandPalette();
+          }
+        });
+    }
+
     this.destroyRef.onDestroy(() => {
       if (this.remountTimerId !== null) {
         clearTimeout(this.remountTimerId);
@@ -103,6 +119,21 @@ export class AppShellComponent {
 
   protected readonly themeIcon = computed(() => THEME_ICONS[this.themeService.mode()]);
   protected readonly themeLabel = computed(() => THEME_LABELS[this.themeService.mode()]);
+
+  protected openCommandPalette(): void {
+    const isPaletteOpen = this.dialog.openDialogs?.some(
+      (ref) => ref.componentInstance instanceof CommandPaletteDialogComponent,
+    );
+    if (isPaletteOpen) {
+      return;
+    }
+
+    this.dialog.open(CommandPaletteDialogComponent, {
+      width: '620px',
+      maxWidth: '95vw',
+      panelClass: 'command-palette-panel',
+    });
+  }
 
   onLogout(): void {
     this.authService.logout();

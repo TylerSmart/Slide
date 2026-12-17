@@ -69,4 +69,9 @@ public sealed class Card : IAuditable
     public ICollection<CardLink> OutgoingLinks { get; set; } = new List<CardLink>();
 
     public ICollection<CardLink> IncomingLinks { get; set; } = new List<CardLink>();
+
+    public ICollection<CardCustomFieldValue> CustomFieldValues { get; set; } =
+        new List<CardCustomFieldValue>();
+
+    public ICollection<CardTimeEntry> TimeEntries { get; set; } = new List<CardTimeEntry>();
 }

@@ -1,4 +1,5 @@
 import type {
+  BulkCardActionType,
   CardActivityType,
   CardLinkDirection,
   CardPriority,
@@ -86,6 +87,76 @@ export interface CreateCardLinkRequest {
   readonly direction: CardLinkDirection;
 }
 
+export interface CardCustomFieldValueDto {
+  readonly customFieldId: string;
+  readonly textValue: string | null;
+  readonly numberValue: number | null;
+  readonly dateValue: string | null;
+  readonly boolValue: boolean | null;
+}
+
+export interface SetCardCustomFieldValueItem {
+  readonly customFieldId: string;
+  readonly textValue?: string | null;
+  readonly numberValue?: number | null;
+  readonly dateValue?: string | null;
+  readonly boolValue?: boolean | null;
+}
+
+export interface SetCardCustomFieldValuesRequest {
+  readonly values: readonly SetCardCustomFieldValueItem[];
+}
+
+export interface CardTimeEntryDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly cardId: string;
+  readonly userId: string;
+  readonly username: string;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly durationSeconds: number;
+  readonly note: string | null;
+  readonly isManual: boolean;
+  readonly createdAt: string;
+}
+
+export interface ActiveTimerDto {
+  readonly entryId: string;
+  readonly boardId: string;
+  readonly boardTitle: string;
+  readonly cardId: string;
+  readonly cardKey: string;
+  readonly cardTitle: string;
+  readonly startedAt: string;
+  readonly note: string | null;
+}
+
+export interface StartTimerRequest {
+  readonly note?: string | null;
+}
+
+export interface CreateManualTimeEntryRequest {
+  readonly durationSeconds: number;
+  readonly startedAt?: string | null;
+  readonly note?: string | null;
+}
+
+export interface BulkCardActionRequest {
+  readonly cardIds: readonly string[];
+  readonly action: BulkCardActionType;
+  readonly targetColumnId?: string | null;
+  readonly targetSwimlaneId?: string | null;
+  readonly priority?: CardPriority | null;
+  readonly labelId?: string | null;
+  readonly assigneeUserId?: string | null;
+}
+
+export interface BulkCardActionResultDto {
+  readonly affectedCount: number;
+  readonly affectedCardIds: readonly string[];
+}
+
 export interface CardSummaryDto {
   readonly id: string;
   readonly boardId: string;
@@ -115,6 +186,8 @@ export interface CardSummaryDto {
   readonly activeBlockerCount: number;
   readonly createdAt: string;
   readonly modifiedAt: string;
+  readonly customFieldValues: readonly CardCustomFieldValueDto[];
+  readonly totalTrackedSeconds: number;
 }
 
 export interface CardDetailDto {
@@ -147,6 +220,9 @@ export interface CardDetailDto {
   readonly links: readonly CardLinkViewDto[];
   readonly createdAt: string;
   readonly modifiedAt: string;
+  readonly customFieldValues: readonly CardCustomFieldValueDto[];
+  readonly timeEntries: readonly CardTimeEntryDto[];
+  readonly totalTrackedSeconds: number;
 }
 
 export interface CreateCardRequest {

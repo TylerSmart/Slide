@@ -3,6 +3,8 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  BulkCardActionRequest,
+  BulkCardActionResultDto,
   CardChecklistDto,
   CardChecklistItemDto,
   CardCommentDto,
@@ -159,6 +161,13 @@ export class CardService {
   deleteComment(boardId: string, cardId: string, commentId: string): Observable<void> {
     return this.http.delete<void>(
       apiUrl(`/boards/${boardId}/cards/${cardId}/comments/${commentId}`),
+    );
+  }
+
+  bulkAction(boardId: string, request: BulkCardActionRequest): Observable<BulkCardActionResultDto> {
+    return this.http.post<BulkCardActionResultDto>(
+      apiUrl(`/boards/${boardId}/cards/bulk`),
+      request,
     );
   }
 }

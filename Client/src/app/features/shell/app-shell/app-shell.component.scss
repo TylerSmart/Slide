@@ -168,6 +168,10 @@
   margin-left: auto;
 }
 
+.mobile-focus-btn {
+  display: none;
+}
+
 .user-name {
   display: none;
 }
@@ -319,5 +323,9 @@
 
   .top-actions {
     gap: 0.1rem;
+  }
+
+  .mobile-focus-btn {
+    display: inline-flex;
   }
 }

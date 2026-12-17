@@ -23,9 +23,40 @@
         <mat-icon>view_kanban</mat-icon>
         <span>Boards</span>
       </a>
+      <a
+        mat-button
+        routerLink="/focus"
+        routerLinkActive="active-nav-link"
+        class="nav-link"
+        data-testid="nav-focus-link"
+      >
+        <mat-icon>center_focus_strong</mat-icon>
+        <span>Focus</span>
+      </a>
     </nav>
 
     <div class="top-actions">
+      <button
+        mat-icon-button
+        type="button"
+        (click)="openCommandPalette()"
+        aria-label="Open command palette (Ctrl+K)"
+        matTooltip="Search & Command Palette (Ctrl+K)"
+        data-testid="command-palette-trigger"
+      >
+        <mat-icon>search</mat-icon>
+      </button>
+
+      <a
+        mat-icon-button
+        routerLink="/focus"
+        class="mobile-focus-btn"
+        aria-label="My Focus"
+        matTooltip="My Focus"
+      >
+        <mat-icon>center_focus_strong</mat-icon>
+      </a>
+
       <!-- Theme Switcher -->
       <button
         mat-icon-button
@@ -98,6 +129,10 @@
           </div>
         </div>
         <mat-divider></mat-divider>
+        <a mat-menu-item routerLink="/focus">
+          <mat-icon>center_focus_strong</mat-icon>
+          <span>My Focus</span>
+        </a>
         <button mat-menu-item (click)="accountService.openAccountSettingsDialog('tokens')">
           <mat-icon>hub</mat-icon>
           <span>MCP &amp; API Tokens</span>

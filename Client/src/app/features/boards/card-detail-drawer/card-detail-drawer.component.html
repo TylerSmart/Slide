@@ -241,6 +241,196 @@
       }
     </form>
 
+    @if (board().customFields.length > 0) {
+      <section class="sub-section" data-testid="card-custom-fields-section">
+        <div class="sub-section-header">
+          <h3 class="sub-heading">Custom Fields</h3>
+          @if (canEdit()) {
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="busySubAction()"
+              (click)="saveCustomFields()"
+              data-testid="save-custom-fields-btn"
+            >
+              Save Fields
+            </button>
+          }
+        </div>
+
+        <div class="cf-editor-grid">
+          @for (field of board().customFields; track field.id) {
+            @if (field.fieldType === customFieldTypeConstants.Checkbox) {
+              <div class="cf-checkbox-item">
+                <mat-checkbox
+                  [checked]="fieldDrafts()[field.id]?.boolValue === true"
+                  [disabled]="!canEdit()"
+                  (change)="setFieldBool(field.id, $event.checked)"
+                  [attr.data-testid]="'cf-checkbox-' + field.name"
+                >
+                  {{ field.name }}
+                </mat-checkbox>
+              </div>
+            } @else if (field.fieldType === customFieldTypeConstants.Dropdown) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ field.name }}</mat-label>
+                <mat-select
+                  [value]="fieldDrafts()[field.id]?.textValue ?? ''"
+                  [disabled]="!canEdit()"
+                  (selectionChange)="setFieldText(field.id, $event.value)"
+                  [attr.data-testid]="'cf-select-' + field.name"
+                >
+                  <mat-option value="">— Unset —</mat-option>
+                  @for (opt of field.options; track opt) {
+                    <mat-option [value]="opt">{{ opt }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else if (field.fieldType === customFieldTypeConstants.Number) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ field.name }}</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  step="any"
+                  [readonly]="!canEdit()"
+                  [value]="fieldDrafts()[field.id]?.numberValue ?? ''"
+                  (input)="setFieldNumber(field.id, $any($event.target).value)"
+                  [attr.data-testid]="'cf-input-' + field.name"
+                />
+              </mat-form-field>
+            } @else if (field.fieldType === customFieldTypeConstants.Date) {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ field.name }}</mat-label>
+                <input
+                  matInput
+                  type="date"
+                  [readonly]="!canEdit()"
+                  [value]="fieldDrafts()[field.id]?.dateValue ?? ''"
+                  (input)="setFieldDate(field.id, $any($event.target).value)"
+                  [attr.data-testid]="'cf-input-' + field.name"
+                />
+              </mat-form-field>
+            } @else {
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{ field.name }}</mat-label>
+                <input
+                  matInput
+                  [type]="field.fieldType === customFieldTypeConstants.Url ? 'url' : 'text'"
+                  [readonly]="!canEdit()"
+                  [value]="fieldDrafts()[field.id]?.textValue ?? ''"
+                  (input)="setFieldText(field.id, $any($event.target).value)"
+                  [attr.data-testid]="'cf-input-' + field.name"
+                />
+              </mat-form-field>
+            }
+          }
+        </div>
+      </section>
+    }
+
+    <section class="sub-section" data-testid="time-tracking-section">
+      <div class="sub-section-header">
+        <h3 class="sub-heading">
+          Time Tracking
+          <span class="time-total-chip" data-testid="card-total-tracked">
+            Total: {{ totalTrackedFormatted() }}
+          </span>
+        </h3>
+        @if (canEdit()) {
+          <button
+            mat-flat-button
+            [color]="runningEntry() ? 'warn' : 'primary'"
+            type="button"
+            [disabled]="busySubAction()"
+            (click)="toggleCardTimer()"
+            data-testid="card-timer-toggle-btn"
+          >
+            <mat-icon>{{ runningEntry() ? 'stop' : 'play_arrow' }}</mat-icon>
+            <span>
+              @if (runningEntry()) {
+                Stop ({{ runningElapsedFormatted() }})
+              } @else {
+                Start Timer
+              }
+            </span>
+          </button>
+        }
+      </div>
+
+      @if (canEdit()) {
+        <div class="manual-time-row">
+          <mat-form-field appearance="outline" class="mins-field" subscriptSizing="dynamic">
+            <mat-label>Minutes</mat-label>
+            <input
+              matInput
+              type="number"
+              min="1"
+              [value]="manualMinutesDraft()"
+              (input)="manualMinutesDraft.set($any($event.target).value)"
+              placeholder="30"
+              data-testid="manual-time-minutes-input"
+            />
+          </mat-form-field>
+          <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+            <mat-label>Work note (optional)</mat-label>
+            <input
+              matInput
+              [value]="manualNoteDraft()"
+              (input)="manualNoteDraft.set($any($event.target).value)"
+              placeholder="e.g. Pair debugging"
+              data-testid="manual-time-note-input"
+            />
+          </mat-form-field>
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="!manualMinutesDraft().trim() || busySubAction()"
+            (click)="logManualTime()"
+            data-testid="manual-time-submit-btn"
+          >
+            Log Time
+          </button>
+        </div>
+      }
+
+      @if (card().timeEntries.length > 0) {
+        <div class="time-entry-list">
+          @for (entry of card().timeEntries; track entry.id) {
+            <div class="time-entry-row" data-testid="time-entry-row">
+              <div class="time-entry-main">
+                <strong>{{ entry.username }}</strong>
+                <span class="time-entry-duration">
+                  @if (!entry.endedAt) {
+                    Running
+                  } @else {
+                    {{ formatDuration(entry.durationSeconds) }}
+                  }
+                </span>
+                @if (entry.isManual) {
+                  <span class="manual-tag">Manual</span>
+                }
+                @if (entry.note) {
+                  <span class="time-entry-note">— {{ entry.note }}</span>
+                }
+              </div>
+              @if (canDeleteTimeEntry(entry)) {
+                <button
+                  mat-icon-button
+                  type="button"
+                  [disabled]="busySubAction()"
+                  (click)="deleteTimeEntry(entry.id)"
+                  aria-label="Delete time entry"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </section>
+
     <section class="sub-section" data-testid="attachments-section">
       <div class="sub-section-header">
         <h3 class="sub-heading">Attachments ({{ card().attachments.length }})</h3>

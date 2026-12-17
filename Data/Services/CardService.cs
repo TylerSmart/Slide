@@ -424,6 +424,8 @@ public sealed class CardService(
                     .ThenInclude(cl => cl.Items)
                 .Include(c => c.Comments)
                 .Include(c => c.Attachments)
+                .Include(c => c.CustomFieldValues)
+                .Include(c => c.TimeEntries)
                 .Include(c => c.OutgoingLinks)
                 .Include(c => c.IncomingLinks)
                     .ThenInclude(l => l.SourceCard)
@@ -757,6 +759,16 @@ public sealed class CardService(
             .CardLinks.Where(l => l.SourceCardId == cardId || l.TargetCardId == cardId)
             .ToListAsync(cancellationToken);
         dbContext.CardLinks.RemoveRange(cardLinks);
+
+        var customFieldValues = await dbContext
+            .CardCustomFieldValues.Where(v => v.CardId == cardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardCustomFieldValues.RemoveRange(customFieldValues);
+
+        var timeEntries = await dbContext
+            .CardTimeEntries.Where(t => t.CardId == cardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardTimeEntries.RemoveRange(timeEntries);
 
         foreach (var checklist in card.Checklists)
         {
@@ -1335,6 +1347,448 @@ public sealed class CardService(
         );
     }
 
+    public async Task<BulkCardActionResultDto> BulkActionAsync(
+        Guid userId,
+        Guid boardId,
+        BulkCardActionRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (request.CardIds is null || request.CardIds.Count == 0)
+        {
+            throw new DomainValidationException(
+                "Select at least one card to perform a bulk action.",
+                "No cards selected"
+            );
+        }
+
+        var distinctCardIds = request.CardIds.Distinct().ToList();
+        if (distinctCardIds.Count > 200)
+        {
+            throw new DomainValidationException(
+                "Bulk actions can affect at most 200 cards at once.",
+                "Too many cards selected"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var cards = await dbContext
+            .Cards.Include(c => c.Column)
+            .Include(c => c.Labels)
+            .Include(c => c.Assignees)
+            .Include(c => c.Comments)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Where(c => c.BoardId == boardId && distinctCardIds.Contains(c.Id))
+            .ToListAsync(cancellationToken);
+
+        if (cards.Count != distinctCardIds.Count)
+        {
+            throw new DomainValidationException(
+                "One or more selected cards were not found on this board.",
+                "Invalid card selection"
+            );
+        }
+
+        if (
+            request.Action != BulkCardActionType.Delete
+            && request.Action != BulkCardActionType.Archive
+            && cards.Any(c => c.IsArchived)
+        )
+        {
+            throw new DomainValidationException(
+                "Archived cards cannot be modified by bulk edits.",
+                "Archived card selected"
+            );
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var fileKeysToDelete = new List<(string StorageKey, string? ThumbnailStorageKey)>();
+
+        switch (request.Action)
+        {
+            case BulkCardActionType.MoveToColumn:
+            {
+                if (!request.TargetColumnId.HasValue)
+                {
+                    throw new DomainValidationException(
+                        "Target column is required for bulk move.",
+                        "Missing target column"
+                    );
+                }
+
+                var targetColumn =
+                    await dbContext.BoardColumns.FirstOrDefaultAsync(
+                        c =>
+                            c.Id == request.TargetColumnId.Value
+                            && c.BoardId == boardId
+                            && !c.IsArchived,
+                        cancellationToken
+                    )
+                    ?? throw new DomainValidationException(
+                        $"Target column '{request.TargetColumnId.Value}' was not found on this board.",
+                        "Invalid target column"
+                    );
+
+                if (request.TargetSwimlaneId.HasValue)
+                {
+                    var swimlaneExists = await dbContext.BoardSwimlanes.AnyAsync(
+                        s =>
+                            s.Id == request.TargetSwimlaneId.Value
+                            && s.BoardId == boardId
+                            && !s.IsArchived,
+                        cancellationToken
+                    );
+                    if (!swimlaneExists)
+                    {
+                        throw new DomainValidationException(
+                            $"Target swimlane '{request.TargetSwimlaneId.Value}' was not found on this board.",
+                            "Invalid target swimlane"
+                        );
+                    }
+                }
+
+                var enteringCount = cards.Count(c =>
+                    !c.IsArchived && c.ColumnId != targetColumn.Id
+                );
+                if (
+                    enteringCount > 0
+                    && targetColumn.EnforceWipLimit
+                    && targetColumn.WipLimit.HasValue
+                )
+                {
+                    var existingActiveCount = await dbContext.Cards.CountAsync(
+                        c => c.BoardId == boardId && c.ColumnId == targetColumn.Id && !c.IsArchived,
+                        cancellationToken
+                    );
+                    if (existingActiveCount + enteringCount > targetColumn.WipLimit.Value)
+                    {
+                        throw new DomainValidationException(
+                            $"Moving {enteringCount} card(s) would exceed '{targetColumn.Title}' WIP limit of {targetColumn.WipLimit.Value}.",
+                            "WIP limit exceeded"
+                        );
+                    }
+                }
+
+                var existingPositions = (
+                    await dbContext
+                        .Cards.AsNoTracking()
+                        .Where(c =>
+                            c.BoardId == boardId
+                            && c.ColumnId == targetColumn.Id
+                            && c.SwimlaneId == request.TargetSwimlaneId
+                            && !c.IsArchived
+                            && !distinctCardIds.Contains(c.Id)
+                        )
+                        .Select(c => c.Position)
+                        .ToListAsync(cancellationToken)
+                )
+                    .OrderBy(p => p, StringComparer.Ordinal)
+                    .ToList();
+
+                var lastPosition = existingPositions.LastOrDefault();
+
+                foreach (var card in cards.OrderBy(c => c.Position, StringComparer.Ordinal))
+                {
+                    var sourceColumn = card.Column;
+                    var columnChanged = sourceColumn.Id != targetColumn.Id;
+                    var swimlaneChanged = card.SwimlaneId != request.TargetSwimlaneId;
+
+                    lastPosition = FractionalIndex.GenerateKeyBetween(lastPosition, null);
+                    card.ColumnId = targetColumn.Id;
+                    card.SwimlaneId = request.TargetSwimlaneId;
+                    card.Position = lastPosition;
+                    card.CompletedAt =
+                        targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
+
+                    if (columnChanged || swimlaneChanged)
+                    {
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.Moved,
+                                FromColumnId = sourceColumn.Id,
+                                ToColumnId = targetColumn.Id,
+                                FromStage = sourceColumn.Stage,
+                                ToStage = targetColumn.Stage,
+                                Summary = $"Bulk moved {card.CardKey} to {targetColumn.Title}",
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                }
+
+                break;
+            }
+            case BulkCardActionType.SetPriority:
+            {
+                if (!request.Priority.HasValue)
+                {
+                    throw new DomainValidationException(
+                        "Priority is required for bulk priority update.",
+                        "Missing priority"
+                    );
+                }
+
+                foreach (var card in cards)
+                {
+                    card.Priority = request.Priority.Value;
+                    dbContext.CardActivities.Add(
+                        new CardActivity
+                        {
+                            Id = Guid.NewGuid(),
+                            BoardId = boardId,
+                            CardId = card.Id,
+                            ActorUserId = userId,
+                            EventType = CardActivityType.Updated,
+                            Summary =
+                                $"Bulk set priority to {request.Priority.Value} on {card.CardKey}",
+                            OccurredAt = now,
+                        }
+                    );
+                }
+
+                break;
+            }
+            case BulkCardActionType.AddLabel:
+            case BulkCardActionType.RemoveLabel:
+            {
+                if (!request.LabelId.HasValue)
+                {
+                    throw new DomainValidationException(
+                        "LabelId is required for bulk label update.",
+                        "Missing label"
+                    );
+                }
+
+                await ValidateBoardLabelsAsync(boardId, [request.LabelId.Value], cancellationToken);
+                var labelId = request.LabelId.Value;
+
+                foreach (var card in cards)
+                {
+                    var existing = card.Labels.FirstOrDefault(l => l.LabelId == labelId);
+                    if (request.Action == BulkCardActionType.AddLabel && existing is null)
+                    {
+                        dbContext.CardLabels.Add(
+                            new CardLabel { CardId = card.Id, LabelId = labelId }
+                        );
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.LabelChanged,
+                                Summary = $"Bulk added label on {card.CardKey}",
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                    else if (
+                        request.Action == BulkCardActionType.RemoveLabel
+                        && existing is not null
+                    )
+                    {
+                        dbContext.CardLabels.Remove(existing);
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.LabelChanged,
+                                Summary = $"Bulk removed label from {card.CardKey}",
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                }
+
+                break;
+            }
+            case BulkCardActionType.AddAssignee:
+            case BulkCardActionType.RemoveAssignee:
+            {
+                if (!request.AssigneeUserId.HasValue)
+                {
+                    throw new DomainValidationException(
+                        "AssigneeUserId is required for bulk assignee update.",
+                        "Missing assignee"
+                    );
+                }
+
+                var assigneeId = request.AssigneeUserId.Value;
+                if (request.Action == BulkCardActionType.AddAssignee)
+                {
+                    await ValidateBoardMembersAsync(boardId, [assigneeId], cancellationToken);
+                }
+
+                foreach (var card in cards)
+                {
+                    var existing = card.Assignees.FirstOrDefault(a => a.UserId == assigneeId);
+                    if (request.Action == BulkCardActionType.AddAssignee && existing is null)
+                    {
+                        dbContext.CardAssignees.Add(
+                            new CardAssignee
+                            {
+                                CardId = card.Id,
+                                UserId = assigneeId,
+                                AssignedAt = now,
+                            }
+                        );
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.Assigned,
+                                Summary = $"Bulk assigned member to {card.CardKey}",
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                    else if (
+                        request.Action == BulkCardActionType.RemoveAssignee
+                        && existing is not null
+                    )
+                    {
+                        dbContext.CardAssignees.Remove(existing);
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.Unassigned,
+                                Summary = $"Bulk unassigned member from {card.CardKey}",
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                }
+
+                break;
+            }
+            case BulkCardActionType.Archive:
+            {
+                foreach (var card in cards.Where(c => !c.IsArchived))
+                {
+                    card.IsArchived = true;
+                    card.ArchivedAt = now;
+                    dbContext.CardActivities.Add(
+                        new CardActivity
+                        {
+                            Id = Guid.NewGuid(),
+                            BoardId = boardId,
+                            CardId = card.Id,
+                            ActorUserId = userId,
+                            EventType = CardActivityType.Archived,
+                            Summary = $"Bulk archived {card.CardKey}",
+                            OccurredAt = now,
+                        }
+                    );
+                }
+
+                break;
+            }
+            case BulkCardActionType.Delete:
+            {
+                var activities = await dbContext
+                    .CardActivities.Where(a => distinctCardIds.Contains(a.CardId))
+                    .ToListAsync(cancellationToken);
+                dbContext.CardActivities.RemoveRange(activities);
+
+                var attachments = await dbContext
+                    .CardAttachments.Where(a => distinctCardIds.Contains(a.CardId))
+                    .ToListAsync(cancellationToken);
+                fileKeysToDelete.AddRange(
+                    attachments.Select(a => (a.StorageKey, a.ThumbnailStorageKey))
+                );
+                dbContext.CardAttachments.RemoveRange(attachments);
+
+                var links = await dbContext
+                    .CardLinks.Where(l =>
+                        distinctCardIds.Contains(l.SourceCardId)
+                        || distinctCardIds.Contains(l.TargetCardId)
+                    )
+                    .ToListAsync(cancellationToken);
+                dbContext.CardLinks.RemoveRange(links);
+
+                var customFieldValues = await dbContext
+                    .CardCustomFieldValues.Where(v => distinctCardIds.Contains(v.CardId))
+                    .ToListAsync(cancellationToken);
+                dbContext.CardCustomFieldValues.RemoveRange(customFieldValues);
+
+                var timeEntries = await dbContext
+                    .CardTimeEntries.Where(t => distinctCardIds.Contains(t.CardId))
+                    .ToListAsync(cancellationToken);
+                dbContext.CardTimeEntries.RemoveRange(timeEntries);
+
+                foreach (var card in cards)
+                {
+                    foreach (var checklist in card.Checklists)
+                    {
+                        dbContext.CardChecklistItems.RemoveRange(checklist.Items);
+                    }
+                    dbContext.CardChecklists.RemoveRange(card.Checklists);
+                    dbContext.CardComments.RemoveRange(card.Comments);
+                    dbContext.CardAssignees.RemoveRange(card.Assignees);
+                    dbContext.CardLabels.RemoveRange(card.Labels);
+                }
+
+                dbContext.Cards.RemoveRange(cards);
+                break;
+            }
+            default:
+                throw new DomainValidationException(
+                    $"Unsupported bulk action '{request.Action}'.",
+                    "Unsupported action"
+                );
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var fileKey in fileKeysToDelete)
+        {
+            await fileStorage.DeleteAsync(
+                fileKey.StorageKey,
+                fileKey.ThumbnailStorageKey,
+                CancellationToken.None
+            );
+        }
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.BoardUpdated,
+            null,
+            userId,
+            includePublicShare: true,
+            detail: $"Bulk {request.Action} ({distinctCardIds.Count} cards)",
+            cancellationToken
+        );
+
+        return new BulkCardActionResultDto(distinctCardIds.Count, distinctCardIds);
+    }
+
     private async Task<Card> RequireCardEditorAsync(
         Guid userId,
         Guid boardId,
@@ -1422,6 +1876,8 @@ public sealed class CardService(
                 .ThenInclude(cl => cl.Items)
             .Include(c => c.Comments)
             .Include(c => c.Attachments)
+            .Include(c => c.CustomFieldValues)
+            .Include(c => c.TimeEntries)
             .Include(c => c.OutgoingLinks)
             .Include(c => c.IncomingLinks)
                 .ThenInclude(l => l.SourceCard)
@@ -1440,6 +1896,8 @@ public sealed class CardService(
                 .ThenInclude(a => a.ActorUser)
             .Include(c => c.Attachments)
                 .ThenInclude(a => a.UploadedByUser)
+            .Include(c => c.TimeEntries)
+                .ThenInclude(t => t.User)
             .Include(c => c.OutgoingLinks)
                 .ThenInclude(l => l.TargetCard)
                     .ThenInclude(tc => tc.Column);
@@ -1504,6 +1962,29 @@ public sealed class CardService(
 
         var links = KanbanAccessHelper.MapCardLinks(card);
         var (isBlocked, activeBlockerCount) = KanbanAccessHelper.ComputeBlockedMetrics(card);
+        var customFieldValues = KanbanAccessHelper.MapCustomFieldValues(card);
+        var timeEntries = card
+            .TimeEntries.OrderByDescending(t => t.StartedAt)
+            .Select(t => new CardTimeEntryDto(
+                t.Id,
+                t.BoardId,
+                t.CardId,
+                t.UserId,
+                t.User?.Username ?? "Unknown",
+                t.StartedAt,
+                t.EndedAt,
+                t.EndedAt.HasValue
+                    ? Math.Max(0, t.DurationSeconds)
+                    : Math.Max(
+                        0,
+                        (int)Math.Round((DateTimeOffset.UtcNow - t.StartedAt).TotalSeconds)
+                    ),
+                t.Note,
+                t.IsManual,
+                t.CreatedAt
+            ))
+            .ToList();
+        var totalTrackedSeconds = KanbanAccessHelper.ComputeTotalTrackedSeconds(card);
 
         return new CardDetailDto(
             card.Id,
@@ -1536,7 +2017,10 @@ public sealed class CardService(
             attachments,
             links,
             card.CreatedAt,
-            card.ModifiedAt
+            card.ModifiedAt,
+            customFieldValues,
+            timeEntries,
+            totalTrackedSeconds
         );
     }
 

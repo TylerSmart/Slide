@@ -240,6 +240,7 @@ public sealed class BoardService(
                 .Include(b => b.Columns)
                 .Include(b => b.Swimlanes)
                 .Include(b => b.Labels)
+                .Include(b => b.CustomFields)
                 .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
             ?? throw new NotFoundException($"Board '{boardId}' was not found.");
 
@@ -252,6 +253,8 @@ public sealed class BoardService(
                 .ThenInclude(cl => cl.Items)
             .Include(c => c.Comments)
             .Include(c => c.Attachments)
+            .Include(c => c.CustomFieldValues)
+            .Include(c => c.TimeEntries)
             .Include(c => c.OutgoingLinks)
             .Include(c => c.IncomingLinks)
                 .ThenInclude(l => l.SourceCard)
@@ -300,6 +303,44 @@ public sealed class BoardService(
             .Select(KanbanAccessHelper.MapCardSummary)
             .ToList();
 
+        var customFields = board
+            .CustomFields.OrderBy(f => f.Position, StringComparer.Ordinal)
+            .Select(f => new BoardCustomFieldDto(
+                f.Id,
+                f.BoardId,
+                f.Name,
+                f.FieldType,
+                KanbanAccessHelper.DeserializeFieldOptions(f.OptionsJson),
+                f.ShowOnCardFace,
+                f.Position,
+                f.CreatedAt,
+                f.ModifiedAt
+            ))
+            .ToList();
+
+        var rawSavedViews = await dbContext
+            .SavedBoardViews.AsNoTracking()
+            .Include(v => v.CreatedByUser)
+            .Where(v => v.BoardId == boardId && (v.IsShared || v.CreatedByUserId == userId))
+            .ToListAsync(cancellationToken);
+
+        var savedViews = rawSavedViews
+            .OrderByDescending(v => v.IsShared)
+            .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(v => new SavedBoardViewDto(
+                v.Id,
+                v.BoardId,
+                v.CreatedByUserId,
+                v.CreatedByUser.Username,
+                v.Name,
+                v.ViewMode,
+                v.FilterJson,
+                v.IsShared,
+                v.CreatedAt,
+                v.ModifiedAt
+            ))
+            .ToList();
+
         return new BoardDetailDto(
             board.Id,
             board.Title,
@@ -321,7 +362,9 @@ public sealed class BoardService(
             columns,
             swimlanes,
             labels,
-            mappedCards
+            mappedCards,
+            customFields,
+            savedViews
         );
     }
 
@@ -720,6 +763,26 @@ public sealed class BoardService(
             .CardActivities.Where(a => a.BoardId == boardId)
             .ToListAsync(cancellationToken);
         dbContext.CardActivities.RemoveRange(activities);
+
+        var customFieldValues = await dbContext
+            .CardCustomFieldValues.Where(v => v.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardCustomFieldValues.RemoveRange(customFieldValues);
+
+        var timeEntries = await dbContext
+            .CardTimeEntries.Where(t => t.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardTimeEntries.RemoveRange(timeEntries);
+
+        var customFields = await dbContext
+            .BoardCustomFields.Where(f => f.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardCustomFields.RemoveRange(customFields);
+
+        var savedViews = await dbContext
+            .SavedBoardViews.Where(v => v.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.SavedBoardViews.RemoveRange(savedViews);
 
         if (cardIds.Count > 0)
         {

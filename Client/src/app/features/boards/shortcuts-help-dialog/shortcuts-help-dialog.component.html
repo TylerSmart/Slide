@@ -1,0 +1,35 @@
+<div class="dialog-shell" data-testid="shortcuts-help-dialog">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>keyboard</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">Keyboard Shortcuts</h2>
+        <p class="dialog-subtitle">Navigate and triage boards without leaving your keyboard.</p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close()"
+      aria-label="Close shortcuts dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <mat-dialog-content class="dialog-content shortcuts-list">
+    @for (item of shortcuts; track item.keys) {
+      <div class="shortcut-row">
+        <kbd class="shortcut-kbd">{{ item.keys }}</kbd>
+        <span class="shortcut-desc">{{ item.description }}</span>
+      </div>
+    }
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button mat-flat-button color="primary" type="button" (click)="dialogRef.close()">Close</button>
+  </mat-dialog-actions>
+</div>

@@ -57,4 +57,13 @@ public sealed class Board : IAuditable
     public ICollection<CardAttachment> Attachments { get; set; } = new List<CardAttachment>();
 
     public ICollection<CardLink> CardLinks { get; set; } = new List<CardLink>();
+
+    public ICollection<BoardCustomField> CustomFields { get; set; } = new List<BoardCustomField>();
+
+    public ICollection<CardCustomFieldValue> CustomFieldValues { get; set; } =
+        new List<CardCustomFieldValue>();
+
+    public ICollection<CardTimeEntry> TimeEntries { get; set; } = new List<CardTimeEntry>();
+
+    public ICollection<SavedBoardView> SavedViews { get; set; } = new List<SavedBoardView>();
 }

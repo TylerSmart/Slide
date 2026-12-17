@@ -30,6 +30,39 @@
       </div>
 
       <div class="toolbar-right">
+        <div class="view-switcher" role="group" aria-label="Workspace view">
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active-view-btn]="viewMode() === 'board'"
+            (click)="viewMode.set('board')"
+            data-testid="view-mode-board"
+          >
+            <mat-icon>view_kanban</mat-icon>
+            <span>Board</span>
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active-view-btn]="viewMode() === 'list'"
+            (click)="viewMode.set('list')"
+            data-testid="view-mode-list"
+          >
+            <mat-icon>table_rows</mat-icon>
+            <span>List</span>
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active-view-btn]="viewMode() === 'calendar'"
+            (click)="viewMode.set('calendar')"
+            data-testid="view-mode-calendar"
+          >
+            <mat-icon>calendar_month</mat-icon>
+            <span>Calendar</span>
+          </button>
+        </div>
+
         <mat-form-field appearance="outline" class="card-search-field" subscriptSizing="dynamic">
           <mat-icon matPrefix>search</mat-icon>
           <mat-label>Filter cards</mat-label>
@@ -41,6 +74,130 @@
             data-testid="card-filter-input"
           />
         </mat-form-field>
+
+        <button
+          mat-stroked-button
+          type="button"
+          [matMenuTriggerFor]="filterMenu"
+          [class.active-view-btn]="hasActiveFilters()"
+          data-testid="filters-menu-btn"
+        >
+          <mat-icon>filter_list</mat-icon>
+          <span>Filter</span>
+        </button>
+        <mat-menu #filterMenu="matMenu">
+          <button mat-menu-item [matMenuTriggerFor]="filterPriorityMenu">
+            <mat-icon>flag</mat-icon>
+            <span>Priority</span>
+          </button>
+          <button mat-menu-item [matMenuTriggerFor]="filterDueMenu">
+            <mat-icon>event</mat-icon>
+            <span>Due State</span>
+          </button>
+          @if (b.labels.length > 0) {
+            <button mat-menu-item [matMenuTriggerFor]="filterLabelMenu">
+              <mat-icon>label</mat-icon>
+              <span>Label</span>
+            </button>
+          }
+          @if (b.members.length > 0) {
+            <button mat-menu-item [matMenuTriggerFor]="filterAssigneeMenu">
+              <mat-icon>person</mat-icon>
+              <span>Assignee</span>
+            </button>
+          }
+          @if (hasActiveFilters()) {
+            <button mat-menu-item (click)="clearFilters()">
+              <mat-icon>clear_all</mat-icon>
+              <span>Clear Filters</span>
+            </button>
+          }
+        </mat-menu>
+        <mat-menu #filterPriorityMenu="matMenu">
+          <button mat-menu-item (click)="filterPriority.set(null)">Any Priority</button>
+          <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Urgent)">
+            Urgent
+          </button>
+          <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.High)">
+            High
+          </button>
+          <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Medium)">
+            Medium
+          </button>
+          <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Low)">Low</button>
+        </mat-menu>
+        <mat-menu #filterDueMenu="matMenu">
+          <button mat-menu-item (click)="filterDueState.set('all')">Any Date</button>
+          <button mat-menu-item (click)="filterDueState.set('overdue')">Overdue</button>
+          <button mat-menu-item (click)="filterDueState.set('dueSoon')">Due Next 7 Days</button>
+          <button mat-menu-item (click)="filterDueState.set('unscheduled')">Unscheduled</button>
+        </mat-menu>
+        <mat-menu #filterLabelMenu="matMenu">
+          <button mat-menu-item (click)="filterLabelId.set(null)">Any Label</button>
+          @for (lbl of b.labels; track lbl.id) {
+            <button mat-menu-item (click)="filterLabelId.set(lbl.id)">{{ lbl.name }}</button>
+          }
+        </mat-menu>
+        <mat-menu #filterAssigneeMenu="matMenu">
+          <button mat-menu-item (click)="filterAssigneeId.set(null)">Anyone</button>
+          @for (m of b.members; track m.userId) {
+            <button mat-menu-item (click)="filterAssigneeId.set(m.userId)">{{ m.username }}</button>
+          }
+        </mat-menu>
+
+        <button
+          mat-stroked-button
+          type="button"
+          [matMenuTriggerFor]="savedViewsMenu"
+          data-testid="saved-views-trigger"
+        >
+          <mat-icon>bookmarks</mat-icon>
+          <span>Views ({{ b.savedViews.length }})</span>
+        </button>
+        <mat-menu #savedViewsMenu="matMenu">
+          <button
+            mat-menu-item
+            (click)="showSaveViewComposer.set(!showSaveViewComposer())"
+            data-testid="open-save-view-btn"
+          >
+            <mat-icon>add_circle</mat-icon>
+            <span>Save Current View...</span>
+          </button>
+          @for (sv of b.savedViews; track sv.id) {
+            <div class="saved-view-menu-item">
+              <button
+                mat-menu-item
+                (click)="applySavedView(sv)"
+                [attr.data-testid]="'apply-saved-view-' + sv.name"
+              >
+                <mat-icon>{{ sv.isShared ? 'public' : 'person' }}</mat-icon>
+                <span>{{ sv.name }}</span>
+              </button>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="$event.stopPropagation(); deleteSavedView(sv)"
+                [attr.aria-label]="'Delete view ' + sv.name"
+                data-testid="delete-saved-view-btn"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+          }
+        </mat-menu>
+
+        @if (canEdit()) {
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active-view-btn]="selectionMode()"
+            (click)="toggleSelectionMode()"
+            data-testid="toggle-select-mode-btn"
+          >
+            <mat-icon>checklist</mat-icon>
+            <span>{{ selectionMode() ? 'Selecting' : 'Select' }}</span>
+          </button>
+        }
 
         <button
           mat-stroked-button
@@ -138,6 +295,29 @@
           <span>Labels</span>
         </button>
 
+        @if (isOwner()) {
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="openCustomFieldManager()"
+            data-testid="manage-custom-fields-btn"
+          >
+            <mat-icon>tune</mat-icon>
+            <span>Fields</span>
+          </button>
+        }
+
+        <button
+          mat-icon-button
+          type="button"
+          (click)="openShortcutsHelp()"
+          aria-label="Keyboard shortcuts"
+          matTooltip="Keyboard shortcuts (?)"
+          data-testid="shortcuts-help-btn"
+        >
+          <mat-icon>keyboard</mat-icon>
+        </button>
+
         <button
           mat-stroked-button
           type="button"
@@ -187,6 +367,176 @@
       </div>
     </header>
 
+    @if (showSaveViewComposer()) {
+      <section class="save-view-bar" data-testid="save-view-composer">
+        <mat-form-field appearance="outline" class="save-view-input" subscriptSizing="dynamic">
+          <mat-label>Saved view name</mat-label>
+          <input
+            matInput
+            [value]="newSavedViewName()"
+            (input)="newSavedViewName.set($any($event.target).value)"
+            (keydown.enter)="$event.preventDefault(); saveCurrentView()"
+            placeholder="e.g. High Priority Sprint"
+            data-testid="save-view-name-input"
+          />
+        </mat-form-field>
+        @if (canEdit()) {
+          <mat-checkbox
+            [checked]="newSavedViewShared()"
+            (change)="newSavedViewShared.set($event.checked)"
+            data-testid="save-view-shared-checkbox"
+          >
+            Share with board
+          </mat-checkbox>
+        }
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="!newSavedViewName().trim() || savedViewBusy()"
+          (click)="saveCurrentView()"
+          data-testid="save-view-submit-btn"
+        >
+          Save View
+        </button>
+        <button mat-button type="button" (click)="showSaveViewComposer.set(false)">Cancel</button>
+      </section>
+    }
+
+    @if (canEdit() && (selectionMode() || selectedCount() > 0)) {
+      <section
+        class="bulk-action-bar"
+        role="region"
+        aria-label="Bulk actions"
+        data-testid="bulk-action-bar"
+      >
+        <span class="bulk-count" data-testid="bulk-selected-count">
+          {{ selectedCount() }} selected
+        </span>
+
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="selectedCount() === 0 || bulkBusy()"
+          [matMenuTriggerFor]="bulkMoveMenu"
+          data-testid="bulk-move-menu-btn"
+        >
+          Move To
+        </button>
+        <mat-menu #bulkMoveMenu="matMenu">
+          @for (col of orderedColumns(); track col.id) {
+            <button
+              mat-menu-item
+              (click)="runBulkMove(col.id)"
+              [attr.data-testid]="'bulk-move-col-' + col.title"
+            >
+              {{ col.title }}
+            </button>
+          }
+        </mat-menu>
+
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="selectedCount() === 0 || bulkBusy()"
+          [matMenuTriggerFor]="bulkPriorityMenu"
+          data-testid="bulk-priority-menu-btn"
+        >
+          Priority
+        </button>
+        <mat-menu #bulkPriorityMenu="matMenu">
+          <button
+            mat-menu-item
+            (click)="runBulkPriority(cardPriorityConstants.Urgent)"
+            data-testid="bulk-prio-urgent"
+          >
+            Urgent
+          </button>
+          <button
+            mat-menu-item
+            (click)="runBulkPriority(cardPriorityConstants.High)"
+            data-testid="bulk-prio-high"
+          >
+            High
+          </button>
+          <button
+            mat-menu-item
+            (click)="runBulkPriority(cardPriorityConstants.Medium)"
+            data-testid="bulk-prio-medium"
+          >
+            Medium
+          </button>
+          <button
+            mat-menu-item
+            (click)="runBulkPriority(cardPriorityConstants.Low)"
+            data-testid="bulk-prio-low"
+          >
+            Low
+          </button>
+          <button mat-menu-item (click)="runBulkPriority(cardPriorityConstants.None)">None</button>
+        </mat-menu>
+
+        @if (b.labels.length > 0) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="selectedCount() === 0 || bulkBusy()"
+            [matMenuTriggerFor]="bulkLabelMenu"
+            data-testid="bulk-label-menu-btn"
+          >
+            Label
+          </button>
+          <mat-menu #bulkLabelMenu="matMenu">
+            @for (lbl of b.labels; track lbl.id) {
+              <button mat-menu-item (click)="runBulkAddLabel(lbl.id)">{{ lbl.name }}</button>
+            }
+          </mat-menu>
+        }
+
+        @if (b.members.length > 0) {
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="selectedCount() === 0 || bulkBusy()"
+            [matMenuTriggerFor]="bulkAssignMenu"
+            data-testid="bulk-assign-menu-btn"
+          >
+            Assign
+          </button>
+          <mat-menu #bulkAssignMenu="matMenu">
+            @for (m of b.members; track m.userId) {
+              <button mat-menu-item (click)="runBulkAddAssignee(m.userId)">{{ m.username }}</button>
+            }
+          </mat-menu>
+        }
+
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="selectedCount() === 0 || bulkBusy()"
+          (click)="runBulkArchive()"
+          data-testid="bulk-archive-btn"
+        >
+          Archive
+        </button>
+
+        <button
+          mat-button
+          color="warn"
+          type="button"
+          [disabled]="selectedCount() === 0 || bulkBusy()"
+          (click)="runBulkDelete()"
+          data-testid="bulk-delete-btn"
+        >
+          Delete
+        </button>
+
+        <button mat-button type="button" (click)="clearSelection()" data-testid="bulk-clear-btn">
+          Cancel
+        </button>
+      </section>
+    }
+
     @if (showArchivePanel()) {
       <section class="archive-drawer" aria-label="Archived cards">
         <div class="archive-drawer-header">
@@ -227,7 +577,27 @@
       </section>
     }
 
-    @if (groupBy() === 'none') {
+    @if (viewMode() === 'list') {
+      <app-board-list-view
+        [board]="b"
+        [cards]="filteredCards()"
+        [canEdit]="canEdit()"
+        [selectionMode]="selectionMode()"
+        [selectedCardIds]="selectedCardIds()"
+        (openCard)="openLinkedCard($event)"
+        (toggleCardSelection)="toggleCardSelection($event.cardId, $event.shiftKey)"
+        (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
+        (inlineUpdateCard)="onInlineCardUpdate($event)"
+      ></app-board-list-view>
+    } @else if (viewMode() === 'calendar') {
+      <app-board-calendar-view
+        [board]="b"
+        [cards]="filteredCards()"
+        [canEdit]="canEdit()"
+        (openCard)="openLinkedCard($event)"
+        (rescheduleCard)="onCalendarReschedule($event)"
+      ></app-board-calendar-view>
+    } @else if (groupBy() === 'none') {
       <!-- Mobile Column Pager Tabs (shown < 768px) -->
       @if (orderedColumns().length > 0) {
         <div class="mobile-column-tabs" role="tablist" aria-label="Board columns">
@@ -352,10 +722,12 @@
                     class="kanban-card"
                     [class.density-compact]="density() === cardDensityConstants.Compact"
                     [class.density-detailed]="density() === cardDensityConstants.Detailed"
+                    [class.is-selected]="selectedCardIds().has(card.id)"
                     cdkDrag
                     [cdkDragData]="card"
                     [cdkDragDisabled]="!canEdit()"
                     data-testid="kanban-card"
+                    [attr.data-card-key]="card.cardKey"
                   >
                     @if (
                       card.coverAttachmentId &&
@@ -377,6 +749,16 @@
                     }
 
                     <div class="card-top-row">
+                      @if (selectionMode() || selectedCardIds().has(card.id)) {
+                        <mat-checkbox
+                          class="card-select-cb"
+                          [checked]="selectedCardIds().has(card.id)"
+                          (click)="$event.stopPropagation()"
+                          (change)="toggleCardSelection(card.id)"
+                          [attr.aria-label]="'Select ' + card.cardKey"
+                          [attr.data-testid]="'card-select-' + card.cardKey"
+                        ></mat-checkbox>
+                      }
                       <span class="card-key">{{ card.cardKey }}</span>
                       @if (card.isBlocked) {
                         <span class="blocked-badge" data-testid="card-blocked-badge">
@@ -436,6 +818,7 @@
                     <a
                       class="card-title-link"
                       [routerLink]="['/boards', b.id, 'cards', card.cardKey]"
+                      (click)="onCardClick($event, card)"
                     >
                       {{ card.title }}
                     </a>
@@ -489,6 +872,12 @@
                         ) {
                           <span class="meta-badge">{{ card.storyPoints }} pts</span>
                         }
+                        @if (card.totalTrackedSeconds > 0) {
+                          <span class="meta-badge" data-testid="card-tracked-time-chip">
+                            <mat-icon>schedule</mat-icon>
+                            <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
+                          </span>
+                        }
                         @if (card.assignees.length > 0) {
                           <span class="assignee-stack">
                             @for (a of card.assignees; track a.userId) {
@@ -499,6 +888,18 @@
                           </span>
                         }
                       </div>
+                      @if (
+                        density() === cardDensityConstants.Detailed &&
+                        visibleFaceCustomFields(card).length > 0
+                      ) {
+                        <div class="card-face-custom-fields">
+                          @for (cf of visibleFaceCustomFields(card); track cf.name) {
+                            <span class="cf-face-pill" data-testid="card-face-custom-field">
+                              <strong>{{ cf.name }}:</strong> {{ cf.value }}
+                            </span>
+                          }
+                        </div>
+                      }
                     }
                   </article>
                 }

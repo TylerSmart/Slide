@@ -374,4 +374,18 @@ public sealed class CardsController(ICardService cardService) : KanbanController
             );
             return NoContent();
         });
+
+    [HttpPost("bulk")]
+    [ProducesResponseType(typeof(BulkCardActionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> BulkAction(
+        Guid boardId,
+        [FromBody] BulkCardActionRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await cardService.BulkActionAsync(userId, boardId, request, cancellationToken))
+        );
 }

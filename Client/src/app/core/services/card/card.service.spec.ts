@@ -40,6 +40,9 @@ describe('CardService', () => {
     links: [],
     createdAt: '2026-12-17T00:00:00Z',
     modifiedAt: '2026-12-17T00:00:00Z',
+    customFieldValues: [],
+    timeEntries: [],
+    totalTrackedSeconds: 0,
   };
 
   beforeEach(() => {
