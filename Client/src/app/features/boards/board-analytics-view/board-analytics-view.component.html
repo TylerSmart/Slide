@@ -1,0 +1,202 @@
+<section class="analytics-container" data-testid="board-analytics-view">
+  <header class="analytics-controls">
+    <div class="controls-title">
+      <h2>Flow Analytics</h2>
+      <p>Lead time, cycle time, throughput, and cumulative flow across recent work.</p>
+    </div>
+
+    <div class="controls-actions">
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="window-select">
+        <mat-label>Window</mat-label>
+        <mat-select
+          [value]="windowDays()"
+          (selectionChange)="windowDays.set($event.value)"
+          data-testid="analytics-window-select"
+        >
+          <mat-option [value]="7">Last 7 days</mat-option>
+          <mat-option [value]="30">Last 30 days</mat-option>
+          <mat-option [value]="90">Last 90 days</mat-option>
+        </mat-select>
+      </mat-form-field>
+
+      <mat-button-toggle-group
+        [value]="weightMode()"
+        (change)="weightMode.set($event.value)"
+        aria-label="Analytics metric weight"
+        data-testid="analytics-weight-toggle"
+      >
+        <mat-button-toggle value="cards">Card Count</mat-button-toggle>
+        <mat-button-toggle value="points">Story Points</mat-button-toggle>
+      </mat-button-toggle-group>
+    </div>
+  </header>
+
+  @if (loading() && !analytics()) {
+    <div class="analytics-loading">
+      <mat-spinner diameter="32"></mat-spinner>
+      <span>Computing flow metrics...</span>
+    </div>
+  } @else if (errorMessage(); as error) {
+    <div class="analytics-error" role="alert">{{ error }}</div>
+  } @else if (analytics(); as data) {
+    <div class="kpi-grid" data-testid="analytics-kpi-grid">
+      <article class="kpi-card">
+        <span class="kpi-label">Avg Cycle Time</span>
+        <strong class="kpi-value">{{ formatHours(data.averageCycleTimeHours) }}</strong>
+        <span class="kpi-sub">Median: {{ formatHours(data.medianCycleTimeHours) }}</span>
+      </article>
+
+      <article class="kpi-card">
+        <span class="kpi-label">Avg Lead Time</span>
+        <strong class="kpi-value">{{ formatHours(data.averageLeadTimeHours) }}</strong>
+        <span class="kpi-sub">Median: {{ formatHours(data.medianLeadTimeHours) }}</span>
+      </article>
+
+      <article class="kpi-card">
+        <span class="kpi-label">Completed ({{ data.windowDays }}d)</span>
+        <strong class="kpi-value">
+          @if (weightMode() === 'points') {
+            {{ data.completedInWindowPoints }} pts
+          } @else {
+            {{ data.completedInWindowCount }}
+          }
+        </strong>
+        <span class="kpi-sub">
+          {{ data.completedInWindowCount }} cards · {{ data.completedInWindowPoints }} pts
+        </span>
+      </article>
+
+      <article class="kpi-card">
+        <span class="kpi-label">Open &amp; Risk</span>
+        <strong class="kpi-value">
+          @if (weightMode() === 'points') {
+            {{ data.activeStoryPoints }} pts
+          } @else {
+            {{ data.activeCardCount }}
+          }
+        </strong>
+        <span class="kpi-sub">
+          {{ data.blockedCardCount }} blocked · {{ data.overdueCardCount }} overdue
+        </span>
+      </article>
+    </div>
+
+    <div class="charts-grid">
+      <section class="chart-card">
+        <div class="chart-card-header">
+          <h3>Cumulative Flow Diagram</h3>
+          <div class="cfd-legend">
+            <span class="legend-item"><i class="dot done"></i> Done</span>
+            <span class="legend-item"><i class="dot active"></i> Active</span>
+            <span class="legend-item"><i class="dot backlog"></i> Backlog</span>
+          </div>
+        </div>
+
+        @if (cfdPaths(); as paths) {
+          <svg
+            viewBox="0 0 640 205"
+            class="flow-svg"
+            role="img"
+            aria-label="Cumulative flow diagram"
+            data-testid="analytics-cfd-chart"
+          >
+            <line x1="24" y1="180" x2="616" y2="180" class="axis-line" />
+            <polygon [attr.points]="paths.backlogPolygon" class="area-backlog" />
+            <polygon [attr.points]="paths.activePolygon" class="area-active" />
+            <polygon [attr.points]="paths.donePolygon" class="area-done" />
+            <text x="24" y="198" class="axis-label">{{ paths.startLabel }}</text>
+            <text x="616" y="198" text-anchor="end" class="axis-label">{{ paths.endLabel }}</text>
+          </svg>
+        } @else {
+          <p class="chart-empty">No card history in window.</p>
+        }
+      </section>
+
+      <section class="chart-card">
+        <div class="chart-card-header">
+          <h3>Weekly Throughput</h3>
+          <span class="chart-sub">
+            {{ weightMode() === 'points' ? 'Story Points / Week' : 'Cards / Week' }}
+          </span>
+        </div>
+
+        @if (throughputBars().length > 0) {
+          <svg
+            viewBox="0 0 640 205"
+            class="flow-svg"
+            role="img"
+            aria-label="Weekly throughput bar chart"
+            data-testid="analytics-throughput-chart"
+          >
+            <line x1="24" y1="174" x2="616" y2="174" class="axis-line" />
+            @for (bar of throughputBars(); track bar.label) {
+              <rect
+                [attr.x]="bar.x"
+                [attr.y]="bar.y"
+                [attr.width]="bar.width"
+                [attr.height]="bar.height"
+                rx="4"
+                class="throughput-bar"
+              />
+              @if (bar.value > 0) {
+                <text
+                  [attr.x]="bar.x + bar.width / 2"
+                  [attr.y]="bar.y - 4"
+                  text-anchor="middle"
+                  class="bar-value"
+                >
+                  {{ bar.value }}
+                </text>
+              }
+              <text
+                [attr.x]="bar.x + bar.width / 2"
+                y="192"
+                text-anchor="middle"
+                class="axis-label"
+              >
+                {{ bar.label }}
+              </text>
+            }
+          </svg>
+        } @else {
+          <p class="chart-empty">No throughput weeks yet.</p>
+        }
+      </section>
+    </div>
+
+    <section class="chart-card" data-testid="analytics-column-distribution">
+      <div class="chart-card-header">
+        <h3>Current Column Distribution</h3>
+      </div>
+
+      <div class="dist-list">
+        @for (col of data.columnDistribution; track col.columnId) {
+          <div class="dist-row" [class.over-wip]="col.isOverWip">
+            <div class="dist-meta">
+              <span class="dist-name">{{ col.title }}</span>
+              <span class="dist-value">
+                @if (weightMode() === 'points') {
+                  {{ col.storyPoints }} pts
+                } @else {
+                  {{ col.cardCount }} card(s)
+                }
+                @if (col.wipLimit !== null) {
+                  · WIP {{ col.cardCount }}/{{ col.wipLimit }}
+                }
+              </span>
+            </div>
+            <div class="dist-track">
+              <div
+                class="dist-fill"
+                [style.width.%]="columnPercentage(col.cardCount, col.storyPoints)"
+                [style.background-color]="
+                  col.isOverWip ? 'var(--mat-sys-error)' : col.color || 'var(--mat-sys-primary)'
+                "
+              ></div>
+            </div>
+          </div>
+        }
+      </div>
+    </section>
+  }
+</section>

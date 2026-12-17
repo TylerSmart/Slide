@@ -77,6 +77,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UserNotificationPreference> UserNotificationPreferences =>
         Set<UserNotificationPreference>();
 
+    public DbSet<UserCalendarFeedToken> UserCalendarFeedTokens => Set<UserCalendarFeedToken>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

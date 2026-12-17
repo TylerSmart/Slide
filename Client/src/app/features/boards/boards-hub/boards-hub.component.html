@@ -25,6 +25,15 @@
         <span>From Template</span>
       </button>
       <button
+        mat-stroked-button
+        type="button"
+        (click)="openImportJsonBoard()"
+        data-testid="import-json-board-btn"
+      >
+        <mat-icon>upload_file</mat-icon>
+        <span>Import JSON</span>
+      </button>
+      <button
         mat-flat-button
         color="primary"
         type="button"

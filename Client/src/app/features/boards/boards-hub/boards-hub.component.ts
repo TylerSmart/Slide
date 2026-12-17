@@ -21,6 +21,7 @@ import {
 import { BoardService } from '../../../core/services/board/board.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
+import { BoardJsonImportDialogComponent } from '../board-json-import-dialog/board-json-import-dialog.component';
 import { BoardTemplatePickerDialogComponent } from '../board-template-picker-dialog/board-template-picker-dialog.component';
 import { FolderDialogComponent } from '../folder-dialog/folder-dialog.component';
 
@@ -165,6 +166,23 @@ export class BoardsHubComponent implements OnInit {
   protected openCreateFromTemplate(defaultFolderId: string | null = null): void {
     const ref = this.dialog.open(BoardTemplatePickerDialogComponent, {
       width: '680px',
+      maxWidth: '95vw',
+      data: {
+        folders: this.folders(),
+        defaultFolderId,
+      },
+    });
+
+    ref.afterClosed().subscribe((created?: BoardDetailDto) => {
+      if (created?.id) {
+        void this.router.navigate(['/boards', created.id]);
+      }
+    });
+  }
+
+  protected openImportJsonBoard(defaultFolderId: string | null = null): void {
+    const ref = this.dialog.open(BoardJsonImportDialogComponent, {
+      width: '640px',
       maxWidth: '95vw',
       data: {
         folders: this.folders(),

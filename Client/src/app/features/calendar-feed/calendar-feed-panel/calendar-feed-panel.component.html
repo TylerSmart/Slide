@@ -1,0 +1,69 @@
+<section class="ics-card" data-testid="calendar-feed-panel">
+  <div class="ics-header">
+    <div>
+      <h3>iCalendar (.ics) Subscription Feed</h3>
+      <p>
+        Subscribe to assigned due-dated cards in Google Calendar, Apple Calendar, or Outlook using a
+        revocable private link.
+      </p>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <div class="ics-loading">
+      <mat-spinner diameter="20"></mat-spinner>
+      <span>Checking calendar feed...</span>
+    </div>
+  } @else {
+    @if (errorMessage(); as error) {
+      <div class="ics-error" role="alert">{{ error }}</div>
+    }
+
+    @if (status()?.hasToken && fullFeedUrl()) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="ics-url-field">
+        <mat-label>Private .ics Subscription URL</mat-label>
+        <input matInput readonly [value]="fullFeedUrl()" data-testid="ics-feed-url-input" />
+        <button
+          mat-icon-button
+          matSuffix
+          type="button"
+          (click)="copyFeedUrl()"
+          aria-label="Copy .ics URL"
+          data-testid="copy-ics-url-btn"
+        >
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      </mat-form-field>
+    } @else {
+      <p class="ics-empty">No active .ics feed link yet. Generate one to subscribe.</p>
+    }
+
+    <div class="ics-actions">
+      <button
+        mat-stroked-button
+        color="primary"
+        type="button"
+        [disabled]="busy()"
+        (click)="generateOrRotate()"
+        data-testid="generate-ics-token-btn"
+      >
+        <mat-icon>calendar_month</mat-icon>
+        <span>{{ status()?.hasToken ? 'Rotate URL' : 'Generate Private Feed URL' }}</span>
+      </button>
+
+      @if (status()?.hasToken) {
+        <button
+          mat-button
+          color="warn"
+          type="button"
+          [disabled]="busy()"
+          (click)="revoke()"
+          data-testid="revoke-ics-token-btn"
+        >
+          <mat-icon>link_off</mat-icon>
+          <span>Revoke</span>
+        </button>
+      }
+    </div>
+  }
+</section>

@@ -1,0 +1,209 @@
+<h2 mat-dialog-title>Import &amp; Export — {{ board.title }}</h2>
+
+<mat-dialog-content class="portability-content">
+  @if (errorMessage(); as error) {
+    <div class="port-error" role="alert">{{ error }}</div>
+  }
+
+  <mat-tab-group animationDuration="0ms">
+    <mat-tab label="Export Board">
+      <div class="tab-body" data-testid="tab-export">
+        <p class="port-hint">
+          Download a complete Slide JSON backup (columns, labels, custom fields, cards, checklists,
+          comments, links, rules &amp; templates), spreadsheet CSV, or Markdown summary.
+        </p>
+
+        <div class="export-actions">
+          <button
+            mat-stroked-button
+            color="primary"
+            type="button"
+            [disabled]="busy()"
+            (click)="exportFile('json')"
+            data-testid="export-json-btn"
+          >
+            <mat-icon>data_object</mat-icon>
+            <span>Download Slide JSON (.slide.json)</span>
+          </button>
+
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="busy()"
+            (click)="exportFile('csv')"
+            data-testid="export-csv-btn"
+          >
+            <mat-icon>table_chart</mat-icon>
+            <span>Download CSV (.csv)</span>
+          </button>
+
+          <button
+            mat-stroked-button
+            type="button"
+            [disabled]="busy()"
+            (click)="exportFile('markdown')"
+            data-testid="export-md-btn"
+          >
+            <mat-icon>description</mat-icon>
+            <span>Download Markdown (.md)</span>
+          </button>
+        </div>
+      </div>
+    </mat-tab>
+
+    @if (canEdit) {
+      <mat-tab label="CSV Import">
+        <div class="tab-body" data-testid="tab-csv-import">
+          <div class="upload-bar">
+            <label class="file-picker-label">
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                (change)="onCsvFileSelected($event)"
+                data-testid="csv-file-input"
+              />
+              <span>Load .csv file or paste CSV below</span>
+            </label>
+          </div>
+
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-field">
+            <mat-label>CSV Content (with header row)</mat-label>
+            <textarea
+              matInput
+              rows="5"
+              [value]="csvText()"
+              (input)="onCsvInput($any($event.target).value)"
+              placeholder="Title,Column,Priority,Points,Labels&#10;Ship Release,In Progress,High,5,Backend"
+              data-testid="csv-import-textarea"
+            ></textarea>
+          </mat-form-field>
+
+          @if (csvHeaders().length > 0) {
+            <form [formGroup]="csvForm" class="mapping-form" (ngSubmit)="submitCsvImport()">
+              <div class="mapping-grid">
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Title Column *</mat-label>
+                  <mat-select formControlName="titleColumn" data-testid="csv-map-title-select">
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Column / Status</mat-label>
+                  <mat-select
+                    formControlName="columnNameColumn"
+                    data-testid="csv-map-column-select"
+                  >
+                    <mat-option [value]="null">-- Use Default --</mat-option>
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Priority</mat-label>
+                  <mat-select
+                    formControlName="priorityColumn"
+                    data-testid="csv-map-priority-select"
+                  >
+                    <mat-option [value]="null">-- None --</mat-option>
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Story Points</mat-label>
+                  <mat-select
+                    formControlName="storyPointsColumn"
+                    data-testid="csv-map-points-select"
+                  >
+                    <mat-option [value]="null">-- None --</mat-option>
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Labels</mat-label>
+                  <mat-select formControlName="labelsColumn" data-testid="csv-map-labels-select">
+                    <mat-option [value]="null">-- None --</mat-option>
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Description</mat-label>
+                  <mat-select
+                    formControlName="descriptionColumn"
+                    data-testid="csv-map-description-select"
+                  >
+                    <mat-option [value]="null">-- None --</mat-option>
+                    @for (h of csvHeaders(); track h) {
+                      <mat-option [value]="h">{{ h }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Fallback Column</mat-label>
+                  <mat-select formControlName="defaultColumnId">
+                    @for (col of board.columns; track col.id) {
+                      <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              </div>
+
+              <div class="checkbox-row">
+                <mat-checkbox formControlName="createMissingColumns">
+                  Create missing columns automatically
+                </mat-checkbox>
+                <mat-checkbox formControlName="createMissingLabels">
+                  Create missing labels automatically
+                </mat-checkbox>
+              </div>
+
+              <div class="submit-row">
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="submit"
+                  [disabled]="busy() || csvForm.invalid"
+                  data-testid="csv-import-submit-btn"
+                >
+                  @if (busy()) {
+                    <span>Importing...</span>
+                  } @else {
+                    <span>Import Cards from CSV</span>
+                  }
+                </button>
+              </div>
+            </form>
+          }
+
+          @if (importResult(); as res) {
+            <div class="port-result" data-testid="csv-import-result">
+              Imported <strong>{{ res.importedCardCount }}</strong> card(s) ·
+              {{ res.createdColumnCount }} new column(s) · {{ res.createdLabelCount }} new label(s)
+              · {{ res.skippedRowCount }} skipped.
+            </div>
+          }
+        </div>
+      </mat-tab>
+    }
+  </mat-tab-group>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" (click)="close()" data-testid="close-portability-dialog">
+    Done
+  </button>
+</mat-dialog-actions>

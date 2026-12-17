@@ -1,7 +1,7 @@
 # Phase 05: Flow Analytics, Data Portability & iCalendar Feeds
 
 > **Branch:** `feature/phase-05-flow-analytics-portability-and-icalendar`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **PRD Reference:** `docs/prd.md` — Sections 4.7.4 & 4.9
 > **Target Execution:** Vertical slice across `Core/`, `Data/`, `API/`, Backend Tests, Angular UI, Unit Tests, and Playwright E2E, merged into `main` on completion.
 
@@ -26,10 +26,10 @@
 
 ## 2. Verification Checklist
 
-- [ ] Phase 05 branch & plan blueprint committed
-- [ ] Core analytics, portability, and iCalendar contracts & pure calculators covered by `Core.UnitTests`
-- [ ] `UserCalendarFeedToken` EF entity/configuration/migration + Data services implemented
-- [ ] Thin controllers (`BoardAnalyticsController`, `BoardPortabilityController`, `CalendarFeedController`) & `API.IntegrationTests` passing
-- [ ] Angular UI (`BoardAnalyticsViewComponent`, `BoardPortabilityDialogComponent`, `BoardJsonImportDialogComponent`, `CalendarFeedPanelComponent`), ESLint, Prettier, Vitest & production build passing
-- [ ] Playwright E2E (`AnalyticsPortabilityAndCalendarE2ETests`) and all 5 suites passing (0 failures, 0 skips)
-- [ ] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`
+- [x] Phase 05 branch & plan blueprint committed
+- [x] Core analytics, portability, and iCalendar contracts & pure calculators covered by `Core.UnitTests`
+- [x] `UserCalendarFeedToken` EF entity/configuration/migration + Data services implemented
+- [x] Thin controllers (`BoardAnalyticsController`, `BoardPortabilityController`, `CalendarFeedController`) & `API.IntegrationTests` passing
+- [x] Angular UI (`BoardAnalyticsViewComponent`, `BoardPortabilityDialogComponent`, `BoardJsonImportDialogComponent`, `CalendarFeedPanelComponent`), ESLint, Prettier, Vitest & production build passing
+- [x] Playwright E2E (`AnalyticsPortabilityAndCalendarE2ETests`) and all 5 suites passing (0 failures, 0 skips)
+- [x] Blueprint marked `[x]` Completed, committed, and merged `--no-ff` into `main`

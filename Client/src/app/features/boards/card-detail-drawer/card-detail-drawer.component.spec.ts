@@ -186,4 +186,22 @@ describe('CardDetailDrawerComponent', () => {
     );
     expect(updatedSpy).toHaveBeenCalledWith(updatedCard);
   });
+
+  it('handles numeric and null storyPoints emitted by number input', () => {
+    const updatedCard = { ...mockCard, storyPoints: 5 };
+    mockCardService.updateCard.mockReturnValue(of(updatedCard));
+
+    component['form'].controls.storyPoints.setValue(5);
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="save-card-btn"]') as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.updateCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({ storyPoints: 5 }),
+    );
+  });
 });

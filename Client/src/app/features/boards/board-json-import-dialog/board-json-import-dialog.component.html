@@ -1,0 +1,83 @@
+<h2 mat-dialog-title>Import Board from Slide JSON</h2>
+
+<mat-dialog-content class="json-import-content">
+  @if (errorMessage(); as error) {
+    <div class="json-error" role="alert">{{ error }}</div>
+  }
+
+  <div class="upload-bar">
+    <label class="file-picker-label">
+      <input
+        type="file"
+        accept=".json,application/json"
+        (change)="onFileSelected($event)"
+        data-testid="json-file-input"
+      />
+      <span>Select .slide.json file or paste backup JSON below</span>
+    </label>
+  </div>
+
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-field">
+    <mat-label>Slide Board JSON Backup</mat-label>
+    <textarea
+      matInput
+      rows="6"
+      [value]="jsonText()"
+      (input)="jsonText.set($any($event.target).value)"
+      placeholder='{"schemaVersion":"1.0","title":"..."}'
+      data-testid="json-import-textarea"
+    ></textarea>
+  </mat-form-field>
+
+  <form [formGroup]="form" class="override-grid" (ngSubmit)="submit()">
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Title Override (optional)</mat-label>
+      <input
+        matInput
+        formControlName="titleOverride"
+        maxlength="160"
+        data-testid="json-import-title-input"
+      />
+    </mat-form-field>
+
+    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+      <mat-label>Key Prefix Override (optional)</mat-label>
+      <input
+        matInput
+        formControlName="keyPrefixOverride"
+        maxlength="10"
+        data-testid="json-import-prefix-input"
+      />
+    </mat-form-field>
+
+    @if (folders.length > 0) {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Folder</mat-label>
+        <mat-select formControlName="folderId">
+          <mat-option [value]="null">No Folder</mat-option>
+          @for (folder of folders; track folder.id) {
+            <mat-option [value]="folder.id">{{ folder.name }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+  </form>
+</mat-dialog-content>
+
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancel</button>
+  <button
+    mat-flat-button
+    color="primary"
+    type="button"
+    [disabled]="submitting() || !jsonText().trim()"
+    (click)="submit()"
+    data-testid="json-import-submit-btn"
+  >
+    @if (submitting()) {
+      <span>Importing...</span>
+    } @else {
+      <span>Import Board</span>
+    }
+  </button>
+</mat-dialog-actions>
