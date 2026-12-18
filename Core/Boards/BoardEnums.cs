@@ -78,6 +78,7 @@ public enum CardRecurrenceMode
 {
     AfterCompletion = 0,
     FixedSchedule = 1,
+    ImmediateOnCompletion = 2,
 }
 
 public enum CustomFieldType

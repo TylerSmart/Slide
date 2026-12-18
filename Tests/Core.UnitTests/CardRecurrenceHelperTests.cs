@@ -246,4 +246,51 @@ public sealed class CardRecurrenceHelperTests
             CardRecurrenceHelper.CalculateRequeuedDueDate(offsetTimestamp)
         );
     }
+
+    [TestMethod]
+    public void CalculateAdvanceDueDate_AdvancesByCadenceAtMiddayUtc()
+    {
+        var completedAt = new DateTimeOffset(2026, 12, 18, 22, 30, 0, TimeSpan.Zero);
+
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Daily,
+                1,
+                completedAt
+            )
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Weekly,
+                7,
+                completedAt
+            )
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2027, 1, 1, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Biweekly,
+                14,
+                completedAt
+            )
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2027, 1, 18, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                completedAt
+            )
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.CustomDays,
+                10,
+                completedAt
+            )
+        );
+    }
 }

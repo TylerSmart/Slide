@@ -1,5 +1,10 @@
-import { CardRecurrenceFrequencies, BoardFeatureSettingsDto } from '../models/board.models';
 import {
+  BoardFeatureSettingsDto,
+  CardRecurrenceFrequencies,
+  CardRecurrenceModes,
+} from '../models/board.models';
+import {
+  CARD_RECURRENCE_MODE_OPTIONS,
   DEFAULT_BOARD_FEATURES,
   DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   DEFAULT_RESOLUTION_OPTIONS,
@@ -67,6 +72,12 @@ describe('board-features utilities', () => {
     expect(formatRequeueCountdown('2026-12-18T11:30:00Z', nowMs)).toBe('due now');
     expect(formatRequeueCountdown('2026-12-18T17:00:00Z', nowMs)).toBe('in 5h');
     expect(formatRequeueCountdown('2026-12-25T12:00:00Z', nowMs)).toBe('in 7d');
+
+    expect(
+      CARD_RECURRENCE_MODE_OPTIONS.some(
+        (m) => m.value === CardRecurrenceModes.ImmediateOnCompletion,
+      ),
+    ).toBe(true);
   });
 
   it('resolveResolutionOptions, isDuplicateResolution, and resolutionTone behave cleanly', () => {

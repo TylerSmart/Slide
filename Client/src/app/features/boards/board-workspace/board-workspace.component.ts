@@ -1595,9 +1595,11 @@ export class BoardWorkspaceComponent implements OnInit {
       return '';
     }
     const modeText =
-      card.recurrenceMode === CardRecurrenceModes.FixedSchedule
-        ? 'Fixed calendar schedule'
-        : 'Requeues after Done';
+      card.recurrenceMode === CardRecurrenceModes.ImmediateOnCompletion
+        ? 'Creates next card on Done'
+        : card.recurrenceMode === CardRecurrenceModes.FixedSchedule
+          ? 'Fixed calendar schedule'
+          : 'Requeues after Done';
     const countdown = formatRequeueCountdown(card.nextRequeueAt);
     if (countdown) {
       return `${cadence} (${modeText}) · Next requeue ${countdown}`;

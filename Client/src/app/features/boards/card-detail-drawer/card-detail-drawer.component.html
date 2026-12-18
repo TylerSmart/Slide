@@ -469,6 +469,14 @@
               <p class="recurrence-status-note" data-testid="drawer-recurrence-requeued-note">
                 Already requeued on {{ card().lastRequeuedAt | date: 'medium' }}
               </p>
+            } @else if (
+              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+              form.controls.recurrenceMode.value === recurrenceModeConstants.ImmediateOnCompletion
+            ) {
+              <p class="recurrence-status-note" data-testid="drawer-recurrence-immediate-note">
+                Moving to Done immediately creates the next copy with a due date set ahead by this
+                cadence.
+              </p>
             }
           </section>
         }

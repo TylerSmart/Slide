@@ -581,6 +581,20 @@ describe('CardDetailDrawerComponent', () => {
     ) as HTMLElement;
     expect(recurrenceSection).toBeTruthy();
 
+    fixture.componentRef.setInput('card', {
+      ...choreCard,
+      columnId: 'c-1',
+      nextRequeueAt: null,
+    });
+    fixture.detectChanges();
+    component['form'].controls.recurrenceMode.setValue(CardRecurrenceModes.ImmediateOnCompletion);
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-recurrence-immediate-note"]'),
+    ).toBeTruthy();
+    fixture.componentRef.setInput('card', choreCard);
+    fixture.detectChanges();
+
     const requeuedCard: CardDetailDto = {
       ...choreCard,
       id: 'card-2',

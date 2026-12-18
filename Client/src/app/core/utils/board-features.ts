@@ -241,12 +241,16 @@ export const CARD_RECURRENCE_MODE_OPTIONS: readonly {
   readonly label: string;
 }[] = [
   {
+    value: CardRecurrenceModes.ImmediateOnCompletion,
+    label: 'Immediately on Done (create next card with future due date)',
+  },
+  {
     value: CardRecurrenceModes.AfterCompletion,
-    label: 'After completion (requeue after Done)',
+    label: 'After completion (wait in Done, requeue later)',
   },
   {
     value: CardRecurrenceModes.FixedSchedule,
-    label: 'Fixed schedule (calendar cadence)',
+    label: 'Fixed schedule (requeue on calendar cadence)',
   },
 ];
 

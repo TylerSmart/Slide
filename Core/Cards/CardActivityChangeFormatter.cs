@@ -594,8 +594,12 @@ public static class CardActivityChangeFormatter
         }
 
         var cadence = CardRecurrenceHelper.FormatCadenceLabel(frequency, normalizedIntervalDays);
-        var modeLabel =
-            mode == CardRecurrenceMode.FixedSchedule ? "Fixed schedule" : "After completion";
+        var modeLabel = mode switch
+        {
+            CardRecurrenceMode.FixedSchedule => "Fixed schedule",
+            CardRecurrenceMode.ImmediateOnCompletion => "Immediately on Done",
+            _ => "After completion",
+        };
         return $"{cadence} · {modeLabel}";
     }
 

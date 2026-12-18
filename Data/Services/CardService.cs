@@ -535,6 +535,7 @@ public sealed class CardService(
         );
         var initialNextRequeueAt =
             request.RecurrenceFrequency == CardRecurrenceFrequency.None
+            || request.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
                 ? null
                 : (
                     request.RecurrenceMode == CardRecurrenceMode.AfterCompletion
@@ -783,7 +784,10 @@ public sealed class CardService(
         card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
         card.RecurrenceResetChecklists = request.RecurrenceResetChecklists;
 
-        if (card.RecurrenceFrequency == CardRecurrenceFrequency.None)
+        if (
+            card.RecurrenceFrequency == CardRecurrenceFrequency.None
+            || card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+        )
         {
             card.NextRequeueAt = null;
         }
@@ -3299,7 +3303,7 @@ public sealed class CardService(
         DateTimeOffset? newCardNextRequeueAt = null;
         if (
             card.RecurrenceFrequency != CardRecurrenceFrequency.None
-            && card.RecurrenceMode != CardRecurrenceMode.AfterCompletion
+            && card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
         )
         {
             newCardNextRequeueAt =
@@ -3315,7 +3319,15 @@ public sealed class CardService(
                     : card.NextRequeueAt;
         }
 
-        var requeuedDueDate = CardRecurrenceHelper.CalculateRequeuedDueDate(now);
+        var requeuedDueDate =
+            card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+            && card.RecurrenceFrequency != CardRecurrenceFrequency.None
+                ? CardRecurrenceHelper.CalculateAdvanceDueDate(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays,
+                    now
+                )
+                : CardRecurrenceHelper.CalculateRequeuedDueDate(now);
 
         var newCard = new Card
         {
@@ -3560,7 +3572,10 @@ public sealed class CardService(
         DateTimeOffset now
     )
     {
-        if (card.RecurrenceFrequency == CardRecurrenceFrequency.None)
+        if (
+            card.RecurrenceFrequency == CardRecurrenceFrequency.None
+            || card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+        )
         {
             card.NextRequeueAt = null;
             return;
@@ -3758,7 +3773,79 @@ public sealed class CardService(
                 userId,
                 cancellationToken
             );
+            await TryTriggerImmediateRequeueOnCompletedAsync(
+                boardId,
+                cardId,
+                userId,
+                cancellationToken
+            );
         }
+    }
+
+    private async Task TryTriggerImmediateRequeueOnCompletedAsync(
+        Guid boardId,
+        Guid cardId,
+        Guid userId,
+        CancellationToken cancellationToken
+    )
+    {
+        var card = await dbContext
+            .Cards.AsSplitQuery()
+            .Include(c => c.Board)
+                .ThenInclude(b => b.Columns)
+            .Include(c => c.Column)
+            .Include(c => c.WorkItemType)
+                .ThenInclude(t => t!.AllowedStatuses)
+            .Include(c => c.Labels)
+            .Include(c => c.CustomFieldValues)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken);
+
+        if (
+            card is null
+            || card.IsArchived
+            || card.Board.IsArchived
+            || card.Column.IsArchived
+            || card.Column.Stage != ColumnStage.Done
+            || card.RecurrenceFrequency == CardRecurrenceFrequency.None
+            || card.RecurrenceMode != CardRecurrenceMode.ImmediateOnCompletion
+        )
+        {
+            return;
+        }
+
+        var alreadySpawnedSuccessor = await dbContext.CardActivities.AnyAsync(
+            a =>
+                a.CardId == card.Id
+                && a.EventType == CardActivityType.Requeued
+                && !a.Summary.StartsWith("Created "),
+            cancellationToken
+        );
+        if (alreadySpawnedSuccessor)
+        {
+            return;
+        }
+
+        var targetColumn = ResolveRequeueTargetColumn(
+            card.Board.Columns,
+            card.RecurrenceTargetColumnId,
+            card.WorkItemType
+        );
+        if (targetColumn is null)
+        {
+            return;
+        }
+
+        await RequeueCardInternalAsync(
+            card,
+            targetColumn,
+            userId,
+            DateTimeOffset.UtcNow,
+            resetDueFixedToNextSlot: false,
+            isAutomatic: true,
+            cancellationToken
+        );
     }
 
     private void AddClosingComment(
