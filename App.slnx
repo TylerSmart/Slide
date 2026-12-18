@@ -21,6 +21,9 @@
     Path="Infrastructure/App.Infrastructure.csproj"
     Id="544c9a90-0f9d-45c6-97f6-bcaf49345126"
   />
+  <Folder Name="/Tools/">
+    <Project Path="Tools/App.DemoSeeder/App.DemoSeeder.csproj" />
+  </Folder>
   <Folder Name="/Tests/">
     <Project
       Path="Tests/API.IntegrationTests/App.API.IntegrationTests.csproj"
