@@ -6,6 +6,7 @@ import {
   CardDensities,
   CardPriorities,
   ColumnStages,
+  CustomFieldTypes,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { BoardListViewComponent } from './board-list-view.component';
@@ -64,42 +65,66 @@ describe('BoardListViewComponent', () => {
     swimlanes: [],
     labels: [],
     cards: [],
-    customFields: [],
+    customFields: [
+      {
+        id: 'cf-1',
+        boardId: 'b-1',
+        name: 'Component',
+        fieldType: CustomFieldTypes.Text,
+        options: [],
+        showOnCardFace: true,
+        position: 'V',
+        createdAt: '',
+        modifiedAt: '',
+      },
+    ],
     savedViews: [],
   };
 
-  const mockCard: CardSummaryDto = {
-    id: 'card-1',
-    boardId: 'b-1',
-    columnId: 'c-1',
-    swimlaneId: null,
-    cardNumber: 1,
-    cardKey: 'RD-1',
-    title: 'List Item Task',
-    position: 'V',
-    priority: CardPriorities.Medium,
-    startDate: null,
-    dueDate: null,
-    completedAt: null,
-    storyPoints: 5,
-    coverColor: null,
-    coverAttachmentId: null,
-    isArchived: false,
-    archivedAt: null,
-    labelIds: [],
-    assignees: [],
-    checklistItemCount: 0,
-    completedChecklistItemCount: 0,
-    commentCount: 0,
-    attachmentCount: 0,
-    linkCount: 0,
-    isBlocked: false,
-    activeBlockerCount: 0,
-    createdAt: '',
-    modifiedAt: '',
-    customFieldValues: [],
-    totalTrackedSeconds: 125,
-  };
+  function makeCard(num: number): CardSummaryDto {
+    return {
+      id: `card-${num}`,
+      boardId: 'b-1',
+      columnId: 'c-1',
+      swimlaneId: null,
+      cardNumber: num,
+      cardKey: `RD-${num}`,
+      title: `List Item Task ${num}`,
+      position: `V${String(num).padStart(4, '0')}`,
+      priority: CardPriorities.Medium,
+      startDate: null,
+      dueDate: null,
+      completedAt: null,
+      storyPoints: 5,
+      coverColor: null,
+      coverAttachmentId: null,
+      isArchived: false,
+      archivedAt: null,
+      labelIds: [],
+      assignees: [],
+      checklistItemCount: 0,
+      completedChecklistItemCount: 0,
+      commentCount: 0,
+      attachmentCount: 0,
+      linkCount: 0,
+      isBlocked: false,
+      activeBlockerCount: 0,
+      createdAt: '',
+      modifiedAt: '',
+      customFieldValues: [
+        {
+          customFieldId: 'cf-1',
+          textValue: 'API',
+          numberValue: null,
+          dateValue: null,
+          boolValue: null,
+        },
+      ],
+      totalTrackedSeconds: 125,
+    };
+  }
+
+  const mockCard = makeCard(1);
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -111,6 +136,22 @@ describe('BoardListViewComponent', () => {
     fixture.componentRef.setInput('cards', [mockCard]);
     fixture.componentRef.setInput('canEdit', true);
     fixture.detectChanges();
+  });
+
+  it('renders Material mat-table with dynamic custom fields and aligns cells with headers', () => {
+    const table = fixture.nativeElement.querySelector('table[mat-table]') as HTMLTableElement;
+    expect(table).toBeTruthy();
+
+    const headers = fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell');
+    const row = fixture.nativeElement.querySelector('[data-testid="list-view-row"]') as HTMLElement;
+    const cells = row.querySelectorAll('td.mat-mdc-cell');
+    expect(headers.length).toBe(10);
+    expect(cells.length).toBe(headers.length);
+
+    const titleTd = row.querySelector('td.col-title') as HTMLElement;
+    expect(titleTd.querySelector('.title-cell-inner')).toBeTruthy();
+    expect(getComputedStyle(titleTd).display).toBe('table-cell');
+    expect(row.textContent).toContain('API');
   });
 
   it('renders rows and emits inline priority changes', () => {
@@ -136,5 +177,68 @@ describe('BoardListViewComponent', () => {
       card: mockCard,
       patch: { priority: CardPriorities.Urgent },
     });
+  });
+
+  it('updates sortField and sortAscending when mat-sort-header is clicked', () => {
+    const priorityHeaderBtn = fixture.nativeElement.querySelector(
+      'th.col-priority .mat-sort-header-container',
+    ) as HTMLElement;
+    priorityHeaderBtn.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.sortField()).toBe('priority');
+    expect(fixture.componentInstance.sortAscending()).toBe(false);
+
+    const keyHeaderBtn = fixture.nativeElement.querySelector(
+      'th.col-key .mat-sort-header-container',
+    ) as HTMLElement;
+    keyHeaderBtn.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.sortField()).toBe('cardKey');
+    expect(fixture.componentInstance.sortAscending()).toBe(true);
+  });
+
+  it('supports progressive infinite loading with Load more button', () => {
+    const manyCards = Array.from({ length: 35 }, (_, idx) => makeCard(idx + 1));
+    fixture.componentRef.setInput('cards', manyCards);
+    fixture.componentRef.setInput('pageSize', 20);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="list-view-row"]').length).toBe(20);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="list-count-summary"]')?.textContent,
+    ).toContain('Showing 20 of 35 work items');
+
+    const loadMoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="list-load-more-btn"]',
+    ) as HTMLButtonElement;
+    expect(loadMoreBtn.textContent).toContain('Load 15 more');
+
+    loadMoreBtn.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="list-view-row"]').length).toBe(35);
+    expect(fixture.nativeElement.querySelector('[data-testid="list-load-more-btn"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="list-count-summary"]')?.textContent,
+    ).toContain('Showing 35 of 35 work items');
+  });
+
+  it('emits toggleCardSelection for visible rows when select-all header checkbox is toggled', () => {
+    const cards = [makeCard(1), makeCard(2), makeCard(3)];
+    fixture.componentRef.setInput('cards', cards);
+    fixture.detectChanges();
+
+    const spy = vi.fn();
+    fixture.componentInstance.toggleCardSelection.subscribe(spy);
+
+    const selectAllInput = fixture.nativeElement.querySelector(
+      '[data-testid="list-select-all-checkbox"] input',
+    ) as HTMLInputElement;
+    selectAllInput.click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,10 +1,24 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, input, model, output } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  computed,
+  effect,
+  input,
+  model,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSortModule, Sort } from '@angular/material/sort';
+import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   BoardCustomFieldDto,
@@ -20,6 +34,24 @@ import { compareOrdinal } from '../../../core/utils/ordinal';
 export type ListSortField =
   'cardKey' | 'title' | 'column' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
 
+const VALID_SORT_FIELDS = new Set<ListSortField>([
+  'cardKey',
+  'title',
+  'column',
+  'priority',
+  'dueDate',
+  'storyPoints',
+  'tracked',
+]);
+
+const PRIORITY_META: Record<CardPriority, { label: string; color: string; icon: string }> = {
+  0: { label: 'None', color: '#94a3b8', icon: 'remove' },
+  1: { label: 'Low', color: '#0ea5e9', icon: 'keyboard_arrow_down' },
+  2: { label: 'Medium', color: '#d97706', icon: 'drag_handle' },
+  3: { label: 'High', color: '#ea580c', icon: 'keyboard_arrow_up' },
+  4: { label: 'Urgent', color: '#dc2626', icon: 'keyboard_double_arrow_up' },
+};
+
 export function defaultListSortAscending(field: ListSortField): boolean {
   return field !== 'priority' && field !== 'tracked';
 }
@@ -28,11 +60,14 @@ export function defaultListSortAscending(field: ListSortField): boolean {
   selector: 'app-board-list-view',
   imports: [
     DatePipe,
+    MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    MatSortModule,
+    MatTableModule,
     MatTooltipModule,
   ],
   templateUrl: './board-list-view.component.html',
@@ -44,6 +79,7 @@ export class BoardListViewComponent {
   readonly canEdit = input<boolean>(false);
   readonly selectionMode = input<boolean>(false);
   readonly selectedCardIds = input<ReadonlySet<string>>(new Set());
+  readonly pageSize = input<number>(20);
 
   readonly openCard = output<string>();
   readonly toggleCardSelection = output<{ cardId: string; shiftKey: boolean }>();
@@ -55,6 +91,12 @@ export class BoardListViewComponent {
 
   readonly sortField = model<ListSortField>('column');
   readonly sortAscending = model<boolean>(true);
+
+  protected readonly visibleLimit = signal<number>(20);
+
+  private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('listScrollContainer');
+  private readonly loadMoreSentinel = viewChild<ElementRef<HTMLElement>>('loadMoreSentinel');
+  private lastResetKey = '';
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
     { value: CardPriorities.None, label: 'None' },
@@ -73,6 +115,19 @@ export class BoardListViewComponent {
     this.orderedColumns().forEach((col, idx) => map.set(col.id, { title: col.title, index: idx }));
     return map;
   });
+
+  protected readonly displayedColumns = computed<string[]>(() => [
+    'select',
+    'cardKey',
+    'title',
+    'column',
+    'priority',
+    'dueDate',
+    'storyPoints',
+    'assignees',
+    'tracked',
+    ...this.board().customFields.map((field) => `cf_${field.id}`),
+  ]);
 
   protected readonly sortedCards = computed(() => {
     const field = this.sortField();
@@ -110,17 +165,122 @@ export class BoardListViewComponent {
     });
   });
 
-  protected setSort(field: ListSortField): void {
-    if (this.sortField() === field) {
-      this.sortAscending.update((v) => !v);
-    } else {
-      this.sortField.set(field);
-      this.sortAscending.set(defaultListSortAscending(field));
+  protected readonly visibleCards = computed(() =>
+    this.sortedCards().slice(0, this.visibleLimit()),
+  );
+
+  protected readonly hasMoreCards = computed(
+    () => this.visibleCards().length < this.sortedCards().length,
+  );
+
+  protected readonly remainingCount = computed(() =>
+    Math.max(0, this.sortedCards().length - this.visibleCards().length),
+  );
+
+  protected readonly nextBatchCount = computed(() =>
+    Math.min(Math.max(1, this.pageSize()), this.remainingCount()),
+  );
+
+  protected readonly allVisibleSelected = computed(() => {
+    const visible = this.visibleCards();
+    const selected = this.selectedCardIds();
+    return visible.length > 0 && visible.every((c) => selected.has(c.id));
+  });
+
+  protected readonly someVisibleSelected = computed(() => {
+    const visible = this.visibleCards();
+    const selected = this.selectedCardIds();
+    const count = visible.filter((c) => selected.has(c.id)).length;
+    return count > 0 && count < visible.length;
+  });
+
+  constructor() {
+    effect(() => {
+      const limit = Math.max(1, this.pageSize());
+      const resetKey = `${this.board().id}|${this.sortField()}|${this.sortAscending()}|${limit}`;
+      if (resetKey !== this.lastResetKey) {
+        this.lastResetKey = resetKey;
+        untracked(() => this.visibleLimit.set(limit));
+      }
+    });
+
+    effect((onCleanup) => {
+      const sentinel = this.loadMoreSentinel()?.nativeElement;
+      const root = this.scrollContainer()?.nativeElement ?? null;
+      if (!sentinel || typeof IntersectionObserver === 'undefined') {
+        return;
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting) && this.hasMoreCards()) {
+            this.loadMore();
+          }
+        },
+        { root, rootMargin: '140px 0px' },
+      );
+      observer.observe(sentinel);
+      onCleanup(() => observer.disconnect());
+    });
+  }
+
+  protected readonly trackByCardId = (_index: number, card: CardSummaryDto): string => card.id;
+
+  protected onMatSortChange(sort: Sort): void {
+    const active = sort.active as ListSortField;
+    if (!VALID_SORT_FIELDS.has(active)) {
+      return;
+    }
+    if (!sort.direction) {
+      this.sortAscending.set(defaultListSortAscending(active));
+      return;
+    }
+    this.sortField.set(active);
+    this.sortAscending.set(sort.direction === 'asc');
+  }
+
+  protected loadMore(): void {
+    if (!this.hasMoreCards()) {
+      return;
+    }
+    const increment = Math.max(1, this.pageSize());
+    this.visibleLimit.update((current) => current + increment);
+  }
+
+  protected toggleSelectAllVisible(): void {
+    const visible = this.visibleCards();
+    if (visible.length === 0) {
+      return;
+    }
+    const selected = this.selectedCardIds();
+    if (this.allVisibleSelected()) {
+      for (const card of visible) {
+        if (selected.has(card.id)) {
+          this.toggleCardSelection.emit({ cardId: card.id, shiftKey: false });
+        }
+      }
+      return;
+    }
+    for (const card of visible) {
+      if (!selected.has(card.id)) {
+        this.toggleCardSelection.emit({ cardId: card.id, shiftKey: false });
+      }
     }
   }
 
   protected columnTitle(columnId: string): string {
     return this.columnOrderMap().get(columnId)?.title ?? 'Unknown';
+  }
+
+  protected priorityColor(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.color ?? '#94a3b8';
+  }
+
+  protected priorityIcon(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.icon ?? 'remove';
+  }
+
+  protected priorityLabel(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.label ?? 'None';
   }
 
   protected formatDuration(seconds: number): string {
