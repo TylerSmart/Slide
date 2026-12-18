@@ -136,18 +136,30 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
         await witDialog.Locator("button", new() { HasText = "Done" }).ClickAsync();
         await Expect(witDialog).Not.ToBeVisibleAsync();
 
-        // Verify Incident is disallowed in Backlog quick-add type dropdown, but allowed in In Progress
+        // Verify selecting Incident restricts allowed columns (Backlog is excluded)
         await backlogCol.GetByTestId("quick-add-trigger").ClickAsync();
-        await backlogCol.GetByTestId("quick-add-type-select").ClickAsync();
+        var dialog = Page.GetByTestId("create-card-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByTestId("create-card-type-select").ClickAsync();
+        var incidentOption = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Incident" }
+        ).First;
+        await Expect(incidentOption).ToBeVisibleAsync();
+        await incidentOption.ClickAsync();
+
+        await dialog.GetByTestId("create-card-column-select").ClickAsync();
         var overlayOptions = Page.Locator(".cdk-overlay-pane mat-option");
         await Expect(overlayOptions.First).ToBeVisibleAsync();
-        var backlogTypes = await overlayOptions.AllInnerTextsAsync();
+        var allowedColTitles = await overlayOptions.AllInnerTextsAsync();
         Assert.IsFalse(
-            backlogTypes.Any(t => t.Contains("Incident", StringComparison.OrdinalIgnoreCase)),
-            "Incident must not be selectable in Backlog under workflow status rules."
+            allowedColTitles.Any(t => t.Contains("Backlog", StringComparison.OrdinalIgnoreCase)),
+            "Backlog must not be selectable for Incident under workflow status rules."
         );
         await Page.Keyboard.PressAsync("Escape");
         await Expect(overlayOptions).ToHaveCountAsync(0);
+        await dialog.GetByTestId("create-card-cancel-btn").ClickAsync();
+        await Expect(dialog).Not.ToBeVisibleAsync();
 
         var inProgressCol = Page.GetByTestId("kanban-column")
             .Filter(new() { HasText = "In Progress" });
@@ -203,7 +215,9 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
     private async Task QuickAddTypedCardAsync(ILocator column, string workTypeName, string title)
     {
         await column.GetByTestId("quick-add-trigger").ClickAsync();
-        var typeSelect = column.GetByTestId("quick-add-type-select");
+        var dialog = Page.GetByTestId("create-card-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        var typeSelect = dialog.GetByTestId("create-card-type-select");
         await typeSelect.ClickAsync();
         var option = Page.Locator(
             ".cdk-overlay-pane mat-option",
@@ -212,8 +226,9 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
         await Expect(option).ToBeVisibleAsync();
         await option.ClickAsync();
         await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
-        await column.GetByTestId("quick-add-input").FillAsync(title);
-        await column.GetByTestId("quick-add-submit-btn").ClickAsync();
+        await dialog.GetByTestId("create-card-title-input").FillAsync(title);
+        await dialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(dialog).Not.ToBeVisibleAsync();
         await Expect(column.GetByTestId("kanban-card").Filter(new() { HasText = title }))
             .ToBeVisibleAsync();
     }

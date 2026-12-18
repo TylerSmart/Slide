@@ -980,22 +980,6 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-.quick-add-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.quick-add-type-field,
-.quick-add-field {
-  width: 100%;
-}
-
-.quick-add-buttons {
-  display: flex;
-  gap: 0.45rem;
-}
-
 .swimlane-matrix {
   display: flex;
   flex-direction: column;

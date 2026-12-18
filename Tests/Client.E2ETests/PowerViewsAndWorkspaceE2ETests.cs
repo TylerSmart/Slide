@@ -451,8 +451,11 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
     private async Task QuickAddCardAsync(ILocator column, string title)
     {
         await column.GetByTestId("quick-add-trigger").ClickAsync();
-        await column.GetByTestId("quick-add-input").FillAsync(title);
-        await column.GetByTestId("quick-add-submit-btn").ClickAsync();
+        var dialog = Page.GetByTestId("create-card-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByTestId("create-card-title-input").FillAsync(title);
+        await dialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(dialog).Not.ToBeVisibleAsync();
         await Expect(column.GetByTestId("kanban-card").Filter(new() { HasText = title }))
             .ToBeVisibleAsync();
     }

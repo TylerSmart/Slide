@@ -1476,94 +1476,18 @@
                       </div>
                     }
 
-                    @if (canEdit()) {
+                    @if (canCreateInBoardColumn(col)) {
                       <div class="quick-add-area">
-                        @if (quickAddTargetKey() === quickAddKey(col.id)) {
-                          <div class="quick-add-form">
-                            @if (
-                              features().workItemTypes && quickAddTypesForColumn(col).length > 1
-                            ) {
-                              <mat-form-field
-                                appearance="outline"
-                                class="quick-add-type-field compact-mat-field"
-                                subscriptSizing="dynamic"
-                              >
-                                <mat-select
-                                  [value]="quickAddWorkTypeId() ?? ''"
-                                  (selectionChange)="quickAddWorkTypeId.set($event.value || null)"
-                                  aria-label="Work item type"
-                                  data-testid="quick-add-type-select"
-                                >
-                                  @if (selectedQuickAddWorkType(col); as selectedWit) {
-                                    <mat-select-trigger>
-                                      <span class="mat-select-type-option">
-                                        <mat-icon
-                                          [style.color]="selectedWit.color"
-                                          aria-hidden="true"
-                                        >
-                                          {{ selectedWit.icon }}
-                                        </mat-icon>
-                                        <span>{{ selectedWit.name }}</span>
-                                      </span>
-                                    </mat-select-trigger>
-                                  }
-                                  @for (wit of quickAddTypesForColumn(col); track wit.id) {
-                                    <mat-option [value]="wit.id">
-                                      <span class="mat-select-type-option">
-                                        <mat-icon [style.color]="wit.color" aria-hidden="true">
-                                          {{ wit.icon }}
-                                        </mat-icon>
-                                        <span>{{ wit.name }}</span>
-                                      </span>
-                                    </mat-option>
-                                  }
-                                </mat-select>
-                              </mat-form-field>
-                            }
-                            <mat-form-field
-                              appearance="outline"
-                              class="quick-add-field"
-                              subscriptSizing="dynamic"
-                            >
-                              <mat-label>What needs to be done?</mat-label>
-                              <input
-                                matInput
-                                [value]="quickAddTitle()"
-                                (input)="quickAddTitle.set($any($event.target).value)"
-                                (keydown.enter)="$event.preventDefault(); submitQuickAdd(col)"
-                                (keydown.escape)="cancelQuickAdd()"
-                                data-testid="quick-add-input"
-                              />
-                            </mat-form-field>
-                            <ng-container [ngTemplateOutlet]="quickAddExtraTpl" />
-                            <div class="quick-add-buttons">
-                              <button
-                                mat-flat-button
-                                color="primary"
-                                type="button"
-                                [disabled]="!quickAddTitle().trim() || quickAddBusy()"
-                                (click)="submitQuickAdd(col)"
-                                data-testid="quick-add-submit-btn"
-                              >
-                                Create
-                              </button>
-                              <button mat-button type="button" (click)="cancelQuickAdd()">
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        } @else {
-                          <button
-                            mat-button
-                            type="button"
-                            class="quick-add-trigger compact-btn"
-                            (click)="openQuickAdd(col)"
-                            data-testid="quick-add-trigger"
-                          >
-                            <mat-icon>add</mat-icon>
-                            <span>Create issue</span>
-                          </button>
-                        }
+                        <button
+                          mat-button
+                          type="button"
+                          class="quick-add-trigger compact-btn"
+                          (click)="openCreateCardDialog(col)"
+                          data-testid="quick-add-trigger"
+                        >
+                          <mat-icon>add</mat-icon>
+                          <span>{{ features().workItemTypes ? 'Create issue' : 'Create' }}</span>
+                        </button>
                       </div>
                     }
                   </section>
@@ -1650,89 +1574,17 @@
                         }
                       </div>
 
-                      @if (canEdit()) {
-                        @if (quickAddTargetKey() === quickAddKey(col.id, row.id)) {
-                          <div class="quick-add-form">
-                            @if (
-                              features().workItemTypes && quickAddTypesForColumn(col).length > 1
-                            ) {
-                              <mat-form-field
-                                appearance="outline"
-                                class="quick-add-type-field compact-mat-field"
-                                subscriptSizing="dynamic"
-                              >
-                                <mat-select
-                                  [value]="quickAddWorkTypeId() ?? ''"
-                                  (selectionChange)="quickAddWorkTypeId.set($event.value || null)"
-                                  aria-label="Work item type"
-                                  data-testid="quick-add-type-select"
-                                >
-                                  @if (selectedQuickAddWorkType(col); as selectedWit) {
-                                    <mat-select-trigger>
-                                      <span class="mat-select-type-option">
-                                        <mat-icon
-                                          [style.color]="selectedWit.color"
-                                          aria-hidden="true"
-                                        >
-                                          {{ selectedWit.icon }}
-                                        </mat-icon>
-                                        <span>{{ selectedWit.name }}</span>
-                                      </span>
-                                    </mat-select-trigger>
-                                  }
-                                  @for (wit of quickAddTypesForColumn(col); track wit.id) {
-                                    <mat-option [value]="wit.id">
-                                      <span class="mat-select-type-option">
-                                        <mat-icon [style.color]="wit.color" aria-hidden="true">
-                                          {{ wit.icon }}
-                                        </mat-icon>
-                                        <span>{{ wit.name }}</span>
-                                      </span>
-                                    </mat-option>
-                                  }
-                                </mat-select>
-                              </mat-form-field>
-                            }
-                            <mat-form-field
-                              appearance="outline"
-                              class="quick-add-field"
-                              subscriptSizing="dynamic"
-                            >
-                              <mat-label>Title</mat-label>
-                              <input
-                                matInput
-                                [value]="quickAddTitle()"
-                                (input)="quickAddTitle.set($any($event.target).value)"
-                                (keydown.enter)="$event.preventDefault(); submitQuickAdd(col, row)"
-                                (keydown.escape)="cancelQuickAdd()"
-                              />
-                            </mat-form-field>
-                            <ng-container [ngTemplateOutlet]="quickAddExtraTpl" />
-                            <div class="quick-add-buttons">
-                              <button
-                                mat-flat-button
-                                color="primary"
-                                type="button"
-                                (click)="submitQuickAdd(col, row)"
-                              >
-                                Create
-                              </button>
-                              <button mat-button type="button" (click)="cancelQuickAdd()">
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        } @else {
-                          <button
-                            mat-button
-                            type="button"
-                            class="quick-add-trigger"
-                            (click)="openQuickAdd(col, row.id)"
-                          >
-                            <mat-icon>add</mat-icon>
-                            <span>Create</span>
-                          </button>
-                        }
+                      @if (canCreateInBoardColumn(col)) {
+                        <button
+                          mat-button
+                          type="button"
+                          class="quick-add-trigger"
+                          (click)="openCreateCardDialog(col, row)"
+                          data-testid="quick-add-trigger"
+                        >
+                          <mat-icon>add</mat-icon>
+                          <span>Create</span>
+                        </button>
                       }
                     </div>
                   }
@@ -1745,124 +1597,6 @@
     </div>
   </div>
 }
-
-<ng-template #quickAddExtraTpl>
-  <div class="quick-add-extra-controls">
-    @if (features().labels && (board()?.labels?.length ?? 0) > 0 && groupBy() !== 'label') {
-      <mat-form-field
-        appearance="outline"
-        class="quick-add-labels-field compact-mat-field"
-        subscriptSizing="dynamic"
-      >
-        <mat-label>Labels</mat-label>
-        <mat-select
-          multiple
-          [value]="quickAddLabelIds()"
-          (selectionChange)="quickAddLabelIds.set($event.value)"
-          data-testid="quick-add-labels-select"
-        >
-          @for (lbl of board()!.labels; track lbl.id) {
-            <mat-option [value]="lbl.id">
-              <span class="quick-add-label-option">
-                <span class="quick-add-label-dot" [style.background-color]="lbl.color"></span>
-                <span>{{ lbl.name }}</span>
-              </span>
-            </mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-    }
-
-    @if (features().recurrence) {
-      <div class="quick-add-recurrence-row">
-        <mat-form-field
-          appearance="outline"
-          class="quick-add-recurrence-field compact-mat-field"
-          subscriptSizing="dynamic"
-        >
-          <mat-label>Repeat</mat-label>
-          <mat-select
-            [value]="quickAddRecurrenceFrequency()"
-            (selectionChange)="quickAddRecurrenceFrequency.set($event.value)"
-            data-testid="quick-add-recurrence-select"
-          >
-            @for (opt of recurrenceOptions; track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.shortLabel }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-
-        @if (quickAddRecurrenceFrequency() === recurrenceFreqConstants.CustomDays) {
-          <mat-form-field
-            appearance="outline"
-            class="quick-add-interval-field compact-mat-field"
-            subscriptSizing="dynamic"
-          >
-            <mat-label>Days</mat-label>
-            <input
-              matInput
-              type="number"
-              min="1"
-              max="3650"
-              [value]="quickAddRecurrenceIntervalDays()"
-              (input)="quickAddRecurrenceIntervalDays.set(+$any($event.target).value || 7)"
-              data-testid="quick-add-interval-input"
-            />
-          </mat-form-field>
-        }
-
-        @if (quickAddRecurrenceFrequency() !== recurrenceFreqConstants.None) {
-          <mat-form-field
-            appearance="outline"
-            class="quick-add-recurrence-field compact-mat-field"
-            subscriptSizing="dynamic"
-          >
-            <mat-label>Timing</mat-label>
-            <mat-select
-              [value]="quickAddRecurrenceMode()"
-              (selectionChange)="quickAddRecurrenceMode.set($event.value)"
-              data-testid="quick-add-recurrence-mode-select"
-            >
-              @for (m of recurrenceModeOptions; track m.value) {
-                <mat-option [value]="m.value">
-                  {{ m.value === 0 ? 'After done' : 'Fixed schedule' }}
-                </mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        }
-      </div>
-    }
-
-    @if (quickAddShowDescription()) {
-      <mat-form-field
-        appearance="outline"
-        class="quick-add-field quick-add-desc-field"
-        subscriptSizing="dynamic"
-      >
-        <mat-label>Description (optional)</mat-label>
-        <textarea
-          matInput
-          rows="2"
-          [value]="quickAddDescription()"
-          (input)="quickAddDescription.set($any($event.target).value)"
-          data-testid="quick-add-desc-input"
-        ></textarea>
-      </mat-form-field>
-    } @else {
-      <button
-        mat-button
-        type="button"
-        class="compact-btn quick-add-notes-toggle"
-        (click)="quickAddShowDescription.set(true)"
-        data-testid="quick-add-toggle-desc-btn"
-      >
-        <mat-icon>notes</mat-icon>
-        <span>Add notes</span>
-      </button>
-    }
-  </div>
-</ng-template>
 
 <ng-template #kanbanCardBodyTpl let-card="card" let-col="col" let-boardRef="boardRef">
   @if (
@@ -2009,7 +1743,11 @@
       }
       <span class="card-key">{{ card.cardKey }}</span>
       @if (card.isBlocked) {
-        <span class="blocked-badge" data-testid="card-blocked-badge">
+        <span
+          class="blocked-badge"
+          [matTooltip]="cardBlockedTooltip(card)"
+          data-testid="card-blocked-badge"
+        >
           <mat-icon aria-hidden="true">block</mat-icon>
           <span>Blocked</span>
         </span>
@@ -2041,29 +1779,52 @@
           </span>
         }
         @if (features().dates && card.dueDate) {
-          <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
-            <mat-icon>event</mat-icon>
+          <span
+            class="meta-badge"
+            [class.is-overdue]="isCardOverdue(card, col)"
+            [matTooltip]="cardDueDateTooltip(card, col)"
+            data-testid="card-due-date-chip"
+          >
+            <mat-icon aria-hidden="true">event</mat-icon>
             <span>{{ card.dueDate | date: 'MMM d' }}</span>
           </span>
         }
         @if (features().checklists && card.checklistItemCount > 0) {
-          <span class="meta-badge">
-            <mat-icon>check_box</mat-icon>
+          <span
+            class="meta-badge"
+            [matTooltip]="cardChecklistTooltip(card)"
+            data-testid="card-checklist-chip"
+          >
+            <mat-icon aria-hidden="true">check_box</mat-icon>
             <span>{{ card.completedChecklistItemCount }}/{{ card.checklistItemCount }}</span>
           </span>
         }
         @if (features().comments && card.commentCount > 0) {
-          <span class="meta-badge">
-            <mat-icon>chat_bubble_outline</mat-icon>
+          <span
+            class="meta-badge"
+            [matTooltip]="cardCommentsTooltip(card)"
+            data-testid="card-comments-chip"
+          >
+            <mat-icon aria-hidden="true">chat_bubble_outline</mat-icon>
             <span>{{ card.commentCount }}</span>
           </span>
         }
         @if (features().storyPoints && card.storyPoints !== null) {
-          <span class="story-pts-pill">{{ card.storyPoints }}</span>
+          <span
+            class="story-pts-pill"
+            [matTooltip]="cardStoryPointsTooltip(card)"
+            data-testid="card-story-points-chip"
+          >
+            {{ card.storyPoints }}
+          </span>
         }
         @if (features().timeTracking && card.totalTrackedSeconds > 0) {
-          <span class="meta-badge" data-testid="card-tracked-time-chip">
-            <mat-icon>schedule</mat-icon>
+          <span
+            class="meta-badge"
+            [matTooltip]="cardTrackedTimeTooltip(card)"
+            data-testid="card-tracked-time-chip"
+          >
+            <mat-icon aria-hidden="true">schedule</mat-icon>
             <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
           </span>
         }
@@ -2084,7 +1845,8 @@
         <span
           class="priority-dot"
           [style.color]="priorityColor(card.priority)"
-          [matTooltip]="priorityLabel(card.priority)"
+          [matTooltip]="cardPriorityTooltip(card.priority)"
+          data-testid="card-priority-chip"
         >
           <mat-icon aria-hidden="true">{{ priorityIcon(card.priority) }}</mat-icon>
         </span>
@@ -2092,7 +1854,7 @@
       @if (features().assignees && card.assignees.length > 0) {
         <span class="assignee-stack">
           @for (a of card.assignees; track a.userId) {
-            <span class="assignee-avatar" [matTooltip]="a.username">
+            <span class="assignee-avatar" [matTooltip]="cardAssigneeTooltip(a.username)">
               {{ a.username.charAt(0).toUpperCase() }}
             </span>
           }

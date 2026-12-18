@@ -970,13 +970,15 @@ export class CardDetailDrawerComponent {
     const orderedCols = [...this.board().columns]
       .filter((c) => !c.isArchived)
       .sort((a, b) => compareOrdinal(a.position, b.position));
+    const openCols = orderedCols.filter((c) => c.stage !== ColumnStages.Done);
+    const candidateCols = openCols.length > 0 ? openCols : orderedCols;
     const targetCol =
-      orderedCols.find(
+      candidateCols.find(
         (c) =>
           !childType ||
           childType.allowedStatusIds.length === 0 ||
           childType.allowedStatusIds.includes(c.id),
-      ) ?? orderedCols[0];
+      ) ?? candidateCols[0];
     if (!targetCol) {
       return;
     }

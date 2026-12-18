@@ -171,8 +171,11 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
         // Create card and @mention Bob in a comment
         var firstCol = Page.GetByTestId("kanban-column").First;
         await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
-        await firstCol.GetByTestId("quick-add-input").FillAsync("Review Alert Card");
-        await firstCol.GetByTestId("quick-add-submit-btn").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Review Alert Card");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
 
         var card = firstCol
             .GetByTestId("kanban-card")

@@ -202,7 +202,7 @@ export class BoardHierarchyViewComponent {
   );
 
   protected readonly composerAllowedColumns = computed<readonly BoardColumnDto[]>(() =>
-    this.allowedColumnsForType(this.composerTypeId()),
+    this.composerAllowedColumnsForType(this.composerTypeId()),
   );
 
   private readonly treeModel = computed(() => {
@@ -509,7 +509,7 @@ export class BoardHierarchyViewComponent {
 
     const defaultType = this.pickDefaultTypeForParent(parent);
     const defaultTypeId = defaultType?.id ?? null;
-    const allowedCols = this.allowedColumnsForType(defaultTypeId);
+    const allowedCols = this.composerAllowedColumnsForType(defaultTypeId);
     const defaultColId = allowedCols[0]?.id ?? '';
 
     this.composerParentId.set(parent ? parent.id : ROOT_COMPOSER_SENTINEL);
@@ -528,7 +528,7 @@ export class BoardHierarchyViewComponent {
 
   protected onComposerTypeChange(typeId: string | null): void {
     this.composerTypeId.set(typeId);
-    const allowedCols = this.allowedColumnsForType(typeId);
+    const allowedCols = this.composerAllowedColumnsForType(typeId);
     if (allowedCols.length > 0 && !allowedCols.some((c) => c.id === this.composerColumnId())) {
       this.composerColumnId.set(allowedCols[0].id);
     }
@@ -649,6 +649,12 @@ export class BoardHierarchyViewComponent {
 
   private pickDefaultTypeForParent(parent: CardSummaryDto | null): WorkItemTypeDto | null {
     return pickDefaultWorkItemTypeForParent(this.orderedWorkItemTypes(), parent);
+  }
+
+  private composerAllowedColumnsForType(typeId: string | null): readonly BoardColumnDto[] {
+    const allowed = this.allowedColumnsForType(typeId);
+    const nonDone = allowed.filter((c) => c.stage !== ColumnStages.Done);
+    return nonDone.length > 0 ? nonDone : allowed;
   }
 
   private allowedColumnsForType(typeId: string | null): readonly BoardColumnDto[] {

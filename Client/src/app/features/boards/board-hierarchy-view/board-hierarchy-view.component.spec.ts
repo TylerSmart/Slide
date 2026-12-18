@@ -489,5 +489,12 @@ describe('BoardHierarchyViewComponent', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="tree-composer-type-select"]')?.textContent,
     ).toContain('Task');
+
+    // Done columns are excluded from tree composer status choices
+    expect(
+      fixture.componentInstance['composerAllowedColumns']().some(
+        (c) => c.stage === ColumnStages.Done,
+      ),
+    ).toBe(false);
   });
 });
