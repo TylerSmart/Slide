@@ -274,13 +274,13 @@ describe('CardDetailDrawerComponent', () => {
 
     const secondFixture = TestBed.createComponent(CardDetailDrawerComponent);
     secondFixture.componentRef.setInput('board', mockBoard);
-    secondFixture.componentRef.setInput('card', mockCard);
+    secondFixture.componentRef.setInput('card', { ...mockCard, coverColor: '#dc2626' });
     secondFixture.detectChanges();
-    expect(
-      secondFixture.nativeElement
-        .querySelector('[data-testid="card-detail-drawer"]')
-        ?.classList.contains('is-expanded'),
-    ).toBe(true);
+    const expandedDrawer = secondFixture.nativeElement.querySelector(
+      '[data-testid="card-detail-drawer"]',
+    ) as HTMLElement | null;
+    expect(expandedDrawer?.classList.contains('is-expanded')).toBe(true);
+    expect(expandedDrawer?.querySelector('.card-cover-banner')).toBeTruthy();
     localStorage.removeItem('slide.cardDetail.expanded');
   });
 
