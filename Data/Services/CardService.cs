@@ -316,6 +316,8 @@ public sealed class CardService(
             ColumnEnteredAt = now,
             StoryPoints = request.StoryPoints,
             CoverColor = NormalizeOptional(request.CoverColor),
+            Resolution =
+                column.Stage == ColumnStage.Done ? NormalizeOptional(request.Resolution) : null,
             RecurrenceFrequency = request.RecurrenceFrequency,
             RecurrenceIntervalDays = recurrenceIntervalDays,
             RecurrenceMode = request.RecurrenceMode,
@@ -488,6 +490,13 @@ public sealed class CardService(
         card.DueDate = request.DueDate;
         card.StoryPoints = request.StoryPoints;
         card.CoverColor = NormalizeOptional(request.CoverColor);
+        if (request.UpdateResolution)
+        {
+            card.Resolution =
+                card.Column.Stage == ColumnStage.Done
+                    ? NormalizeOptional(request.Resolution)
+                    : null;
+        }
         card.RecurrenceFrequency = request.RecurrenceFrequency;
         card.RecurrenceIntervalDays = normalizedIntervalDays;
         card.RecurrenceMode = request.RecurrenceMode;
@@ -831,6 +840,7 @@ public sealed class CardService(
         var now = DateTimeOffset.UtcNow;
         var columnChanged = sourceColumn.Id != targetColumn.Id;
         var swimlaneChanged = card.SwimlaneId != request.TargetSwimlaneId;
+        var previousResolution = card.Resolution;
 
         card.ColumnId = targetColumn.Id;
         if (columnChanged)
@@ -843,10 +853,77 @@ public sealed class CardService(
         if (targetColumn.Stage == ColumnStage.Done)
         {
             card.CompletedAt ??= now;
+            if (request.Resolution is not null)
+            {
+                card.Resolution = NormalizeOptional(request.Resolution);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.ClosingCommentMarkdown))
+            {
+                AddClosingComment(boardId, card, userId, request.ClosingCommentMarkdown, now);
+            }
+
+            if (request.DuplicateOfCardId.HasValue)
+            {
+                if (request.DuplicateOfCardId.Value == card.Id)
+                {
+                    throw new DomainValidationException(
+                        "A card cannot be marked as a duplicate of itself.",
+                        "Invalid duplicate link"
+                    );
+                }
+
+                var dupCard =
+                    await dbContext
+                        .Cards.AsNoTracking()
+                        .FirstOrDefaultAsync(
+                            c => c.Id == request.DuplicateOfCardId.Value && c.BoardId == boardId,
+                            cancellationToken
+                        )
+                    ?? throw new DomainValidationException(
+                        "Duplicate target card was not found on this board.",
+                        "Invalid duplicate card"
+                    );
+
+                var dupLinkExists = await dbContext.CardLinks.AnyAsync(
+                    l =>
+                        l.SourceCardId == card.Id
+                        && l.TargetCardId == dupCard.Id
+                        && l.LinkType == CardLinkType.Duplicates,
+                    cancellationToken
+                );
+                if (!dupLinkExists)
+                {
+                    dbContext.CardLinks.Add(
+                        new CardLink
+                        {
+                            Id = Guid.NewGuid(),
+                            BoardId = boardId,
+                            SourceCardId = card.Id,
+                            TargetCardId = dupCard.Id,
+                            LinkType = CardLinkType.Duplicates,
+                            CreatedByUserId = userId,
+                        }
+                    );
+                    dbContext.CardActivities.Add(
+                        new CardActivity
+                        {
+                            Id = Guid.NewGuid(),
+                            BoardId = boardId,
+                            CardId = card.Id,
+                            ActorUserId = userId,
+                            EventType = CardActivityType.LinkAdded,
+                            Summary = $"Linked {card.CardKey} (Duplicates) {dupCard.CardKey}",
+                            OccurredAt = now,
+                        }
+                    );
+                }
+            }
         }
         else
         {
             card.CompletedAt = null;
+            card.Resolution = null;
         }
 
         if (columnChanged)
@@ -856,6 +933,18 @@ public sealed class CardService(
 
         if (columnChanged || swimlaneChanged)
         {
+            var moveSummary =
+                !columnChanged ? $"Moved {card.CardKey} to another swimlane in {targetColumn.Title}"
+                : sourceColumn.Stage != ColumnStage.Done
+                && targetColumn.Stage == ColumnStage.Done
+                && !string.IsNullOrWhiteSpace(card.Resolution)
+                    ? $"Moved {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title} (Resolution: {card.Resolution})"
+                : sourceColumn.Stage == ColumnStage.Done
+                && targetColumn.Stage != ColumnStage.Done
+                && !string.IsNullOrWhiteSpace(previousResolution)
+                    ? $"Reopened {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title} (cleared resolution: {previousResolution})"
+                : $"Moved {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title}";
+
             dbContext.CardActivities.Add(
                 new CardActivity
                 {
@@ -868,9 +957,7 @@ public sealed class CardService(
                     ToColumnId = targetColumn.Id,
                     FromStage = sourceColumn.Stage,
                     ToStage = targetColumn.Stage,
-                    Summary = columnChanged
-                        ? $"Moved {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title}"
-                        : $"Moved {card.CardKey} to another swimlane in {targetColumn.Title}",
+                    Summary = moveSummary,
                     OccurredAt = now,
                 }
             );
@@ -2030,6 +2117,31 @@ public sealed class CardService(
                     card.Position = lastPosition;
                     card.CompletedAt =
                         targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
+                    if (targetColumn.Stage == ColumnStage.Done)
+                    {
+                        if (request.Resolution is not null)
+                        {
+                            card.Resolution = NormalizeOptional(request.Resolution);
+                        }
+
+                        if (
+                            !string.IsNullOrWhiteSpace(request.ClosingCommentMarkdown)
+                            && sourceColumn.Stage != ColumnStage.Done
+                        )
+                        {
+                            AddClosingComment(
+                                boardId,
+                                card,
+                                userId,
+                                request.ClosingCommentMarkdown,
+                                now
+                            );
+                        }
+                    }
+                    else
+                    {
+                        card.Resolution = null;
+                    }
 
                     if (columnChanged)
                     {
@@ -2543,6 +2655,7 @@ public sealed class CardService(
         card.ColumnId = targetColumn.Id;
         card.Position = position;
         card.CompletedAt = null;
+        card.Resolution = null;
         card.ColumnEnteredAt = now;
         card.LastRequeuedAt = now;
 
@@ -2900,6 +3013,44 @@ public sealed class CardService(
                 cancellationToken
             );
         }
+    }
+
+    private void AddClosingComment(
+        Guid boardId,
+        Card card,
+        Guid actorUserId,
+        string commentMarkdown,
+        DateTimeOffset now
+    )
+    {
+        var trimmed = commentMarkdown.Trim();
+        if (trimmed.Length == 0)
+        {
+            return;
+        }
+
+        dbContext.CardComments.Add(
+            new CardComment
+            {
+                Id = Guid.NewGuid(),
+                CardId = card.Id,
+                AuthorId = actorUserId,
+                BodyMarkdown = trimmed,
+                IsEdited = false,
+            }
+        );
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = boardId,
+                CardId = card.Id,
+                ActorUserId = actorUserId,
+                EventType = CardActivityType.Commented,
+                Summary = $"Commented on {card.CardKey}",
+                OccurredAt = now,
+            }
+        );
     }
 
     private static string? NormalizeOptional(string? value) =>

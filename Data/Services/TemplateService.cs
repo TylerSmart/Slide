@@ -119,7 +119,11 @@ public sealed class TemplateService(
                 ),
                 new("Build", CustomFieldType.Text, [], ShowOnCardFace: false),
             ],
-            null
+            null,
+            BoardFeatureSettingsDto.FullDefault with
+            {
+                PromptForResolutionOnDone = true,
+            }
         ),
         new(
             "content-pipeline",

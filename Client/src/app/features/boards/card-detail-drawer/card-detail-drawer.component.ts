@@ -22,7 +22,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
@@ -67,6 +67,8 @@ import {
   formatRecurrenceCadence,
   formatRequeueCountdown,
   resolveBoardFeatures,
+  resolveResolutionOptions,
+  resolutionTone,
 } from '../../../core/utils/board-features';
 import {
   formatColumnAgeLong,
@@ -78,6 +80,11 @@ import { compareOrdinal } from '../../../core/utils/ordinal';
 import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
+import {
+  CardResolutionDialogComponent,
+  CardResolutionDialogData,
+  CardResolutionDialogResult,
+} from '../card-resolution-dialog/card-resolution-dialog.component';
 
 const COVER_COLORS = ['#2563eb', '#0ea5e9', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
 const DRAWER_EXPANDED_STORAGE_KEY = 'slide.cardDetail.expanded';
@@ -195,6 +202,8 @@ export class CardDetailDrawerComponent {
     { value: CardLinkDirections.RelatedTo, label: 'Related to' },
     { value: CardLinkDirections.ParentOf, label: 'Parent of' },
     { value: CardLinkDirections.SubCardOf, label: 'Sub-card of' },
+    { value: CardLinkDirections.Duplicates, label: 'Duplicates' },
+    { value: CardLinkDirections.DuplicatedBy, label: 'Duplicated by' },
   ];
 
   protected readonly selectedLabelIds = signal<string[]>([]);
@@ -333,7 +342,27 @@ export class CardDetailDrawerComponent {
     recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
     recurrenceTargetColumnId: [null as string | null],
     recurrenceResetChecklists: [true],
+    resolution: ['' as string | null],
   });
+
+  protected readonly resolutionSelectOptions = computed<readonly string[]>(() => {
+    const base = resolveResolutionOptions(this.board());
+    const currentRes = this.card().resolution?.trim();
+    if (currentRes && !base.some((o) => o.toLowerCase() === currentRes.toLowerCase())) {
+      return [currentRes, ...base];
+    }
+    return base;
+  });
+
+  protected readonly showResolutionField = computed(
+    () =>
+      this.currentColumnStage() === ColumnStages.Done &&
+      (this.features().promptForResolutionOnDone || Boolean(this.card().resolution)),
+  );
+
+  protected readonly resolutionBadgeTone = computed<'done' | 'warn' | 'muted'>(() =>
+    resolutionTone(this.card().resolution),
+  );
 
   protected readonly showRecurrenceSection = computed(
     () =>
@@ -558,6 +587,7 @@ export class CardDetailDrawerComponent {
         recurrenceMode: current.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
         recurrenceTargetColumnId: current.recurrenceTargetColumnId ?? null,
         recurrenceResetChecklists: current.recurrenceResetChecklists ?? true,
+        resolution: current.resolution ?? '',
       });
       if (this.canEdit()) {
         this.form.enable({ emitEvent: false });
@@ -687,18 +717,71 @@ export class CardDetailDrawerComponent {
     });
   }
 
-  protected onColumnChange(targetColumnId: string): void {
+  protected onColumnChange(targetColumnId: string, selectRef?: MatSelect): void {
     const current = this.card();
     if (!this.canEdit() || targetColumnId === current.columnId) {
       return;
     }
 
+    const currentBoard = this.board();
+    const targetCol = currentBoard.columns.find((c) => c.id === targetColumnId);
+    const shouldPrompt =
+      this.features().promptForResolutionOnDone &&
+      this.currentColumnStage() !== ColumnStages.Done &&
+      targetCol?.stage === ColumnStages.Done;
+
+    if (shouldPrompt) {
+      if (selectRef) {
+        selectRef.value = current.columnId;
+      }
+      const candidates = this.boardCards().length > 0 ? this.boardCards() : currentBoard.cards;
+      const dialogRef = this.dialog.open<
+        CardResolutionDialogComponent,
+        CardResolutionDialogData,
+        CardResolutionDialogResult | undefined
+      >(CardResolutionDialogComponent, {
+        width: '480px',
+        maxWidth: '94vw',
+        data: {
+          cardKey: current.cardKey,
+          cardTitle: current.title,
+          targetColumnTitle: targetCol?.title ?? 'Done',
+          resolutionOptions: resolveResolutionOptions(currentBoard),
+          candidateCards: candidates,
+          currentCardId: current.id,
+          initialResolution: current.resolution ?? null,
+        },
+      });
+      dialogRef.afterClosed().subscribe((res) => {
+        if (!res) {
+          return;
+        }
+        this.executeMoveToColumn(targetColumnId, res);
+      });
+      return;
+    }
+
+    this.executeMoveToColumn(targetColumnId);
+  }
+
+  private executeMoveToColumn(
+    targetColumnId: string,
+    resolutionResult?: CardResolutionDialogResult,
+  ): void {
+    const current = this.card();
     this.busySubAction.set(true);
     this.errorMessage.set(null);
     this.cardService
       .moveCard(this.board().id, current.id, {
         targetColumnId,
         targetSwimlaneId: current.swimlaneId,
+        ...(resolutionResult
+          ? {
+              resolution: resolutionResult.resolution,
+              closingCommentMarkdown: resolutionResult.closingCommentMarkdown,
+              duplicateOfCardId: resolutionResult.duplicateOfCardId,
+            }
+          : {}),
       })
       .subscribe({
         next: (moved) => {
@@ -808,6 +891,9 @@ export class CardDetailDrawerComponent {
       recurrenceMode: raw.recurrenceMode,
       recurrenceTargetColumnId: raw.recurrenceTargetColumnId || null,
       recurrenceResetChecklists: raw.recurrenceResetChecklists,
+      ...(this.showResolutionField()
+        ? { resolution: raw.resolution?.trim() || null, updateResolution: true }
+        : {}),
       ...(typeChanged ? { workItemTypeId: chosenTypeId } : {}),
       ...(parentChanged
         ? chosenParentId

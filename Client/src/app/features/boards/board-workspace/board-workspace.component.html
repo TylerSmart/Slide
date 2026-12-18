@@ -1916,6 +1916,18 @@
           </span>
         }
       }
+      @if (card.resolution; as res) {
+        <span
+          class="meta-badge is-resolution"
+          [class.is-resolution-warn]="cardResolutionTone(res) === 'warn'"
+          [class.is-resolution-muted]="cardResolutionTone(res) === 'muted'"
+          [matTooltip]="'Resolution: ' + res"
+          data-testid="card-resolution-badge"
+        >
+          <mat-icon aria-hidden="true">task_alt</mat-icon>
+          <span>{{ res }}</span>
+        </span>
+      }
       @if (features().priority && card.priority !== cardPriorityConstants.None) {
         <span
           class="priority-dot"

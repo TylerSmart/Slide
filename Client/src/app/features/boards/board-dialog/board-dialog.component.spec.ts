@@ -134,4 +134,64 @@ describe('BoardDialogComponent', () => {
       }),
     );
   });
+
+  it('configures promptForResolutionOnDone and custom resolution options in featureSettings', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-res' }));
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="board-resolution-settings"]'),
+    ).toBeNull();
+
+    const toggleInput = fixture.nativeElement.querySelector(
+      '[data-testid="feature-toggle-promptForResolutionOnDone"] input',
+    ) as HTMLInputElement;
+    toggleInput.click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="board-resolution-settings"]'),
+    ).toBeTruthy();
+
+    const optInput = fixture.nativeElement.querySelector(
+      '[data-testid="resolution-option-input"]',
+    ) as HTMLInputElement;
+    optInput.value = 'Fixed in Upstream';
+    optInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="resolution-option-add-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const chips = fixture.nativeElement.querySelectorAll('[data-testid="resolution-option-chip"]');
+    expect(
+      Array.from(chips).some((c) => (c as HTMLElement).textContent?.includes('Fixed in Upstream')),
+    ).toBe(true);
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Bug Board';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Bug Board',
+        featureSettings: expect.objectContaining({
+          promptForResolutionOnDone: true,
+          resolutionOptions: expect.arrayContaining([
+            'Completed',
+            'Duplicate',
+            'Fixed in Upstream',
+          ]),
+        }),
+      }),
+    );
+  });
 });

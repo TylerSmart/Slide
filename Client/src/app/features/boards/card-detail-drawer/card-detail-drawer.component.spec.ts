@@ -113,6 +113,7 @@ describe('CardDetailDrawerComponent', () => {
   const mockCardService = {
     getCard: vi.fn(),
     updateCard: vi.fn(),
+    moveCard: vi.fn(),
     requeueCard: vi.fn(),
     createChecklist: vi.fn(),
     createComment: vi.fn(),
@@ -135,8 +136,10 @@ describe('CardDetailDrawerComponent', () => {
     localStorage.removeItem('slide.cardDetail.expanded');
     localStorage.removeItem('slide.markdownEditor.mode');
     mockCardService.updateCard.mockClear();
+    mockCardService.moveCard.mockClear();
     mockCardService.requeueCard.mockClear();
     mockCardService.createComment.mockClear();
+    mockDialog.open.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [CardDetailDrawerComponent],
@@ -591,5 +594,116 @@ describe('CardDetailDrawerComponent', () => {
 
     expect(mockCardService.requeueCard).toHaveBeenCalledWith('b-1', 'card-1');
     expect(updatedSpy).toHaveBeenCalledWith(requeuedCard);
+  });
+
+  it('prompts for resolution on Done transitions in drawer, displays badge, and saves resolution edits', () => {
+    const doneCol = {
+      id: 'c-done',
+      boardId: 'b-1',
+      title: 'Done',
+      position: 'W',
+      color: '#16a34a',
+      icon: null,
+      wipLimit: null,
+      enforceWipLimit: false,
+      stage: ColumnStages.Done,
+      isCollapsed: false,
+      isArchived: false,
+      archivedAt: null,
+    };
+    const resBoard: BoardDetailDto = {
+      ...mockBoard,
+      columns: [...mockBoard.columns, doneCol],
+      featureSettings: {
+        priority: true,
+        storyPoints: true,
+        dates: true,
+        coverBanner: true,
+        labels: true,
+        assignees: true,
+        workItemTypes: true,
+        hierarchy: true,
+        checklists: true,
+        timeTracking: true,
+        attachments: true,
+        links: true,
+        comments: true,
+        activity: true,
+        columnAge: true,
+        recurrence: false,
+        treeView: true,
+        calendarView: true,
+        analyticsView: true,
+        promptForResolutionOnDone: true,
+        resolutionOptions: ['Completed', "Won't Do", 'Duplicate'],
+      },
+    };
+    fixture.componentRef.setInput('board', resBoard);
+    fixture.detectChanges();
+
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+    component['onColumnChange']('c-done');
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    expect(mockCardService.moveCard).not.toHaveBeenCalled();
+
+    const movedDoneSummary = { ...mockCard, columnId: 'c-done', resolution: "Won't Do" };
+    const doneCardDetail: CardDetailDto = {
+      ...mockCard,
+      columnId: 'c-done',
+      resolution: "Won't Do",
+    };
+    mockCardService.moveCard.mockReturnValue(of(movedDoneSummary));
+    mockCardService.getCard.mockReturnValue(of(doneCardDetail));
+    mockDialog.open.mockReturnValue({
+      afterClosed: () =>
+        of({
+          resolution: "Won't Do",
+          closingCommentMarkdown: 'Out of scope',
+          duplicateOfCardId: null,
+        }),
+    });
+
+    component['onColumnChange']('c-done');
+    expect(mockCardService.moveCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({
+        targetColumnId: 'c-done',
+        resolution: "Won't Do",
+        closingCommentMarkdown: 'Out of scope',
+      }),
+    );
+
+    fixture.componentRef.setInput('card', doneCardDetail);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-resolution-badge"]')?.textContent,
+    ).toContain("Won't Do");
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-resolution-select"]'),
+    ).toBeTruthy();
+
+    component['form'].controls.resolution.setValue('Completed');
+    mockCardService.updateCard.mockReturnValue(of({ ...doneCardDetail, resolution: 'Completed' }));
+    component['saveCard']();
+    expect(mockCardService.updateCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({
+        resolution: 'Completed',
+        updateResolution: true,
+      }),
+    );
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="toggle-card-edit-mode-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="view-meta-resolution"]')?.textContent,
+    ).toContain("Won't Do");
   });
 });

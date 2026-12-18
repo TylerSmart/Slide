@@ -17,7 +17,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
@@ -29,6 +29,7 @@ import {
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
+import { resolveBoardFeatures } from '../../../core/utils/board-features';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 
@@ -610,9 +611,17 @@ export class BoardHierarchyViewComponent {
     return base;
   }
 
-  protected onColumnSelect(card: CardSummaryDto, columnId: string): void {
+  protected onColumnSelect(card: CardSummaryDto, columnId: string, selectRef?: MatSelect): void {
     if (!this.canEdit() || columnId === card.columnId) {
       return;
+    }
+    if (resolveBoardFeatures(this.board()).promptForResolutionOnDone) {
+      const cols = this.board().columns;
+      const sourceStage = cols.find((c) => c.id === card.columnId)?.stage;
+      const targetStage = cols.find((c) => c.id === columnId)?.stage;
+      if (sourceStage !== ColumnStages.Done && targetStage === ColumnStages.Done && selectRef) {
+        selectRef.value = card.columnId;
+      }
     }
     this.inlineMoveColumn.emit({ card, columnId });
   }

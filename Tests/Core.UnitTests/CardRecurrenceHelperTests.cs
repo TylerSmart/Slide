@@ -173,4 +173,38 @@ public sealed class CardRecurrenceHelperTests
             BoardFeatureSettingsSerializer.Deserialize(fullJson)
         );
     }
+
+    [TestMethod]
+    public void BoardFeatureSettings_ResolutionOptionsNormalizeAndSerializeCleanly()
+    {
+        var normalized = BoardFeatureSettingsDto.NormalizeResolutionOptions([
+            "  Fixed ",
+            "fixed",
+            "",
+            new string('x', 100),
+        ]);
+        Assert.HasCount(2, normalized);
+        Assert.AreEqual("Fixed", normalized[0]);
+        Assert.AreEqual(80, normalized[1].Length);
+
+        var fallback = BoardFeatureSettingsDto.NormalizeResolutionOptions(["  ", ""]);
+        CollectionAssert.AreEqual(
+            BoardFeatureSettingsDto.DefaultResolutionOptions.ToArray(),
+            fallback.ToArray()
+        );
+
+        var withRes = BoardFeatureSettingsDto.FullDefault with
+        {
+            PromptForResolutionOnDone = true,
+            ResolutionOptions = ["Resolved", "Duplicate", "resolved"],
+        };
+        var json = BoardFeatureSettingsSerializer.Serialize(withRes);
+        var roundTripped = BoardFeatureSettingsSerializer.Deserialize(json);
+        Assert.IsTrue(roundTripped.PromptForResolutionOnDone);
+        Assert.IsNotNull(roundTripped.ResolutionOptions);
+        CollectionAssert.AreEqual(
+            new[] { "Resolved", "Duplicate" },
+            roundTripped.ResolutionOptions.ToArray()
+        );
+    }
 }

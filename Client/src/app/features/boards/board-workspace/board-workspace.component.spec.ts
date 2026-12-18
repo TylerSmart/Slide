@@ -749,4 +749,85 @@ describe('BoardWorkspaceComponent', () => {
       }),
     );
   });
+
+  it('prompts resolution dialog when moving card to Done on enabled boards and displays resolution badge', () => {
+    const resBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      featureSettings: {
+        ...mockBoard.featureSettings!,
+        priority: true,
+        storyPoints: true,
+        dates: true,
+        coverBanner: true,
+        labels: true,
+        assignees: true,
+        workItemTypes: true,
+        hierarchy: true,
+        checklists: true,
+        timeTracking: true,
+        attachments: true,
+        links: true,
+        comments: true,
+        activity: true,
+        columnAge: true,
+        recurrence: false,
+        treeView: true,
+        calendarView: true,
+        analyticsView: true,
+        promptForResolutionOnDone: true,
+        resolutionOptions: ['Completed', 'Duplicate'],
+      },
+      cards: [
+        {
+          ...mockBoard.cards[0],
+          columnId: 'c-1',
+          resolution: null,
+        },
+      ],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(resBoard));
+    component['board'].set(resBoard);
+    fixture.detectChanges();
+
+    mockCardService.moveCard.mockClear();
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+    component['moveCardToColumn'](resBoard.cards[0], 'c-2', 'Done');
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    expect(mockCardService.moveCard).not.toHaveBeenCalled();
+
+    mockCardService.moveCard.mockReturnValue(
+      of({ ...resBoard.cards[0], columnId: 'c-2', resolution: 'Duplicate' }),
+    );
+    mockDialog.open.mockReturnValue({
+      afterClosed: () =>
+        of({
+          resolution: 'Duplicate',
+          closingCommentMarkdown: 'Dup of SLD-0',
+          duplicateOfCardId: null,
+        }),
+    });
+    component['moveCardToColumn'](resBoard.cards[0], 'c-2', 'Done');
+    expect(mockCardService.moveCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({
+        targetColumnId: 'c-2',
+        resolution: 'Duplicate',
+        closingCommentMarkdown: 'Dup of SLD-0',
+        duplicateOfCardId: null,
+      }),
+    );
+
+    component['board'].set({
+      ...resBoard,
+      cards: [{ ...resBoard.cards[0], columnId: 'c-2', resolution: 'Duplicate' }],
+    });
+    fixture.detectChanges();
+    const resBadge = fixture.nativeElement.querySelector(
+      '[data-testid="card-resolution-badge"]',
+    ) as HTMLElement;
+    expect(resBadge).toBeTruthy();
+    expect(resBadge.textContent).toContain('Duplicate');
+  });
 });

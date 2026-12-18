@@ -10,7 +10,9 @@ public sealed record BulkCardActionRequest(
     Guid? TargetSwimlaneId = null,
     CardPriority? Priority = null,
     Guid? LabelId = null,
-    Guid? AssigneeUserId = null
+    Guid? AssigneeUserId = null,
+    [MaxLength(80)] string? Resolution = null,
+    [MaxLength(10000)] string? ClosingCommentMarkdown = null
 );
 
 public sealed record BulkCardActionResultDto(

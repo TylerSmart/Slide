@@ -1,11 +1,15 @@
 import { CardRecurrenceFrequencies, BoardFeatureSettingsDto } from '../models/board.models';
 import {
   DEFAULT_BOARD_FEATURES,
+  DEFAULT_RESOLUTION_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
   formatRecurrenceCadence,
   formatRequeueCountdown,
+  isDuplicateResolution,
+  resolutionTone,
   resolveBoardFeatures,
+  resolveResolutionOptions,
 } from './board-features';
 
 describe('board-features utilities', () => {
@@ -56,5 +60,24 @@ describe('board-features utilities', () => {
     expect(formatRequeueCountdown('2026-12-18T11:30:00Z', nowMs)).toBe('due now');
     expect(formatRequeueCountdown('2026-12-18T17:00:00Z', nowMs)).toBe('in 5h');
     expect(formatRequeueCountdown('2026-12-25T12:00:00Z', nowMs)).toBe('in 7d');
+  });
+
+  it('resolveResolutionOptions, isDuplicateResolution, and resolutionTone behave cleanly', () => {
+    expect(resolveResolutionOptions(null)).toEqual(DEFAULT_RESOLUTION_OPTIONS);
+    expect(
+      resolveResolutionOptions({
+        featureSettings: {
+          ...DEFAULT_BOARD_FEATURES,
+          resolutionOptions: [' Fixed ', 'fixed', 'Duplicate'],
+        },
+      }),
+    ).toEqual(['Fixed', 'Duplicate']);
+
+    expect(isDuplicateResolution('Duplicate')).toBe(true);
+    expect(isDuplicateResolution('Completed')).toBe(false);
+    expect(resolutionTone('Completed')).toBe('done');
+    expect(resolutionTone("Won't Do")).toBe('warn');
+    expect(resolutionTone('Cannot Reproduce')).toBe('warn');
+    expect(resolutionTone('Duplicate')).toBe('muted');
   });
 });

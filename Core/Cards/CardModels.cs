@@ -110,7 +110,8 @@ public sealed record CardSummaryDto(
     Guid? RecurrenceTargetColumnId = null,
     DateTimeOffset? NextRequeueAt = null,
     DateTimeOffset? LastRequeuedAt = null,
-    bool RecurrenceResetChecklists = true
+    bool RecurrenceResetChecklists = true,
+    string? Resolution = null
 );
 
 public sealed record CardDetailDto(
@@ -163,7 +164,8 @@ public sealed record CardDetailDto(
     Guid? RecurrenceTargetColumnId = null,
     DateTimeOffset? NextRequeueAt = null,
     DateTimeOffset? LastRequeuedAt = null,
-    bool RecurrenceResetChecklists = true
+    bool RecurrenceResetChecklists = true,
+    string? Resolution = null
 );
 
 public sealed record CreateCardRequest(
@@ -185,7 +187,8 @@ public sealed record CreateCardRequest(
     [Range(1, 3650)] int RecurrenceIntervalDays = 7,
     CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
-    bool RecurrenceResetChecklists = true
+    bool RecurrenceResetChecklists = true,
+    [MaxLength(80)] string? Resolution = null
 );
 
 public sealed record UpdateCardRequest(
@@ -205,14 +208,19 @@ public sealed record UpdateCardRequest(
     [Range(1, 3650)] int RecurrenceIntervalDays = 7,
     CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
-    bool RecurrenceResetChecklists = true
+    bool RecurrenceResetChecklists = true,
+    [MaxLength(80)] string? Resolution = null,
+    bool UpdateResolution = false
 );
 
 public sealed record MoveCardRequest(
     [Required] Guid TargetColumnId,
     Guid? TargetSwimlaneId = null,
     Guid? BeforeCardId = null,
-    Guid? AfterCardId = null
+    Guid? AfterCardId = null,
+    [MaxLength(80)] string? Resolution = null,
+    [MaxLength(10000)] string? ClosingCommentMarkdown = null,
+    Guid? DuplicateOfCardId = null
 );
 
 public sealed record CreateChecklistRequest([Required, MaxLength(160)] string Title);

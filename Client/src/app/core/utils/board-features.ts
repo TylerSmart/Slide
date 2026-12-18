@@ -8,6 +8,13 @@ import {
   CardRecurrenceModes,
 } from '../models/board.models';
 
+export const DEFAULT_RESOLUTION_OPTIONS: readonly string[] = [
+  'Completed',
+  "Won't Do",
+  'Duplicate',
+  'Cannot Reproduce',
+];
+
 export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   priority: true,
   storyPoints: true,
@@ -28,6 +35,8 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   treeView: true,
   calendarView: true,
   analyticsView: true,
+  promptForResolutionOnDone: false,
+  resolutionOptions: null,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -50,6 +59,8 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   treeView: false,
   calendarView: false,
   analyticsView: false,
+  promptForResolutionOnDone: false,
+  resolutionOptions: null,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -72,6 +83,8 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   treeView: false,
   calendarView: true,
   analyticsView: false,
+  promptForResolutionOnDone: false,
+  resolutionOptions: null,
 };
 
 export function resolveBoardFeatures(
@@ -101,7 +114,52 @@ export function resolveBoardFeatures(
     treeView: s.treeView ?? true,
     calendarView: s.calendarView ?? true,
     analyticsView: s.analyticsView ?? true,
+    promptForResolutionOnDone: s.promptForResolutionOnDone ?? false,
+    resolutionOptions: s.resolutionOptions ?? null,
   };
+}
+
+export function resolveResolutionOptions(
+  board?: Pick<BoardDetailDto | BoardSummaryDto, 'featureSettings'> | null,
+): readonly string[] {
+  const custom = board?.featureSettings?.resolutionOptions;
+  if (!custom || custom.length === 0) {
+    return DEFAULT_RESOLUTION_OPTIONS;
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of custom) {
+    const trimmed = item.trim().slice(0, 80);
+    const key = trimmed.toLowerCase();
+    if (trimmed && !seen.has(key)) {
+      seen.add(key);
+      normalized.push(trimmed);
+    }
+  }
+  return normalized.length > 0 ? normalized : DEFAULT_RESOLUTION_OPTIONS;
+}
+
+export function isDuplicateResolution(resolution?: string | null): boolean {
+  return Boolean(resolution && /duplicate/i.test(resolution));
+}
+
+export function resolutionTone(resolution?: string | null): 'done' | 'warn' | 'muted' {
+  if (!resolution) {
+    return 'muted';
+  }
+  const lower = resolution.toLowerCase();
+  if (
+    lower.includes('won') ||
+    lower.includes('cannot') ||
+    lower.includes('cancel') ||
+    lower.includes('declin')
+  ) {
+    return 'warn';
+  }
+  if (lower.includes('duplicate')) {
+    return 'muted';
+  }
+  return 'done';
 }
 
 export const CARD_RECURRENCE_OPTIONS: readonly {

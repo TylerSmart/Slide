@@ -242,6 +242,7 @@ internal static partial class KanbanAccessHelper
                 CardLinkType.Blocks => CardLinkDirection.Blocks,
                 CardLinkType.RelatedTo => CardLinkDirection.RelatedTo,
                 CardLinkType.ParentOf => CardLinkDirection.ParentOf,
+                CardLinkType.Duplicates => CardLinkDirection.Duplicates,
                 _ => CardLinkDirection.RelatedTo,
             };
 
@@ -271,6 +272,7 @@ internal static partial class KanbanAccessHelper
                 CardLinkType.Blocks => CardLinkDirection.BlockedBy,
                 CardLinkType.RelatedTo => CardLinkDirection.RelatedTo,
                 CardLinkType.ParentOf => CardLinkDirection.SubCardOf,
+                CardLinkType.Duplicates => CardLinkDirection.DuplicatedBy,
                 _ => CardLinkDirection.RelatedTo,
             };
 
@@ -411,7 +413,8 @@ internal static partial class KanbanAccessHelper
             card.RecurrenceTargetColumnId,
             card.NextRequeueAt,
             card.LastRequeuedAt,
-            card.RecurrenceResetChecklists
+            card.RecurrenceResetChecklists,
+            card.Resolution
         );
     }
 
@@ -618,7 +621,8 @@ internal static partial class KanbanAccessHelper
             card.RecurrenceTargetColumnId,
             card.NextRequeueAt,
             card.LastRequeuedAt,
-            card.RecurrenceResetChecklists
+            card.RecurrenceResetChecklists,
+            card.Resolution
         );
     }
 

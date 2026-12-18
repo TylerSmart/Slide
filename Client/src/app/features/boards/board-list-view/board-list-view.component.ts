@@ -18,7 +18,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -31,6 +31,7 @@ import {
   CardPriority,
   CardRecurrenceFrequencies,
   ColumnStage,
+  ColumnStages,
   CustomFieldTypes,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
@@ -39,6 +40,7 @@ import { formatDurationSeconds } from '../../../core/services/time-tracking/time
 import {
   formatRecurrenceCadence,
   formatRequeueCountdown,
+  resolutionTone,
   resolveBoardFeatures,
 } from '../../../core/utils/board-features';
 import {
@@ -386,9 +388,21 @@ export class BoardListViewComponent {
     return fromIsoDateString(iso);
   }
 
-  protected onColumnSelect(card: CardSummaryDto, columnId: string): void {
+  protected cardResolutionTone(resolution?: string | null): 'done' | 'warn' | 'muted' {
+    return resolutionTone(resolution);
+  }
+
+  protected onColumnSelect(card: CardSummaryDto, columnId: string, selectRef?: MatSelect): void {
     if (!this.canEdit() || columnId === card.columnId) {
       return;
+    }
+    if (this.features().promptForResolutionOnDone) {
+      const cols = this.board().columns;
+      const sourceStage = cols.find((c) => c.id === card.columnId)?.stage;
+      const targetStage = cols.find((c) => c.id === columnId)?.stage;
+      if (sourceStage !== ColumnStages.Done && targetStage === ColumnStages.Done && selectRef) {
+        selectRef.value = card.columnId;
+      }
     }
     this.inlineMoveColumn.emit({ card, columnId });
   }

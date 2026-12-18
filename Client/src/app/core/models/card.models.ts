@@ -152,6 +152,8 @@ export interface BulkCardActionRequest {
   readonly priority?: CardPriority | null;
   readonly labelId?: string | null;
   readonly assigneeUserId?: string | null;
+  readonly resolution?: string | null;
+  readonly closingCommentMarkdown?: string | null;
 }
 
 export interface BulkCardActionResultDto {
@@ -221,6 +223,7 @@ export interface CardSummaryDto {
   readonly nextRequeueAt?: string | null;
   readonly lastRequeuedAt?: string | null;
   readonly recurrenceResetChecklists?: boolean;
+  readonly resolution?: string | null;
 }
 
 export interface CardDetailDto {
@@ -274,6 +277,7 @@ export interface CardDetailDto {
   readonly nextRequeueAt?: string | null;
   readonly lastRequeuedAt?: string | null;
   readonly recurrenceResetChecklists?: boolean;
+  readonly resolution?: string | null;
 }
 
 export interface CreateCardRequest {
@@ -296,6 +300,7 @@ export interface CreateCardRequest {
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;
+  readonly resolution?: string | null;
 }
 
 export interface UpdateCardRequest {
@@ -316,6 +321,8 @@ export interface UpdateCardRequest {
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;
+  readonly resolution?: string | null;
+  readonly updateResolution?: boolean;
 }
 
 export interface MoveCardRequest {
@@ -323,6 +330,9 @@ export interface MoveCardRequest {
   readonly targetSwimlaneId?: string | null;
   readonly beforeCardId?: string | null;
   readonly afterCardId?: string | null;
+  readonly resolution?: string | null;
+  readonly closingCommentMarkdown?: string | null;
+  readonly duplicateOfCardId?: string | null;
 }
 
 export interface CreateChecklistRequest {
