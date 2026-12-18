@@ -984,29 +984,50 @@ public sealed class CardService(
         }
 
         var changes = new List<string>();
+        var structuredChanges = new List<CardActivityChangeDto>();
         var hasOtherFieldChanges = false;
 
-        void RecordChange(string? change)
+        void RecordChange(string? change, CardActivityChangeDto? structured)
         {
             if (change is not null)
             {
                 hasOtherFieldChanges = true;
                 changes.Add(change);
             }
+
+            if (structured is not null)
+            {
+                structuredChanges.Add(structured);
+            }
         }
 
-        RecordChange(CardActivityChangeFormatter.FormatTitleChange(oldTitle, card.Title));
+        RecordChange(
+            CardActivityChangeFormatter.FormatTitleChange(oldTitle, card.Title),
+            CardActivityChangeFormatter.CreateTitleChange(oldTitle, card.Title)
+        );
         RecordChange(
             CardActivityChangeFormatter.FormatDescriptionChange(
                 oldDescription,
                 card.DescriptionMarkdown
+            ),
+            CardActivityChangeFormatter.CreateDescriptionChange(
+                oldDescription,
+                card.DescriptionMarkdown
             )
         );
-        RecordChange(CardActivityChangeFormatter.FormatPriorityChange(oldPriority, card.Priority));
+        RecordChange(
+            CardActivityChangeFormatter.FormatPriorityChange(oldPriority, card.Priority),
+            CardActivityChangeFormatter.CreatePriorityChange(oldPriority, card.Priority)
+        );
         if (card.WorkItemTypeId != oldWorkItemTypeId)
         {
             RecordChange(
                 CardActivityChangeFormatter.FormatOptionalTextChange(
+                    "Work item type",
+                    oldWorkItemTypeName,
+                    newWorkItemTypeName
+                ),
+                CardActivityChangeFormatter.CreateOptionalTextChange(
                     "Work item type",
                     oldWorkItemTypeName,
                     newWorkItemTypeName
@@ -1015,27 +1036,46 @@ public sealed class CardService(
         }
         if (card.ParentCardId != oldParentCardId)
         {
+            var oldParentDisplay = oldParentCardKey ?? oldParentCardId?.ToString();
+            var newParentDisplay = newParentCardKey ?? card.ParentCardId?.ToString();
             RecordChange(
                 CardActivityChangeFormatter.FormatOptionalTextChange(
                     "Parent",
-                    oldParentCardKey ?? oldParentCardId?.ToString(),
-                    newParentCardKey ?? card.ParentCardId?.ToString()
+                    oldParentDisplay,
+                    newParentDisplay
+                ),
+                CardActivityChangeFormatter.CreateOptionalTextChange(
+                    "Parent",
+                    oldParentDisplay,
+                    newParentDisplay
                 )
             );
         }
         RecordChange(
-            CardActivityChangeFormatter.FormatDateChange("Start date", oldStartDate, card.StartDate)
+            CardActivityChangeFormatter.FormatDateChange(
+                "Start date",
+                oldStartDate,
+                card.StartDate
+            ),
+            CardActivityChangeFormatter.CreateDateChange("Start date", oldStartDate, card.StartDate)
         );
         RecordChange(
-            CardActivityChangeFormatter.FormatDateChange("Due date", oldDueDate, card.DueDate)
+            CardActivityChangeFormatter.FormatDateChange("Due date", oldDueDate, card.DueDate),
+            CardActivityChangeFormatter.CreateDateChange("Due date", oldDueDate, card.DueDate)
         );
         RecordChange(
-            CardActivityChangeFormatter.FormatStoryPointsChange(oldStoryPoints, card.StoryPoints)
+            CardActivityChangeFormatter.FormatStoryPointsChange(oldStoryPoints, card.StoryPoints),
+            CardActivityChangeFormatter.CreateStoryPointsChange(oldStoryPoints, card.StoryPoints)
         );
         if (request.UpdateResolution)
         {
             RecordChange(
                 CardActivityChangeFormatter.FormatOptionalTextChange(
+                    "Resolution",
+                    oldResolution,
+                    card.Resolution
+                ),
+                CardActivityChangeFormatter.CreateOptionalTextChange(
                     "Resolution",
                     oldResolution,
                     card.Resolution
@@ -1047,10 +1087,28 @@ public sealed class CardService(
                 "Cover color",
                 oldCoverColor,
                 card.CoverColor
+            ),
+            CardActivityChangeFormatter.CreateOptionalTextChange(
+                "Cover color",
+                oldCoverColor,
+                card.CoverColor,
+                "color"
             )
         );
         RecordChange(
             CardActivityChangeFormatter.FormatRecurrenceChange(
+                oldRecurrenceFrequency,
+                oldRecurrenceIntervalDays,
+                oldRecurrenceMode,
+                oldRecurrenceTargetColumnId,
+                oldRecurrenceResetChecklists,
+                card.RecurrenceFrequency,
+                card.RecurrenceIntervalDays,
+                card.RecurrenceMode,
+                card.RecurrenceTargetColumnId,
+                card.RecurrenceResetChecklists
+            ),
+            CardActivityChangeFormatter.CreateRecurrenceChange(
                 oldRecurrenceFrequency,
                 oldRecurrenceIntervalDays,
                 oldRecurrenceMode,
@@ -1083,6 +1141,29 @@ public sealed class CardService(
         changes.AddRange(labelChanges);
         changes.AddRange(assigneeChanges);
 
+        if (
+            CardActivityChangeFormatter.CreateListChange(
+                "Labels",
+                addedLabelNames,
+                removedLabelNames
+            ) is
+            { } structuredLabelChange
+        )
+        {
+            structuredChanges.Add(structuredLabelChange);
+        }
+        if (
+            CardActivityChangeFormatter.CreateListChange(
+                "Assignees",
+                addedAssigneeNames,
+                removedAssigneeNames
+            ) is
+            { } structuredAssigneeChange
+        )
+        {
+            structuredChanges.Add(structuredAssigneeChange);
+        }
+
         var activitySummary = CardActivityChangeFormatter.BuildSummary(changes);
         if (!string.IsNullOrEmpty(activitySummary))
         {
@@ -1114,6 +1195,7 @@ public sealed class CardService(
                     ActorUserId = userId,
                     EventType = eventType,
                     Summary = activitySummary,
+                    ChangesJson = CardActivityChangeFormatter.SerializeChanges(structuredChanges),
                     OccurredAt = DateTimeOffset.UtcNow,
                 }
             );
@@ -1409,6 +1491,26 @@ public sealed class CardService(
                     ? $"Reopened {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title} (cleared resolution: {previousResolution})"
                 : $"Moved {card.CardKey} from {sourceColumn.Title} to {targetColumn.Title}";
 
+            List<CardActivityChangeDto>? moveStructured = null;
+            if (columnChanged)
+            {
+                moveStructured =
+                [
+                    new CardActivityChangeDto("Status", sourceColumn.Title, targetColumn.Title),
+                ];
+                if (
+                    CardActivityChangeFormatter.CreateOptionalTextChange(
+                        "Resolution",
+                        previousResolution,
+                        card.Resolution
+                    ) is
+                    { } resChange
+                )
+                {
+                    moveStructured.Add(resChange);
+                }
+            }
+
             dbContext.CardActivities.Add(
                 new CardActivity
                 {
@@ -1422,6 +1524,7 @@ public sealed class CardService(
                     FromStage = sourceColumn.Stage,
                     ToStage = targetColumn.Stage,
                     Summary = moveSummary,
+                    ChangesJson = CardActivityChangeFormatter.SerializeChanges(moveStructured),
                     OccurredAt = now,
                 }
             );
@@ -2642,6 +2745,15 @@ public sealed class CardService(
                                 FromStage = sourceColumn.Stage,
                                 ToStage = targetColumn.Stage,
                                 Summary = $"Bulk moved {card.CardKey} to {targetColumn.Title}",
+                                ChangesJson = columnChanged
+                                    ? CardActivityChangeFormatter.SerializeChanges([
+                                        new CardActivityChangeDto(
+                                            "Status",
+                                            sourceColumn.Title,
+                                            targetColumn.Title
+                                        ),
+                                    ])
+                                    : null,
                                 OccurredAt = now,
                             }
                         );
@@ -2662,7 +2774,12 @@ public sealed class CardService(
 
                 foreach (var card in cards)
                 {
+                    var oldPriority = card.Priority;
                     card.Priority = request.Priority.Value;
+                    var priorityChange = CardActivityChangeFormatter.CreatePriorityChange(
+                        oldPriority,
+                        card.Priority
+                    );
                     dbContext.CardActivities.Add(
                         new CardActivity
                         {
@@ -2673,6 +2790,9 @@ public sealed class CardService(
                             EventType = CardActivityType.Updated,
                             Summary =
                                 $"Bulk set priority to {request.Priority.Value} on {card.CardKey}",
+                            ChangesJson = priorityChange is null
+                                ? null
+                                : CardActivityChangeFormatter.SerializeChanges([priorityChange]),
                             OccurredAt = now,
                         }
                     );
@@ -2720,6 +2840,15 @@ public sealed class CardService(
                                 Summary = CardActivityChangeFormatter.BuildSummary([
                                     $"Bulk added label {labelName} to {card.CardKey}",
                                 ]),
+                                ChangesJson = CardActivityChangeFormatter.SerializeChanges([
+                                    new CardActivityChangeDto(
+                                        "Labels",
+                                        null,
+                                        null,
+                                        "list",
+                                        Added: [labelName]
+                                    ),
+                                ]),
                                 OccurredAt = now,
                             }
                         );
@@ -2740,6 +2869,15 @@ public sealed class CardService(
                                 EventType = CardActivityType.LabelChanged,
                                 Summary = CardActivityChangeFormatter.BuildSummary([
                                     $"Bulk removed label {labelName} from {card.CardKey}",
+                                ]),
+                                ChangesJson = CardActivityChangeFormatter.SerializeChanges([
+                                    new CardActivityChangeDto(
+                                        "Labels",
+                                        null,
+                                        null,
+                                        "list",
+                                        Removed: [labelName]
+                                    ),
                                 ]),
                                 OccurredAt = now,
                             }
@@ -2798,6 +2936,15 @@ public sealed class CardService(
                                 Summary = CardActivityChangeFormatter.BuildSummary([
                                     $"Bulk assigned {assigneeUsername} to {card.CardKey}",
                                 ]),
+                                ChangesJson = CardActivityChangeFormatter.SerializeChanges([
+                                    new CardActivityChangeDto(
+                                        "Assignees",
+                                        null,
+                                        null,
+                                        "list",
+                                        Added: [assigneeUsername]
+                                    ),
+                                ]),
                                 OccurredAt = now,
                             }
                         );
@@ -2818,6 +2965,15 @@ public sealed class CardService(
                                 EventType = CardActivityType.Unassigned,
                                 Summary = CardActivityChangeFormatter.BuildSummary([
                                     $"Bulk unassigned {assigneeUsername} from {card.CardKey}",
+                                ]),
+                                ChangesJson = CardActivityChangeFormatter.SerializeChanges([
+                                    new CardActivityChangeDto(
+                                        "Assignees",
+                                        null,
+                                        null,
+                                        "list",
+                                        Removed: [assigneeUsername]
+                                    ),
                                 ]),
                                 OccurredAt = now,
                             }

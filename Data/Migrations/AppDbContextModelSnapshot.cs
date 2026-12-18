@@ -826,6 +826,9 @@ namespace App.Data.Migrations
                     b.Property<Guid>("CardId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ChangesJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<int>("EventType")
                         .HasColumnType("int");
 

@@ -15,6 +15,8 @@ public sealed class CardActivityConfiguration : IEntityTypeConfiguration<CardAct
 
         builder.Property(a => a.Summary).IsRequired().HasMaxLength(500);
 
+        builder.Property(a => a.ChangesJson);
+
         builder.HasIndex(a => new { a.CardId, a.OccurredAt });
         builder.HasIndex(a => new { a.BoardId, a.OccurredAt });
 

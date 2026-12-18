@@ -232,10 +232,139 @@ public sealed class CardActivityChangeFormatterTests
             .ToList();
 
         var summary = CardActivityChangeFormatter.BuildSummary(manyLines);
-        Assert.IsTrue(
-            summary.Length <= CardActivityChangeFormatter.MaxSummaryLength,
+        Assert.IsLessThanOrEqualTo(
+            CardActivityChangeFormatter.MaxSummaryLength,
+            summary.Length,
             $"Summary length {summary.Length} exceeded {CardActivityChangeFormatter.MaxSummaryLength}."
         );
-        Assert.IsTrue(summary.Contains("more change"), $"Expected overflow footer in: {summary}");
+        Assert.Contains("more change", summary, $"Expected overflow footer in: {summary}");
+    }
+
+    [TestMethod]
+    public void CreateStructuredChanges_CapturesBeforeAfterValuesAndPreservesMultilineText()
+    {
+        Assert.IsNull(CardActivityChangeFormatter.CreateTitleChange("Fix login", "  Fix login  "));
+        var title = CardActivityChangeFormatter.CreateTitleChange("Old title", "New title");
+        Assert.IsNotNull(title);
+        Assert.AreEqual("Title", title.Field);
+        Assert.AreEqual("Old title", title.OldValue);
+        Assert.AreEqual("New title", title.NewValue);
+        Assert.AreEqual("field", title.Kind);
+
+        Assert.IsNull(CardActivityChangeFormatter.CreateDescriptionChange(null, "   "));
+        var desc = CardActivityChangeFormatter.CreateDescriptionChange(
+            "Line 1\r\nLine 2",
+            "Updated 1\nUpdated 2"
+        );
+        Assert.IsNotNull(desc);
+        Assert.AreEqual("Description", desc.Field);
+        Assert.AreEqual("text", desc.Kind);
+        Assert.AreEqual("Line 1\nLine 2", desc.OldValue);
+        Assert.AreEqual("Updated 1\nUpdated 2", desc.NewValue);
+
+        var longDesc = CardActivityChangeFormatter.CreateDescriptionChange(
+            null,
+            new string('a', CardActivityChangeFormatter.MaxTextSnapshotLength + 100)
+        );
+        Assert.IsNotNull(longDesc?.NewValue);
+        Assert.AreEqual(
+            CardActivityChangeFormatter.MaxTextSnapshotLength,
+            longDesc.NewValue.Length
+        );
+        Assert.EndsWith("...", longDesc.NewValue);
+
+        var prio = CardActivityChangeFormatter.CreatePriorityChange(
+            CardPriority.Low,
+            CardPriority.Urgent
+        );
+        Assert.IsNotNull(prio);
+        Assert.AreEqual("Low", prio.OldValue);
+        Assert.AreEqual("Urgent", prio.NewValue);
+
+        var sameDay = CardActivityChangeFormatter.CreateDateChange(
+            "Due date",
+            new DateTimeOffset(2026, 6, 10, 0, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 6, 10, 12, 0, 0, TimeSpan.Zero)
+        );
+        Assert.IsNull(sameDay);
+
+        var due = CardActivityChangeFormatter.CreateDateChange(
+            "Due date",
+            null,
+            new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero)
+        );
+        Assert.IsNotNull(due);
+        Assert.IsNull(due.OldValue);
+        Assert.AreEqual("Jun 15, 2026", due.NewValue);
+
+        var pts = CardActivityChangeFormatter.CreateStoryPointsChange(3.0m, 8m);
+        Assert.IsNotNull(pts);
+        Assert.AreEqual("3", pts.OldValue);
+        Assert.AreEqual("8", pts.NewValue);
+
+        var color = CardActivityChangeFormatter.CreateOptionalTextChange(
+            "Cover color",
+            "#2563eb",
+            "#16a34a",
+            "color"
+        );
+        Assert.IsNotNull(color);
+        Assert.AreEqual("color", color.Kind);
+        Assert.AreEqual("#2563eb", color.OldValue);
+        Assert.AreEqual("#16a34a", color.NewValue);
+
+        var recurrenceCadence = CardActivityChangeFormatter.CreateRecurrenceChange(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.AfterCompletion,
+            null,
+            true,
+            CardRecurrenceFrequency.Monthly,
+            30,
+            CardRecurrenceMode.FixedSchedule,
+            null,
+            true
+        );
+        Assert.IsNotNull(recurrenceCadence);
+        Assert.AreEqual("Weekly · After completion", recurrenceCadence.OldValue);
+        Assert.AreEqual("Monthly · Fixed schedule", recurrenceCadence.NewValue);
+
+        var recurrenceTargetOnly = CardActivityChangeFormatter.CreateRecurrenceChange(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.AfterCompletion,
+            Guid.NewGuid(),
+            true,
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.AfterCompletion,
+            Guid.NewGuid(),
+            true
+        );
+        Assert.IsNotNull(recurrenceTargetOnly);
+        Assert.AreNotEqual(recurrenceTargetOnly.OldValue, recurrenceTargetOnly.NewValue);
+
+        var listDiff = CardActivityChangeFormatter.CreateListChange(
+            "Labels",
+            ["Frontend", "Urgent"],
+            ["Backlog"]
+        );
+        Assert.IsNotNull(listDiff);
+        Assert.AreEqual("list", listDiff.Kind);
+        CollectionAssert.AreEqual(new[] { "Frontend", "Urgent" }, listDiff.Added!.ToArray());
+        CollectionAssert.AreEqual(new[] { "Backlog" }, listDiff.Removed!.ToArray());
+
+        var json = CardActivityChangeFormatter.SerializeChanges([title, desc, color, listDiff]);
+        Assert.IsNotNull(json);
+        var roundTripped = CardActivityChangeFormatter.DeserializeChanges(json);
+        Assert.IsNotNull(roundTripped);
+        Assert.HasCount(4, roundTripped);
+        Assert.AreEqual("Updated 1\nUpdated 2", roundTripped[1].NewValue);
+        Assert.AreEqual("color", roundTripped[2].Kind);
+        CollectionAssert.AreEqual(new[] { "Backlog" }, roundTripped[3].Removed!.ToArray());
+
+        Assert.IsNull(CardActivityChangeFormatter.DeserializeChanges(null));
+        Assert.IsNull(CardActivityChangeFormatter.DeserializeChanges("{bad-json"));
+        Assert.IsNull(CardActivityChangeFormatter.SerializeChanges([]));
     }
 }

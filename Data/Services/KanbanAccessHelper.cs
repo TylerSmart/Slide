@@ -505,7 +505,8 @@ internal static partial class KanbanAccessHelper
                 a.FromStage,
                 a.ToStage,
                 a.Summary,
-                a.OccurredAt
+                a.OccurredAt,
+                CardActivityChangeFormatter.DeserializeChanges(a.ChangesJson)
             ))
             .ToList();
 
