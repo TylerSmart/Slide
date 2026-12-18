@@ -525,4 +525,20 @@ describe('BoardWorkspaceComponent', () => {
     expect(mockBoardService.getBoard).not.toHaveBeenCalled();
     expect(navSpy).toHaveBeenCalledWith(['/boards', 'b-1'], { queryParamsHandling: 'preserve' });
   });
+
+  it('marks kanban cards cdk-drag-disabled when user has read-only Viewer role', () => {
+    const editableCard = fixture.nativeElement.querySelector(
+      '[data-testid="kanban-card"]',
+    ) as HTMLElement;
+    expect(editableCard.classList.contains('cdk-drag')).toBe(true);
+    expect(editableCard.classList.contains('cdk-drag-disabled')).toBe(false);
+
+    component['board'].set({ ...mockBoard, role: BoardRoles.Viewer });
+    fixture.detectChanges();
+
+    const readonlyCard = fixture.nativeElement.querySelector(
+      '[data-testid="kanban-card"]',
+    ) as HTMLElement;
+    expect(readonlyCard.classList.contains('cdk-drag-disabled')).toBe(true);
+  });
 });
