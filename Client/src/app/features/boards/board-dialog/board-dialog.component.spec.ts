@@ -140,11 +140,18 @@ describe('BoardDialogComponent', () => {
 
     expect(
       fixture.nativeElement.querySelector('[data-testid="board-resolution-settings"]'),
-    ).toBeNull();
+    ).toBeTruthy();
 
     const toggleInput = fixture.nativeElement.querySelector(
       '[data-testid="feature-toggle-promptForResolutionOnDone"] input',
     ) as HTMLInputElement;
+    toggleInput.click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="board-resolution-settings"]'),
+    ).toBeNull();
+
     toggleInput.click();
     fixture.detectChanges();
 

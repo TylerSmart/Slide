@@ -163,17 +163,34 @@ public sealed class TemplateService(
             null,
             true,
             "Household Chores",
-            "Lightweight space for recurring home chores with title, optional notes, and automatic weekly or monthly requeuing.",
+            "Lightweight space for recurring home chores with room labels for grouping by location, auto-assign on completion, and history-preserving requeue.",
             "cleaning_services",
             "#0d9488",
             BoardBackgroundType.Tint,
             CardDensity.Comfortable,
             [new("To Do", ColumnStage.Active, "#0d9488"), new("Done", ColumnStage.Done, "#16a34a")],
-            [],
+            [
+                new("Kitchen", "#f59e0b"),
+                new("Master Bathroom", "#0ea5e9"),
+                new("Guest Bathroom", "#38bdf8"),
+                new("Living Room", "#10b981"),
+                new("Master Bedroom", "#8b5cf6"),
+                new("Laundry Room", "#ec4899"),
+                new("Garage", "#64748b"),
+                new("Yard & Exterior", "#16a34a"),
+            ],
             [],
             null,
             BoardFeatureSettingsDto.MinimalChores,
-            [new("Chore", "cleaning_services", "#0d9488", 0, IsDefault: true)]
+            [new("Chore", "cleaning_services", "#0d9488", 0, IsDefault: true)],
+            [
+                new BoardTemplateAutomationDef(
+                    Name: "Auto-assign completer on Done",
+                    TriggerType: AutomationTriggerType.CardMovedToStage,
+                    TriggerStage: ColumnStage.Done,
+                    ActionType: AutomationActionType.AssignActorIfUnassigned
+                ),
+            ]
         ),
     ];
 
@@ -440,6 +457,28 @@ public sealed class TemplateService(
                         OptionsJson = JsonSerializer.Serialize(field.Options ?? []),
                         ShowOnCardFace = field.ShowOnCardFace,
                         Position = fieldKeys[i],
+                    }
+                );
+            }
+        }
+
+        if (template.Automations is { Count: > 0 } templateAutomations)
+        {
+            foreach (var auto in templateAutomations)
+            {
+                dbContext.BoardAutomationRules.Add(
+                    new BoardAutomationRule
+                    {
+                        Id = Guid.NewGuid(),
+                        BoardId = board.Id,
+                        Name = auto.Name,
+                        IsEnabled = true,
+                        TriggerType = auto.TriggerType,
+                        TriggerStage = auto.TriggerStage,
+                        ActionType = auto.ActionType,
+                        ActionPriority = auto.ActionPriority,
+                        ActionMessage = auto.ActionMessage,
+                        ExecutionCount = 0,
                     }
                 );
             }

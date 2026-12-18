@@ -1748,6 +1748,31 @@
 
 <ng-template #quickAddExtraTpl>
   <div class="quick-add-extra-controls">
+    @if (features().labels && (board()?.labels?.length ?? 0) > 0 && groupBy() !== 'label') {
+      <mat-form-field
+        appearance="outline"
+        class="quick-add-labels-field compact-mat-field"
+        subscriptSizing="dynamic"
+      >
+        <mat-label>Labels</mat-label>
+        <mat-select
+          multiple
+          [value]="quickAddLabelIds()"
+          (selectionChange)="quickAddLabelIds.set($event.value)"
+          data-testid="quick-add-labels-select"
+        >
+          @for (lbl of board()!.labels; track lbl.id) {
+            <mat-option [value]="lbl.id">
+              <span class="quick-add-label-option">
+                <span class="quick-add-label-dot" [style.background-color]="lbl.color"></span>
+                <span>{{ lbl.name }}</span>
+              </span>
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+
     @if (features().recurrence) {
       <div class="quick-add-recurrence-row">
         <mat-form-field

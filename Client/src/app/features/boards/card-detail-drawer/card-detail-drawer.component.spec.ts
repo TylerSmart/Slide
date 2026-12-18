@@ -578,6 +578,9 @@ describe('CardDetailDrawerComponent', () => {
 
     const requeuedCard: CardDetailDto = {
       ...choreCard,
+      id: 'card-2',
+      cardNumber: 2,
+      cardKey: 'SLD-2',
       columnId: 'c-1',
       nextRequeueAt: null,
       lastRequeuedAt: new Date().toISOString(),
@@ -594,6 +597,11 @@ describe('CardDetailDrawerComponent', () => {
 
     expect(mockCardService.requeueCard).toHaveBeenCalledWith('b-1', 'card-1');
     expect(updatedSpy).toHaveBeenCalledWith(requeuedCard);
+    expect(mockSnackBar.open).toHaveBeenCalledWith(
+      'Requeued SLD-1 as SLD-2',
+      'Close',
+      expect.any(Object),
+    );
   });
 
   it('prompts for resolution on Done transitions in drawer, displays badge, and saves resolution edits', () => {

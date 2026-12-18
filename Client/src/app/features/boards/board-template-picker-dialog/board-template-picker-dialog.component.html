@@ -37,6 +37,9 @@
                 @if (tpl.featureSettings?.recurrence) {
                   · Recurrence &amp; Minimal
                 }
+                @if (tpl.automations?.length; as autoCount) {
+                  · {{ autoCount }} {{ autoCount === 1 ? 'automation' : 'automations' }}
+                }
               </div>
             </div>
           </button>

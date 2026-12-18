@@ -638,6 +638,8 @@ export class BoardAutomationDialogComponent implements OnInit {
         const member = this.board.members.find((m) => m.userId === rule.actionUserId);
         return `Assign ${member?.username ?? 'Member'}`;
       }
+      case AutomationActionTypes.AssignActorIfUnassigned:
+        return 'Assign Actor (if unassigned)';
       case AutomationActionTypes.SetPriority:
         return `Set Priority ${this.priorityLabel(rule.actionPriority ?? CardPriorities.None)}`;
       case AutomationActionTypes.StopActiveTimers:

@@ -43,6 +43,15 @@ public sealed class CardResolutionIntegrationTests
         Assert.IsNotNull(board.FeatureSettings);
         Assert.IsTrue(board.FeatureSettings.PromptForResolutionOnDone);
 
+        var standardBoardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Standard Delivery", KeyPrefix: "STD")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, standardBoardResp.StatusCode);
+        var standardBoard = await standardBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(standardBoard);
+        Assert.IsTrue(standardBoard.FeatureSettings?.PromptForResolutionOnDone);
+
         var updatedFeatures = board.FeatureSettings with
         {
             ResolutionOptions = ["  Fixed ", "Duplicate", "fixed", "Declined"],

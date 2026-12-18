@@ -20,7 +20,7 @@ export const AutomationTriggerTypes = {
   DueDateApproaching: 4 as AutomationTriggerType,
 } as const;
 
-export type AutomationActionType = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type AutomationActionType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const AutomationActionTypes = {
   MoveToColumn: 0 as AutomationActionType,
@@ -30,6 +30,7 @@ export const AutomationActionTypes = {
   StopActiveTimers: 4 as AutomationActionType,
   ArchiveCard: 5 as AutomationActionType,
   SendNotification: 6 as AutomationActionType,
+  AssignActorIfUnassigned: 7 as AutomationActionType,
 } as const;
 
 export type WebhookFormat = 0 | 1;

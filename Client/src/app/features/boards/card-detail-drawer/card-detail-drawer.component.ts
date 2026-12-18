@@ -943,10 +943,12 @@ export class CardDetailDrawerComponent {
     this.busySubAction.set(true);
     this.errorMessage.set(null);
     this.cardService.requeueCard(this.board().id, current.id).subscribe({
-      next: (updated) => {
+      next: (created) => {
         this.busySubAction.set(false);
-        this.cardUpdated.emit(updated);
-        this.snackBar.open(`Requeued ${updated.cardKey}`, 'Close', { duration: 2500 });
+        this.cardUpdated.emit(created);
+        this.snackBar.open(`Requeued ${current.cardKey} as ${created.cardKey}`, 'Close', {
+          duration: 3000,
+        });
       },
       error: (err) => {
         this.busySubAction.set(false);

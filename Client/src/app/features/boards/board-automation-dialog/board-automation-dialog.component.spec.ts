@@ -3,6 +3,10 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { of } from 'rxjs';
 import {
+  AutomationActionTypes,
+  AutomationTriggerTypes,
+} from '../../../core/models/automation.models';
+import {
   BoardBackgroundTypes,
   BoardRoles,
   CardDensities,
@@ -142,5 +146,48 @@ describe('BoardAutomationDialogComponent', () => {
       }),
     );
     expect(component['cardTemplates']()).toHaveLength(1);
+  });
+
+  it('supports AssignActorIfUnassigned automation action without requiring a specific user', () => {
+    component.automationForm.patchValue({
+      name: 'Auto-assign completer on Done',
+      triggerType: AutomationTriggerTypes.CardMovedToStage,
+      triggerStage: ColumnStages.Done,
+      actionType: AutomationActionTypes.AssignActorIfUnassigned,
+    });
+    component['createAutomationRule']();
+
+    expect(mockAutomationService.createAutomationRule).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        name: 'Auto-assign completer on Done',
+        triggerType: AutomationTriggerTypes.CardMovedToStage,
+        triggerStage: ColumnStages.Done,
+        actionType: AutomationActionTypes.AssignActorIfUnassigned,
+        actionUserId: null,
+      }),
+    );
+
+    expect(
+      component['describeAction']({
+        id: 'a-1',
+        boardId: 'b-1',
+        name: 'Auto-assign completer on Done',
+        isEnabled: true,
+        triggerType: AutomationTriggerTypes.CardMovedToStage,
+        triggerColumnId: null,
+        triggerStage: ColumnStages.Done,
+        actionType: AutomationActionTypes.AssignActorIfUnassigned,
+        actionColumnId: null,
+        actionLabelId: null,
+        actionUserId: null,
+        actionPriority: null,
+        actionMessage: null,
+        executionCount: 0,
+        lastTriggeredAt: null,
+        createdAt: '2026-12-17T00:00:00Z',
+        modifiedAt: '2026-12-17T00:00:00Z',
+      }),
+    ).toBe('Assign Actor (if unassigned)');
   });
 });
