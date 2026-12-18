@@ -27,8 +27,8 @@ export class ShortcutsHelpDialogComponent {
     { keys: 'n', description: 'Quick-add a card in the first board column' },
     { keys: '/', description: 'Focus board card filter input' },
     {
-      keys: '1 / 2 / 3 / 4',
-      description: 'Switch between Board, List, Calendar, and Analytics views',
+      keys: '1 / 2 / 3 / 4 / 5',
+      description: 'Switch between Board, List, Calendar, Analytics, and Backlog / Tree views',
     },
     { keys: 'Shift + Click', description: 'Toggle multi-select on board cards for bulk actions' },
     { keys: '?', description: 'Show keyboard shortcuts help' },

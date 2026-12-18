@@ -73,7 +73,14 @@
                     <span class="wit-row-meta">
                       <span class="wit-row-name">{{ wit.name }}</span>
                       <span class="wit-row-sub">
-                        {{ wit.hierarchyLevel >= 1 ? 'Epic / Parent' : 'Standard' }} ·
+                        {{
+                          wit.hierarchyLevel >= 2
+                            ? 'Portfolio / Initiative'
+                            : wit.hierarchyLevel >= 1
+                              ? 'Epic / Parent'
+                              : 'Standard'
+                        }}
+                        ·
                         {{
                           wit.allowedStatusIds.length === 0
                             ? 'All statuses'
@@ -114,6 +121,7 @@
                   <mat-select formControlName="hierarchyLevel" data-testid="wit-hierarchy-select">
                     <mat-option [value]="0">Standard (Story / Task / Bug)</mat-option>
                     <mat-option [value]="1">Epic (Parent Container)</mat-option>
+                    <mat-option [value]="2">Portfolio / Initiative (level 2)</mat-option>
                   </mat-select>
                 </mat-form-field>
               </div>

@@ -1,0 +1,493 @@
+<div class="hierarchy-shell" data-testid="board-hierarchy-view">
+  <div class="hierarchy-toolbar">
+    <div class="toolbar-actions">
+      @if (canEdit()) {
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          class="toolbar-btn"
+          (click)="openRootComposer()"
+          data-testid="tree-new-root-btn"
+        >
+          <mat-icon>add</mat-icon>
+          <span>{{ hasEpicType() ? 'New Epic / Top-Level' : 'New Top-Level Item' }}</span>
+        </button>
+      }
+
+      <button
+        mat-stroked-button
+        type="button"
+        class="toolbar-btn"
+        [disabled]="!anyExpandable()"
+        (click)="expandAll()"
+        data-testid="tree-expand-all-btn"
+      >
+        <mat-icon>unfold_more</mat-icon>
+        <span>Expand all</span>
+      </button>
+
+      <button
+        mat-stroked-button
+        type="button"
+        class="toolbar-btn"
+        [disabled]="!anyExpandable()"
+        (click)="collapseAll()"
+        data-testid="tree-collapse-all-btn"
+      >
+        <mat-icon>unfold_less</mat-icon>
+        <span>Collapse all</span>
+      </button>
+    </div>
+
+    <div class="toolbar-meta">
+      @if (isFiltered()) {
+        <span
+          class="hierarchy-filter-badge"
+          matTooltip="Showing matching items with parent context"
+        >
+          Filtered
+        </span>
+      }
+      <span class="hierarchy-stats" data-testid="tree-stats-summary">
+        {{ rootCount() }} top-level · {{ totalItemCount() }} items · {{ doneItemCount() }} done
+      </span>
+    </div>
+  </div>
+
+  <div class="hierarchy-table-scroll" #hierarchyScroll>
+    <table
+      mat-table
+      [dataSource]="tableRows()"
+      [trackBy]="trackByRowId"
+      class="hierarchy-table"
+      aria-label="Work item hierarchy tree"
+    >
+      <ng-container matColumnDef="workItem">
+        <th mat-header-cell *matHeaderCellDef class="col-work-item">Work Item</th>
+        <td mat-cell *matCellDef="let row" class="col-work-item">
+          <div class="tree-item-cell">
+            @if (canEdit()) {
+              <button
+                mat-icon-button
+                type="button"
+                class="compact-icon-btn tree-add-child-btn"
+                (click)="openComposer(row.card)"
+                [matTooltip]="'Add child under ' + row.card.cardKey"
+                [attr.aria-label]="'Add child under ' + row.card.cardKey"
+                [attr.data-parent-key]="row.card.cardKey"
+                data-testid="tree-add-child-btn"
+              >
+                <mat-icon>add</mat-icon>
+              </button>
+            }
+
+            @for (slot of row.guideSlots; track slot.index) {
+              <span
+                class="tree-guide-slot"
+                [class.is-last]="slot.isLast"
+                [class.continues]="slot.drawVertical"
+                aria-hidden="true"
+              ></span>
+            }
+
+            @if (row.hasChildren) {
+              <button
+                mat-icon-button
+                type="button"
+                class="compact-icon-btn tree-toggle-btn"
+                (click)="toggleExpand(row.card.id)"
+                [attr.aria-expanded]="row.isExpanded"
+                [attr.aria-label]="(row.isExpanded ? 'Collapse ' : 'Expand ') + row.card.cardKey"
+                [matTooltip]="row.isExpanded ? 'Collapse children' : 'Expand children'"
+                data-testid="tree-toggle-btn"
+              >
+                <mat-icon>{{ row.isExpanded ? 'expand_more' : 'chevron_right' }}</mat-icon>
+              </button>
+            } @else {
+              <span class="tree-chevron-spacer" aria-hidden="true"></span>
+            }
+
+            <mat-icon
+              class="tree-type-icon"
+              [style.color]="row.card.workItemTypeColor || '#2563eb'"
+              [matTooltip]="row.card.workItemTypeName || 'Work item'"
+              aria-hidden="true"
+            >
+              {{ row.card.workItemTypeIcon || 'check_box' }}
+            </mat-icon>
+
+            @if (!row.hasResolvedParent && row.card.parentCardKey) {
+              <span
+                class="orphan-parent-pill"
+                [style.--epic-color]="row.card.parentCardColor || '#9333ea'"
+                [matTooltip]="'Parent ' + row.card.parentCardKey + ' is archived or unavailable'"
+              >
+                {{ row.card.parentCardKey }}
+              </span>
+            }
+
+            <button type="button" class="tree-key-btn" (click)="openCard.emit(row.card.cardKey)">
+              {{ row.card.cardKey }}
+            </button>
+
+            <button
+              type="button"
+              class="tree-title-btn"
+              [class.is-done]="row.isDone"
+              (click)="openCard.emit(row.card.cardKey)"
+            >
+              {{ row.card.title }}
+            </button>
+
+            @if (row.directChildCount > 0) {
+              <span
+                class="tree-child-count"
+                [matTooltip]="row.directChildCount + ' direct child item(s)'"
+              >
+                {{ row.directChildCount }}
+              </span>
+            }
+
+            @if (row.card.isBlocked) {
+              <span class="blocked-pill">Blocked</span>
+            }
+          </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="rollup">
+        <th mat-header-cell *matHeaderCellDef class="col-rollup">Progress</th>
+        <td mat-cell *matCellDef="let row" class="col-rollup">
+          <div class="rollup-cell-inner">
+            @if (row.totalDescendants > 0) {
+              <mat-progress-bar
+                mode="determinate"
+                [value]="row.completionPercent"
+                class="rollup-bar"
+                [matTooltip]="rollupTooltip(row)"
+              ></mat-progress-bar>
+              <span class="rollup-label" [matTooltip]="rollupTooltip(row)">
+                {{ row.doneDescendants }}/{{ row.totalDescendants }}
+              </span>
+            } @else if (row.isDone) {
+              <span class="leaf-done-badge" matTooltip="Completed">
+                <mat-icon aria-hidden="true">check_circle</mat-icon>
+                <span>Done</span>
+              </span>
+            } @else {
+              <span class="muted">—</span>
+            }
+          </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="column">
+        <th mat-header-cell *matHeaderCellDef class="col-column">Status</th>
+        <td mat-cell *matCellDef="let row" class="col-column">
+          @if (canEdit()) {
+            <mat-form-field
+              appearance="outline"
+              class="inline-mat-field select-field compact-mat-field"
+              subscriptSizing="dynamic"
+            >
+              <mat-select
+                [value]="row.card.columnId"
+                (selectionChange)="onColumnSelect(row.card, $event.value)"
+                [attr.aria-label]="'Status for ' + row.card.cardKey"
+                data-testid="tree-col-select"
+              >
+                @for (col of allowedColumnsForCard(row.card); track col.id) {
+                  <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          } @else {
+            <span class="tree-status-pill" data-testid="tree-status-pill">
+              {{ columnTitle(row.card.columnId) }}
+            </span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="priority">
+        <th mat-header-cell *matHeaderCellDef class="col-priority">Priority</th>
+        <td mat-cell *matCellDef="let row" class="col-priority">
+          @if (canEdit()) {
+            <mat-form-field
+              appearance="outline"
+              class="inline-mat-field select-field compact-mat-field"
+              subscriptSizing="dynamic"
+            >
+              <mat-select
+                [value]="row.card.priority"
+                (selectionChange)="onPrioritySelect(row.card, $event.value)"
+                [attr.aria-label]="'Priority for ' + row.card.cardKey"
+                data-testid="tree-priority-select"
+              >
+                @for (opt of priorityOptions; track opt.value) {
+                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          } @else {
+            <span class="tree-priority-badge" [style.color]="priorityColor(row.card.priority)">
+              <mat-icon aria-hidden="true">{{ priorityIcon(row.card.priority) }}</mat-icon>
+              <span>{{ priorityLabel(row.card.priority) }}</span>
+            </span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="storyPoints">
+        <th mat-header-cell *matHeaderCellDef class="col-points">Points</th>
+        <td mat-cell *matCellDef="let row" class="col-points">
+          <div class="points-cell-inner">
+            @if (canEdit()) {
+              <mat-form-field
+                appearance="outline"
+                class="inline-mat-field pts-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <input
+                  matInput
+                  type="number"
+                  min="0"
+                  max="9999"
+                  step="0.5"
+                  [value]="row.card.storyPoints ?? ''"
+                  (change)="onStoryPointsChange(row.card, $any($event.target).value)"
+                  [attr.aria-label]="'Story points for ' + row.card.cardKey"
+                  data-testid="tree-points-input"
+                />
+              </mat-form-field>
+            } @else {
+              <span>{{ row.card.storyPoints ?? '—' }}</span>
+            }
+
+            @if (row.totalDescendants > 0 && row.rolledUpStoryPoints > 0) {
+              <span
+                class="rollup-points-badge"
+                matTooltip="Rolled-up story points (item + all descendants)"
+              >
+                Σ {{ row.rolledUpStoryPoints }}
+              </span>
+            }
+          </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="assignees">
+        <th mat-header-cell *matHeaderCellDef class="col-assignees">Assignees</th>
+        <td mat-cell *matCellDef="let row" class="col-assignees">
+          @if (row.card.assignees.length > 0) {
+            <div class="assignees-cell-inner">
+              @for (a of row.card.assignees; track a.userId) {
+                <span class="tree-assignee-avatar" [matTooltip]="a.username">
+                  {{ a.username.charAt(0).toUpperCase() }}
+                </span>
+              }
+            </div>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="actions">
+        <th mat-header-cell *matHeaderCellDef class="col-actions" aria-label="Row actions"></th>
+        <td mat-cell *matCellDef="let row" class="col-actions">
+          <div class="actions-cell-inner">
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn"
+              [matMenuTriggerFor]="rowMenu"
+              [attr.aria-label]="'Actions for ' + row.card.cardKey"
+              matTooltip="Item actions"
+              data-testid="tree-row-menu-btn"
+            >
+              <mat-icon>more_vert</mat-icon>
+            </button>
+
+            <mat-menu #rowMenu="matMenu">
+              <button mat-menu-item type="button" (click)="openComposer(row.card)">
+                <mat-icon>add</mat-icon>
+                <span>Add child item</span>
+              </button>
+              <button
+                mat-menu-item
+                type="button"
+                [disabled]="!row.previousSiblingId"
+                (click)="reparentCard.emit({ card: row.card, parentCardId: row.previousSiblingId })"
+                data-testid="tree-indent-btn"
+              >
+                <mat-icon>format_indent_increase</mat-icon>
+                <span>Indent under previous item</span>
+              </button>
+              <button
+                mat-menu-item
+                type="button"
+                [disabled]="row.depth === 0"
+                (click)="reparentCard.emit({ card: row.card, parentCardId: row.grandParentId })"
+                data-testid="tree-outdent-btn"
+              >
+                <mat-icon>format_indent_decrease</mat-icon>
+                <span>Outdent (move up one level)</span>
+              </button>
+              @if (row.card.parentCardId) {
+                <button
+                  mat-menu-item
+                  type="button"
+                  (click)="reparentCard.emit({ card: row.card, parentCardId: null })"
+                  data-testid="tree-move-root-btn"
+                >
+                  <mat-icon>vertical_align_top</mat-icon>
+                  <span>Move to top level</span>
+                </button>
+              }
+              <button mat-menu-item type="button" (click)="openCard.emit(row.card.cardKey)">
+                <mat-icon>open_in_new</mat-icon>
+                <span>Open details</span>
+              </button>
+              <button mat-menu-item type="button" (click)="archiveCard.emit(row.card)">
+                <mat-icon>archive</mat-icon>
+                <span>Archive</span>
+              </button>
+            </mat-menu>
+          </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="composerRow">
+        <td
+          mat-cell
+          *matCellDef="let row"
+          [attr.colspan]="displayedColumns().length"
+          class="composer-cell"
+        >
+          <div class="composer-inner">
+            @for (slot of row.guideSlots; track slot.index) {
+              <span
+                class="tree-guide-slot"
+                [class.is-last]="slot.isLast"
+                [class.continues]="slot.drawVertical"
+                aria-hidden="true"
+              ></span>
+            }
+
+            <span class="composer-context-chip">
+              {{ row.parentCardKey ? 'Child of ' + row.parentCardKey : 'Top-level item' }}
+            </span>
+
+            @if (orderedWorkItemTypes().length > 0) {
+              <mat-form-field
+                appearance="outline"
+                class="composer-type-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-label>Type</mat-label>
+                <mat-select
+                  [value]="composerTypeId() ?? ''"
+                  (selectionChange)="onComposerTypeChange($event.value || null)"
+                  data-testid="tree-composer-type-select"
+                >
+                  @for (wit of orderedWorkItemTypes(); track wit.id) {
+                    <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+
+            <mat-form-field
+              appearance="outline"
+              class="composer-title-field compact-mat-field"
+              subscriptSizing="dynamic"
+            >
+              <mat-label>Title</mat-label>
+              <input
+                #composerTitleInput
+                matInput
+                [value]="composerTitle()"
+                (input)="composerTitle.set($any($event.target).value)"
+                (keydown.enter)="$event.preventDefault(); submitComposer()"
+                (keydown.escape)="closeComposer($event)"
+                placeholder="Type title and press Enter to add..."
+                data-testid="tree-composer-title-input"
+              />
+            </mat-form-field>
+
+            @if (composerAllowedColumns().length > 0) {
+              <mat-form-field
+                appearance="outline"
+                class="composer-status-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-label>Status</mat-label>
+                <mat-select
+                  [value]="composerColumnId()"
+                  (selectionChange)="composerColumnId.set($event.value)"
+                  data-testid="tree-composer-status-select"
+                >
+                  @for (col of composerAllowedColumns(); track col.id) {
+                    <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              class="composer-submit-btn"
+              [disabled]="!composerTitle().trim() || creating()"
+              (click)="submitComposer()"
+              data-testid="tree-composer-submit-btn"
+            >
+              {{ creating() ? 'Adding...' : 'Add' }}
+            </button>
+
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn"
+              (click)="closeComposer()"
+              aria-label="Cancel adding item"
+              matTooltip="Cancel (Esc)"
+              data-testid="tree-composer-cancel-btn"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        </td>
+      </ng-container>
+
+      <tr mat-header-row *matHeaderRowDef="displayedColumns(); sticky: true"></tr>
+      <tr
+        mat-row
+        *matRowDef="let row; columns: displayedColumns(); when: isCardRow"
+        [class.is-context-ancestor]="row.isContextAncestor"
+        [class.is-epic-row]="(row.card.workItemTypeHierarchyLevel ?? 0) >= 1"
+        data-testid="tree-view-row"
+        [attr.data-card-key]="row.card.cardKey"
+        [attr.data-depth]="row.depth"
+      ></tr>
+      <tr
+        mat-row
+        *matRowDef="let row; columns: ['composerRow']; when: isComposerRow"
+        class="tree-composer-row"
+        data-testid="tree-inline-composer-row"
+      ></tr>
+      <tr class="mat-row empty-row" *matNoDataRow>
+        <td class="mat-cell empty-table-cell" [attr.colspan]="displayedColumns().length">
+          {{
+            isFiltered()
+              ? 'No work items match the active filters.'
+              : 'No work items yet. Click New Epic / Top-Level to start your backlog hierarchy.'
+          }}
+        </td>
+      </tr>
+    </table>
+  </div>
+</div>

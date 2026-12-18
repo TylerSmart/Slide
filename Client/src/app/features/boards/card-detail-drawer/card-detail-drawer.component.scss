@@ -749,31 +749,61 @@
 }
 
 .drawer-epic-crumb {
-  --mat-button-outlined-container-height: 28px;
-  --mat-button-outlined-horizontal-padding: 8px;
+  --mat-button-outlined-container-height: 30px;
+  --mat-button-outlined-horizontal-padding: 9px;
   --mat-button-outlined-outline-color: color-mix(
     in srgb,
     var(--epic-color, #9333ea) 35%,
     transparent
   );
-  --mat-button-outlined-label-text-size: 0.74rem;
+  --mat-button-outlined-label-text-size: 0.75rem;
   --mat-button-outlined-label-text-weight: 650;
   --mat-button-outlined-label-text-color: var(--mat-sys-on-surface);
-  --mat-button-outlined-container-shape: 0.4rem;
-  max-width: 190px;
+  --mat-button-outlined-container-shape: 0.45rem;
+  max-width: 220px;
   background: color-mix(in srgb, var(--epic-color, #9333ea) 12%, transparent);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+  .mdc-button__label {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .crumb-inner {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .crumb-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.35;
+    padding-block: 1px;
+    min-width: 0;
+  }
 
   mat-icon {
     font-size: 14px;
     width: 14px;
     height: 14px;
-    margin-right: 0.2rem;
+    margin-right: 0 !important;
+    flex-shrink: 0;
     color: var(--epic-color, #9333ea);
   }
+}
+
+.child-composer {
+  flex-wrap: wrap;
+}
+
+.child-type-field {
+  width: 132px;
+  flex-shrink: 0;
 }
 
 .jira-classification-grid {

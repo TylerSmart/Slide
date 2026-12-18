@@ -283,4 +283,86 @@ describe('CardDetailDrawerComponent', () => {
     ).toBe(true);
     localStorage.removeItem('slide.cardDetail.expanded');
   });
+
+  it('allows multi-level parent selection excluding descendants and shows child items composer on non-Epic cards', () => {
+    const epicSummary = {
+      ...mockCard,
+      id: 'epic-1',
+      cardNumber: 10,
+      cardKey: 'SLD-10',
+      title: 'Platform Epic',
+      workItemTypeId: 'wit-epic',
+      workItemTypeName: 'Epic',
+      workItemTypeHierarchyLevel: 1,
+      parentCardId: null,
+      checklistItemCount: 0,
+      completedChecklistItemCount: 0,
+      commentCount: 0,
+      attachmentCount: 0,
+      linkCount: 0,
+    };
+    const peerStory = {
+      ...epicSummary,
+      id: 'story-2',
+      cardNumber: 2,
+      cardKey: 'SLD-2',
+      title: 'Peer Story',
+      workItemTypeId: 'wit-story',
+      workItemTypeName: 'Story',
+      workItemTypeHierarchyLevel: 0,
+      parentCardId: 'epic-1',
+    };
+    const childTask = {
+      ...peerStory,
+      id: 'task-3',
+      cardNumber: 3,
+      cardKey: 'SLD-3',
+      title: 'Nested Subtask',
+      parentCardId: 'card-1',
+    };
+
+    fixture.componentRef.setInput('board', {
+      ...mockBoard,
+      workItemTypes: [
+        {
+          id: 'wit-epic',
+          boardId: 'b-1',
+          name: 'Epic',
+          icon: 'bolt',
+          color: '#9333ea',
+          description: null,
+          hierarchyLevel: 1,
+          isDefault: false,
+          position: '7',
+          allowedStatusIds: [],
+        },
+        {
+          id: 'wit-story',
+          boardId: 'b-1',
+          name: 'Story',
+          icon: 'bookmark',
+          color: '#16a34a',
+          description: null,
+          hierarchyLevel: 0,
+          isDefault: true,
+          position: 'V',
+          allowedStatusIds: [],
+        },
+      ],
+    });
+    fixture.componentRef.setInput('boardCards', [epicSummary, peerStory, childTask]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="drawer-child-items"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-add-child-input"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-add-child-type-select"]'),
+    ).toBeTruthy();
+
+    const parentIds = component['availableParentCards']().map((c) => c.id);
+    expect(parentIds).toEqual(['epic-1', 'story-2']);
+    expect(parentIds).not.toContain('task-3');
+  });
 });
