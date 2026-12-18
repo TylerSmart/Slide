@@ -24,6 +24,8 @@ public sealed class CardActivity
 
     public string Summary { get; set; } = string.Empty;
 
+    public string? ChangesJson { get; set; }
+
     public DateTimeOffset OccurredAt { get; set; } = DateTimeOffset.UtcNow;
 
     public Board Board { get; set; } = null!;

@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using App.Core.Boards;
 
 namespace App.Core.Cards;
@@ -10,8 +12,17 @@ namespace App.Core.Cards;
 public static class CardActivityChangeFormatter
 {
     public const int MaxSummaryLength = 500;
+    public const int MaxTextSnapshotLength = 1500;
     private const int InlineValueMaxLength = 60;
+    private const int StructuredValueMaxLength = 160;
     private const int CustomFieldValueMaxLength = 80;
+
+    private static readonly JsonSerializerOptions StructuredJsonOptions = new(
+        JsonSerializerDefaults.Web
+    )
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
 
     public static string? FormatTitleChange(string? oldTitle, string? newTitle)
     {
@@ -311,6 +322,283 @@ public static class CardActivityChangeFormatter
         return sb.ToString();
     }
 
+    public static string? SerializeChanges(IReadOnlyList<CardActivityChangeDto>? changes)
+    {
+        if (changes is null || changes.Count == 0)
+        {
+            return null;
+        }
+
+        return JsonSerializer.Serialize(changes, StructuredJsonOptions);
+    }
+
+    public static IReadOnlyList<CardActivityChangeDto>? DeserializeChanges(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<CardActivityChangeDto>>(
+                json,
+                StructuredJsonOptions
+            );
+            return items is { Count: > 0 } ? items : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static CardActivityChangeDto? CreateTitleChange(string? oldTitle, string? newTitle)
+    {
+        var oldNormalized = NormalizeInline(oldTitle);
+        var newNormalized = NormalizeInline(newTitle);
+        if (string.Equals(oldNormalized, newNormalized, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            "Title",
+            string.IsNullOrEmpty(oldNormalized)
+                ? null
+                : TruncateInline(oldNormalized, StructuredValueMaxLength),
+            string.IsNullOrEmpty(newNormalized)
+                ? null
+                : TruncateInline(newNormalized, StructuredValueMaxLength),
+            "field"
+        );
+    }
+
+    public static CardActivityChangeDto? CreateDescriptionChange(
+        string? oldDescription,
+        string? newDescription
+    )
+    {
+        var oldNormalized = NormalizeNullable(oldDescription);
+        var newNormalized = NormalizeNullable(newDescription);
+        if (string.Equals(oldNormalized, newNormalized, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            "Description",
+            oldNormalized is null
+                ? null
+                : TruncateMultiline(NormalizeLineEndings(oldNormalized), MaxTextSnapshotLength),
+            newNormalized is null
+                ? null
+                : TruncateMultiline(NormalizeLineEndings(newNormalized), MaxTextSnapshotLength),
+            "text"
+        );
+    }
+
+    public static CardActivityChangeDto? CreatePriorityChange(
+        CardPriority oldPriority,
+        CardPriority newPriority
+    )
+    {
+        if (oldPriority == newPriority)
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            "Priority",
+            oldPriority.ToString(),
+            newPriority.ToString(),
+            "field"
+        );
+    }
+
+    public static CardActivityChangeDto? CreateDateChange(
+        string field,
+        DateTimeOffset? oldDate,
+        DateTimeOffset? newDate
+    )
+    {
+        var oldDay = oldDate?.UtcDateTime.Date;
+        var newDay = newDate?.UtcDateTime.Date;
+        if (oldDay == newDay)
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            field,
+            oldDay.HasValue ? FormatDate(oldDay.Value) : null,
+            newDay.HasValue ? FormatDate(newDay.Value) : null,
+            "field"
+        );
+    }
+
+    public static CardActivityChangeDto? CreateStoryPointsChange(
+        decimal? oldPoints,
+        decimal? newPoints
+    )
+    {
+        if (oldPoints == newPoints)
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            "Story points",
+            oldPoints.HasValue ? FormatDecimal(oldPoints.Value) : null,
+            newPoints.HasValue ? FormatDecimal(newPoints.Value) : null,
+            "field"
+        );
+    }
+
+    public static CardActivityChangeDto? CreateOptionalTextChange(
+        string field,
+        string? oldValue,
+        string? newValue,
+        string kind = "field"
+    )
+    {
+        var oldNormalized = NormalizeNullable(oldValue);
+        var newNormalized = NormalizeNullable(newValue);
+        if (string.Equals(oldNormalized, newNormalized, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            field,
+            oldNormalized is null
+                ? null
+                : TruncateInline(NormalizeInline(oldNormalized), StructuredValueMaxLength),
+            newNormalized is null
+                ? null
+                : TruncateInline(NormalizeInline(newNormalized), StructuredValueMaxLength),
+            kind
+        );
+    }
+
+    public static CardActivityChangeDto? CreateRecurrenceChange(
+        CardRecurrenceFrequency oldFrequency,
+        int oldIntervalDays,
+        CardRecurrenceMode oldMode,
+        Guid? oldTargetColumnId,
+        bool oldResetChecklists,
+        CardRecurrenceFrequency newFrequency,
+        int newIntervalDays,
+        CardRecurrenceMode newMode,
+        Guid? newTargetColumnId,
+        bool newResetChecklists
+    )
+    {
+        if (
+            oldFrequency == CardRecurrenceFrequency.None
+            && newFrequency == CardRecurrenceFrequency.None
+        )
+        {
+            return null;
+        }
+
+        var normalizedOldInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+            oldFrequency,
+            oldIntervalDays
+        );
+        var normalizedNewInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+            newFrequency,
+            newIntervalDays
+        );
+
+        if (
+            oldFrequency == newFrequency
+            && normalizedOldInterval == normalizedNewInterval
+            && oldMode == newMode
+            && oldTargetColumnId == newTargetColumnId
+            && oldResetChecklists == newResetChecklists
+        )
+        {
+            return null;
+        }
+
+        var oldDescriptor = FormatRecurrenceDescriptor(
+            oldFrequency,
+            normalizedOldInterval,
+            oldMode
+        );
+        var newDescriptor = FormatRecurrenceDescriptor(
+            newFrequency,
+            normalizedNewInterval,
+            newMode
+        );
+
+        if (
+            oldDescriptor is not null
+            && string.Equals(oldDescriptor, newDescriptor, StringComparison.Ordinal)
+        )
+        {
+            if (oldResetChecklists != newResetChecklists)
+            {
+                oldDescriptor += oldResetChecklists ? " · Reset checklists" : " · Keep checklists";
+                newDescriptor += newResetChecklists ? " · Reset checklists" : " · Keep checklists";
+            }
+            else if (oldTargetColumnId != newTargetColumnId)
+            {
+                newDescriptor += " (requeue target updated)";
+            }
+        }
+
+        return new CardActivityChangeDto("Recurrence", oldDescriptor, newDescriptor, "field");
+    }
+
+    public static CardActivityChangeDto? CreateListChange(
+        string field,
+        IReadOnlyList<string> added,
+        IReadOnlyList<string> removed
+    )
+    {
+        var cleanedAdded = added
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => TruncateInline(NormalizeInline(x), InlineValueMaxLength))
+            .ToList();
+        var cleanedRemoved = removed
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => TruncateInline(NormalizeInline(x), InlineValueMaxLength))
+            .ToList();
+
+        if (cleanedAdded.Count == 0 && cleanedRemoved.Count == 0)
+        {
+            return null;
+        }
+
+        return new CardActivityChangeDto(
+            field,
+            null,
+            null,
+            "list",
+            cleanedAdded.Count > 0 ? cleanedAdded : null,
+            cleanedRemoved.Count > 0 ? cleanedRemoved : null
+        );
+    }
+
+    private static string? FormatRecurrenceDescriptor(
+        CardRecurrenceFrequency frequency,
+        int normalizedIntervalDays,
+        CardRecurrenceMode mode
+    )
+    {
+        if (frequency == CardRecurrenceFrequency.None)
+        {
+            return null;
+        }
+
+        var cadence = CardRecurrenceHelper.FormatCadenceLabel(frequency, normalizedIntervalDays);
+        var modeLabel =
+            mode == CardRecurrenceMode.FixedSchedule ? "Fixed schedule" : "After completion";
+        return $"{cadence} · {modeLabel}";
+    }
+
     private static string FormatDate(DateTime date) =>
         date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture);
 
@@ -319,6 +607,19 @@ public static class CardActivityChangeFormatter
 
     private static string? NormalizeNullable(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static string NormalizeLineEndings(string value) =>
+        value.Replace("\r\n", "\n").Replace('\r', '\n');
+
+    private static string TruncateMultiline(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        return maxLength <= 3 ? value[..maxLength] : $"{value[..(maxLength - 3)].TrimEnd()}...";
+    }
 
     private static string NormalizeInline(string? value)
     {

@@ -43,6 +43,17 @@ export interface CardCommentDto {
   readonly modifiedAt: string;
 }
 
+export type CardActivityChangeKind = 'field' | 'text' | 'color' | 'list';
+
+export interface CardActivityChangeDto {
+  readonly field: string;
+  readonly oldValue: string | null;
+  readonly newValue: string | null;
+  readonly kind?: CardActivityChangeKind | string;
+  readonly added?: readonly string[] | null;
+  readonly removed?: readonly string[] | null;
+}
+
 export interface CardActivityDto {
   readonly id: string;
   readonly boardId: string;
@@ -56,6 +67,7 @@ export interface CardActivityDto {
   readonly toStage: ColumnStage | null;
   readonly summary: string;
   readonly occurredAt: string;
+  readonly changes?: readonly CardActivityChangeDto[] | null;
 }
 
 export interface CardAttachmentDto {

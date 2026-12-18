@@ -45,6 +45,7 @@ import {
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import {
+  CardActivityChangeDto,
   CardAttachmentDto,
   CardChecklistDto,
   CardChecklistItemDto,
@@ -173,6 +174,8 @@ export class CardDetailDrawerComponent {
 
   readonly closed = output<void>();
   readonly cardUpdated = output<CardDetailDto>();
+
+  private readonly expandedDiffKeys = signal<ReadonlySet<string>>(new Set());
   readonly cardArchived = output<CardSummaryDto>();
   readonly cardRestored = output<CardSummaryDto>();
   readonly cardDeleted = output<string>();
@@ -711,6 +714,32 @@ export class CardDetailDrawerComponent {
       .split(/\r?\n/)
       .map((line) => line.trim())
       .filter((line) => line.length > 0);
+  }
+
+  protected isDiffExpanded(activityId: string, idx: number): boolean {
+    return this.expandedDiffKeys().has(`${activityId}:${idx}`);
+  }
+
+  protected toggleDiffExpanded(activityId: string, idx: number): void {
+    const key = `${activityId}:${idx}`;
+    this.expandedDiffKeys.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  protected isLongTextChange(change: CardActivityChangeDto): boolean {
+    return (
+      (change.oldValue?.length ?? 0) > 180 ||
+      (change.newValue?.length ?? 0) > 180 ||
+      (change.oldValue?.split('\n').length ?? 0) > 4 ||
+      (change.newValue?.split('\n').length ?? 0) > 4
+    );
   }
 
   protected copyPermalink(): void {

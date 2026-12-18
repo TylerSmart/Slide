@@ -466,6 +466,34 @@ public sealed class CardsIntegrationTests
         Assert.Contains("Story points: set to 5", multiActivity.Summary);
         Assert.Contains("Added label Regression", multiActivity.Summary);
 
+        Assert.IsNotNull(multiActivity.Changes);
+        var titleDiff = multiActivity.Changes.Single(c => c.Field == "Title");
+        Assert.AreEqual("Initial Card", titleDiff.OldValue);
+        Assert.AreEqual("Updated Card", titleDiff.NewValue);
+        Assert.AreEqual("field", titleDiff.Kind);
+
+        var descDiff = multiActivity.Changes.Single(c => c.Field == "Description");
+        Assert.AreEqual("text", descDiff.Kind);
+        Assert.IsNull(descDiff.OldValue);
+        Assert.AreEqual("Added scope notes", descDiff.NewValue);
+
+        var prioDiff = multiActivity.Changes.Single(c => c.Field == "Priority");
+        Assert.AreEqual("None", prioDiff.OldValue);
+        Assert.AreEqual("High", prioDiff.NewValue);
+
+        var dueDiff = multiActivity.Changes.Single(c => c.Field == "Due date");
+        Assert.IsNull(dueDiff.OldValue);
+        Assert.AreEqual("Jul 20, 2026", dueDiff.NewValue);
+
+        var pointsDiff = multiActivity.Changes.Single(c => c.Field == "Story points");
+        Assert.IsNull(pointsDiff.OldValue);
+        Assert.AreEqual("5", pointsDiff.NewValue);
+
+        var labelDiff = multiActivity.Changes.Single(c => c.Field == "Labels");
+        Assert.AreEqual("list", labelDiff.Kind);
+        Assert.IsNotNull(labelDiff.Added);
+        CollectionAssert.Contains(labelDiff.Added.ToArray(), "Regression");
+
         // Saving again with identical effective values (including same UTC calendar date) adds zero activity rows.
         var noOpResp = await _client.PutAsJsonAsync(
             $"/api/boards/{board.Id}/cards/{card.Id}",
@@ -484,7 +512,7 @@ public sealed class CardsIntegrationTests
         Assert.IsNotNull(afterNoOp);
         Assert.HasCount(2, afterNoOp.Activities);
 
-        // Assignee-only update logs Assigned activity type with username.
+        // Assignee-only update logs Assigned activity type with username and structured diff.
         var assignResp = await _client.PutAsJsonAsync(
             $"/api/boards/{board.Id}/cards/{card.Id}",
             new UpdateCardRequest(
@@ -505,6 +533,33 @@ public sealed class CardsIntegrationTests
             a.EventType == CardActivityType.Assigned
         );
         Assert.AreEqual("Assigned activityuser", assignActivity.Summary);
+        Assert.IsNotNull(assignActivity.Changes);
+        var assigneeListDiff = assignActivity.Changes.Single(c => c.Field == "Assignees");
+        Assert.AreEqual("list", assigneeListDiff.Kind);
+        CollectionAssert.Contains(assigneeListDiff.Added!.ToArray(), "activityuser");
+
+        // Description update records both actual old and new text.
+        var descUpdateResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}",
+            new UpdateCardRequest(
+                Title: "Updated Card",
+                DescriptionMarkdown: "Revised scope notes",
+                Priority: CardPriority.High,
+                DueDate: dueMidday,
+                StoryPoints: 5m,
+                LabelIds: [label.Id],
+                AssigneeIds: [auth.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, descUpdateResp.StatusCode);
+
+        // Move card to another column records Status before -> after diff.
+        var targetCol = board.Columns[1];
+        var moveResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/move",
+            new MoveCardRequest(TargetColumnId: targetCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
 
         // Custom field updates log specific field diffs and skip no-op saves.
         var cfSetResp = await _client.PutAsJsonAsync(
@@ -523,7 +578,7 @@ public sealed class CardsIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.OK, cfNoOpResp.StatusCode);
 
-        // Bulk label removal logs actual label name.
+        // Bulk label removal logs actual label name and structured removed list.
         var bulkResp = await _client.PostAsJsonAsync(
             $"/api/boards/{board.Id}/cards/bulk",
             new BulkCardActionRequest(
@@ -538,19 +593,36 @@ public sealed class CardsIntegrationTests
             $"/api/boards/{board.Id}/cards/{card.Id}"
         );
         Assert.IsNotNull(finalCard);
-        Assert.HasCount(5, finalCard.Activities);
-        Assert.IsTrue(
-            finalCard.Activities.Any(a =>
-                a.EventType == CardActivityType.CustomFieldUpdated
-                && a.Summary == "Impact: set to High"
-            )
+        Assert.HasCount(7, finalCard.Activities);
+
+        var revisedDescAct = finalCard.Activities.First(a =>
+            a.EventType == CardActivityType.Updated
+            && a.Changes is { Count: 1 }
+            && a.Changes[0].Field == "Description"
         );
-        Assert.IsTrue(
-            finalCard.Activities.Any(a =>
-                a.EventType == CardActivityType.LabelChanged
-                && a.Summary == $"Bulk removed label Regression from {card.CardKey}"
-            )
+        Assert.AreEqual("Added scope notes", revisedDescAct.Changes![0].OldValue);
+        Assert.AreEqual("Revised scope notes", revisedDescAct.Changes[0].NewValue);
+
+        var movedAct = finalCard.Activities.First(a => a.EventType == CardActivityType.Moved);
+        Assert.IsNotNull(movedAct.Changes);
+        var statusDiff = movedAct.Changes.Single(c => c.Field == "Status");
+        Assert.AreEqual(col.Title, statusDiff.OldValue);
+        Assert.AreEqual(targetCol.Title, statusDiff.NewValue);
+
+        var cfAct = finalCard.Activities.Single(a =>
+            a.EventType == CardActivityType.CustomFieldUpdated
         );
+        Assert.AreEqual("Impact: set to High", cfAct.Summary);
+        Assert.IsNotNull(cfAct.Changes);
+        Assert.IsNull(cfAct.Changes[0].OldValue);
+        Assert.AreEqual("High", cfAct.Changes[0].NewValue);
+
+        var bulkAct = finalCard.Activities.Single(a =>
+            a.EventType == CardActivityType.LabelChanged
+        );
+        Assert.AreEqual($"Bulk removed label Regression from {card.CardKey}", bulkAct.Summary);
+        Assert.IsNotNull(bulkAct.Changes);
+        CollectionAssert.Contains(bulkAct.Changes[0].Removed!.ToArray(), "Regression");
     }
 
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(

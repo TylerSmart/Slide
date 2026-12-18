@@ -265,6 +265,7 @@ public sealed class CustomFieldService(
 
         var existingByFieldId = card.CustomFieldValues.ToDictionary(v => v.CustomFieldId);
         var changes = new List<string>();
+        var structuredChanges = new List<CardActivityChangeDto>();
 
         foreach (var item in request.Values)
         {
@@ -306,6 +307,18 @@ public sealed class CustomFieldService(
             if (!string.IsNullOrWhiteSpace(change))
             {
                 changes.Add(change);
+            }
+
+            if (
+                CardActivityChangeFormatter.CreateOptionalTextChange(
+                    fieldDef.Name,
+                    oldDisplay,
+                    newDisplay
+                ) is
+                { } structuredChange
+            )
+            {
+                structuredChanges.Add(structuredChange);
             }
 
             if (normalized is null)
@@ -356,6 +369,7 @@ public sealed class CustomFieldService(
                     ActorUserId = userId,
                     EventType = CardActivityType.CustomFieldUpdated,
                     Summary = activitySummary,
+                    ChangesJson = CardActivityChangeFormatter.SerializeChanges(structuredChanges),
                     OccurredAt = DateTimeOffset.UtcNow,
                 }
             );

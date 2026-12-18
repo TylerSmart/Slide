@@ -1366,15 +1366,145 @@
                       {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
                     </span>
                   </div>
-                  @let summaryLines = activitySummaryLines(act.summary);
-                  @if (summaryLines.length > 1) {
-                    <ul class="activity-change-list" data-testid="activity-change-list">
-                      @for (line of summaryLines; track $index) {
-                        <li>{{ line }}</li>
+                  @if (act.changes && act.changes.length > 0) {
+                    <div class="activity-diff-list" data-testid="activity-diff-list">
+                      @for (change of act.changes; track $index) {
+                        @if (change.kind === 'list') {
+                          <div class="activity-diff-row">
+                            <span class="activity-diff-field" data-testid="activity-diff-field">
+                              {{ change.field }}
+                            </span>
+                            <div class="activity-diff-chips">
+                              @for (removedItem of change.removed ?? []; track removedItem) {
+                                <span
+                                  class="activity-diff-pill is-before"
+                                  data-testid="activity-diff-removed"
+                                >
+                                  <mat-icon class="diff-op-icon" aria-hidden="true"
+                                    >remove</mat-icon
+                                  >
+                                  <span>{{ removedItem }}</span>
+                                </span>
+                              }
+                              @for (addedItem of change.added ?? []; track addedItem) {
+                                <span
+                                  class="activity-diff-pill is-after"
+                                  data-testid="activity-diff-added"
+                                >
+                                  <mat-icon class="diff-op-icon" aria-hidden="true">add</mat-icon>
+                                  <span>{{ addedItem }}</span>
+                                </span>
+                              }
+                            </div>
+                          </div>
+                        } @else if (change.kind === 'text') {
+                          <div class="activity-diff-row is-multiline">
+                            <div class="activity-diff-field-row">
+                              <span class="activity-diff-field" data-testid="activity-diff-field">
+                                {{ change.field }}
+                              </span>
+                              @if (isLongTextChange(change)) {
+                                <button
+                                  mat-button
+                                  type="button"
+                                  class="diff-expand-btn"
+                                  (click)="toggleDiffExpanded(act.id, $index)"
+                                  data-testid="activity-diff-toggle-btn"
+                                >
+                                  {{
+                                    isDiffExpanded(act.id, $index) ? 'Show less' : 'Show full text'
+                                  }}
+                                </button>
+                              }
+                            </div>
+                            <div class="activity-diff-text-grid">
+                              <div
+                                class="activity-diff-text-pane"
+                                [class.is-before]="!!change.oldValue"
+                                [class.is-empty]="!change.oldValue"
+                                data-testid="activity-diff-before"
+                              >
+                                <span class="diff-pane-label">Before</span>
+                                <div
+                                  class="diff-pane-content"
+                                  [class.is-clamped]="
+                                    !isDiffExpanded(act.id, $index) && isLongTextChange(change)
+                                  "
+                                >
+                                  {{ change.oldValue ?? 'No description' }}
+                                </div>
+                              </div>
+                              <div
+                                class="activity-diff-text-pane"
+                                [class.is-after]="!!change.newValue"
+                                [class.is-empty]="!change.newValue"
+                                data-testid="activity-diff-after"
+                              >
+                                <span class="diff-pane-label">After</span>
+                                <div
+                                  class="diff-pane-content"
+                                  [class.is-clamped]="
+                                    !isDiffExpanded(act.id, $index) && isLongTextChange(change)
+                                  "
+                                >
+                                  {{ change.newValue ?? 'Cleared' }}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        } @else {
+                          <div class="activity-diff-row">
+                            <span class="activity-diff-field" data-testid="activity-diff-field">
+                              {{ change.field }}
+                            </span>
+                            <div class="activity-diff-transition">
+                              <span
+                                class="activity-diff-pill is-before"
+                                [class.is-empty]="!change.oldValue"
+                                data-testid="activity-diff-before"
+                              >
+                                @if (change.kind === 'color' && change.oldValue) {
+                                  <span
+                                    class="diff-color-swatch"
+                                    [style.background-color]="change.oldValue"
+                                    aria-hidden="true"
+                                  ></span>
+                                }
+                                <span>{{ change.oldValue ?? 'Empty' }}</span>
+                              </span>
+                              <mat-icon class="activity-diff-arrow" aria-hidden="true">
+                                arrow_forward
+                              </mat-icon>
+                              <span
+                                class="activity-diff-pill is-after"
+                                [class.is-empty]="!change.newValue"
+                                data-testid="activity-diff-after"
+                              >
+                                @if (change.kind === 'color' && change.newValue) {
+                                  <span
+                                    class="diff-color-swatch"
+                                    [style.background-color]="change.newValue"
+                                    aria-hidden="true"
+                                  ></span>
+                                }
+                                <span>{{ change.newValue ?? 'Empty' }}</span>
+                              </span>
+                            </div>
+                          </div>
+                        }
                       }
-                    </ul>
+                    </div>
                   } @else {
-                    <p class="activity-card-summary">{{ act.summary }}</p>
+                    @let summaryLines = activitySummaryLines(act.summary);
+                    @if (summaryLines.length > 1) {
+                      <ul class="activity-change-list" data-testid="activity-change-list">
+                        @for (line of summaryLines; track $index) {
+                          <li>{{ line }}</li>
+                        }
+                      </ul>
+                    } @else {
+                      <p class="activity-card-summary">{{ act.summary }}</p>
+                    }
                   }
                 </div>
               </article>

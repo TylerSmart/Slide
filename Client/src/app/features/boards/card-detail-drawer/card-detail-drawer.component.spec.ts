@@ -808,4 +808,104 @@ describe('CardDetailDrawerComponent', () => {
     );
     expect(cards[1].querySelector('.activity-type-pill')?.textContent?.trim()).toBe('Assigned');
   });
+
+  it('renders structured before/after pills, color swatches, list chips, and expandable description panes', () => {
+    const longNewDescription = 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\n' + 'x'.repeat(200);
+    const structuredCard: CardDetailDto = {
+      ...mockCard,
+      activities: [
+        {
+          id: 'act-structured',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'maya.chen',
+          eventType: CardActivityTypes.Updated,
+          fromColumnId: null,
+          toColumnId: null,
+          fromStage: null,
+          toStage: null,
+          summary: 'Priority: None -> High',
+          occurredAt: '2026-12-18T12:30:00Z',
+          changes: [
+            { field: 'Story points', oldValue: null, newValue: '5', kind: 'field' },
+            { field: 'Cover color', oldValue: '#2563eb', newValue: '#16a34a', kind: 'color' },
+            {
+              field: 'Labels',
+              oldValue: null,
+              newValue: null,
+              kind: 'list',
+              removed: ['Backlog'],
+              added: ['Frontend', 'Urgent'],
+            },
+            {
+              field: 'Description',
+              oldValue: 'Initial summary',
+              newValue: longNewDescription,
+              kind: 'text',
+            },
+          ],
+        },
+      ],
+    };
+
+    fixture.componentRef.setInput('card', structuredCard);
+    fixture.detectChanges();
+
+    const diffList = fixture.nativeElement.querySelector(
+      '[data-testid="activity-diff-list"]',
+    ) as HTMLElement;
+    expect(diffList).toBeTruthy();
+
+    const rows = Array.from(
+      diffList.querySelectorAll('.activity-diff-row') as NodeListOf<HTMLElement>,
+    );
+    expect(rows.length).toBe(4);
+
+    // Row 0: nullable oldValue -> newValue pill
+    expect(rows[0].querySelector('[data-testid="activity-diff-field"]')?.textContent?.trim()).toBe(
+      'Story points',
+    );
+    const storyBefore = rows[0].querySelector(
+      '[data-testid="activity-diff-before"]',
+    ) as HTMLElement;
+    expect(storyBefore.textContent?.trim()).toBe('Empty');
+    expect(storyBefore.classList.contains('is-empty')).toBe(true);
+    expect(rows[0].querySelector('[data-testid="activity-diff-after"]')?.textContent?.trim()).toBe(
+      '5',
+    );
+
+    // Row 1: color swatches rendered
+    expect(rows[1].querySelectorAll('.diff-color-swatch').length).toBe(2);
+
+    // Row 2: removed and added chips
+    const removed = Array.from(
+      rows[2].querySelectorAll('[data-testid="activity-diff-removed"]') as NodeListOf<HTMLElement>,
+    ).map((el) => el.textContent?.trim());
+    const added = Array.from(
+      rows[2].querySelectorAll('[data-testid="activity-diff-added"]') as NodeListOf<HTMLElement>,
+    ).map((el) => el.textContent?.trim());
+    expect(removed.some((t) => t?.includes('Backlog'))).toBe(true);
+    expect(added.some((t) => t?.includes('Frontend'))).toBe(true);
+    expect(added.some((t) => t?.includes('Urgent'))).toBe(true);
+
+    // Row 3: multiline Description Before/After panes with expand toggle
+    expect(rows[3].querySelector('[data-testid="activity-diff-before"]')?.textContent).toContain(
+      'Initial summary',
+    );
+    expect(rows[3].querySelector('[data-testid="activity-diff-after"]')?.textContent).toContain(
+      'Line 1',
+    );
+    const toggleBtn = rows[3].querySelector(
+      '[data-testid="activity-diff-toggle-btn"]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(toggleBtn.textContent?.trim()).toBe('Show full text');
+    expect(rows[3].querySelector('.diff-pane-content.is-clamped')).toBeTruthy();
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(toggleBtn.textContent?.trim()).toBe('Show less');
+    expect(rows[3].querySelector('.diff-pane-content.is-clamped')).toBeNull();
+  });
 });

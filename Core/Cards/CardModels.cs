@@ -35,6 +35,15 @@ public sealed record CardCommentDto(
     DateTimeOffset ModifiedAt
 );
 
+public sealed record CardActivityChangeDto(
+    string Field,
+    string? OldValue,
+    string? NewValue,
+    string Kind = "field",
+    IReadOnlyList<string>? Added = null,
+    IReadOnlyList<string>? Removed = null
+);
+
 public sealed record CardActivityDto(
     Guid Id,
     Guid BoardId,
@@ -47,7 +56,8 @@ public sealed record CardActivityDto(
     ColumnStage? FromStage,
     ColumnStage? ToStage,
     string Summary,
-    DateTimeOffset OccurredAt
+    DateTimeOffset OccurredAt,
+    IReadOnlyList<CardActivityChangeDto>? Changes = null
 );
 
 public sealed record ChildCardSummaryDto(
