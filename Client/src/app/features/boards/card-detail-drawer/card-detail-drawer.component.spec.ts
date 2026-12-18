@@ -6,6 +6,7 @@ import {
   BoardBackgroundTypes,
   BoardDetailDto,
   BoardRoles,
+  CardActivityTypes,
   CardDensities,
   CardPriorities,
   ColumnStages,
@@ -127,6 +128,7 @@ describe('CardDetailDrawerComponent', () => {
   const mockSnackBar = { open: vi.fn() };
 
   beforeEach(async () => {
+    localStorage.removeItem('slide.cardDetail.expanded');
     mockCardService.updateCard.mockClear();
 
     await TestBed.configureTestingModule({
@@ -203,5 +205,82 @@ describe('CardDetailDrawerComponent', () => {
       'card-1',
       expect.objectContaining({ storyPoints: 5 }),
     );
+  });
+
+  it('renders clean read-only view mode without disabled form controls when canEdit is false and styles activities as cards', () => {
+    fixture.componentRef.setInput('canEdit', false);
+    fixture.componentRef.setInput('card', {
+      ...mockCard,
+      activities: [
+        {
+          id: 'act-1',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'alice',
+          eventType: CardActivityTypes.Moved,
+          fromColumnId: 'c-1',
+          toColumnId: 'c-1',
+          fromStage: ColumnStages.Active,
+          toStage: ColumnStages.Active,
+          summary: 'Moved SLD-1 to To Do',
+          occurredAt: '2026-12-18T12:00:00Z',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const viewContainer = fixture.nativeElement.querySelector('[data-testid="card-view-mode"]');
+    expect(viewContainer).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-status-pill"]')?.textContent,
+    ).toContain('To Do');
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="toggle-card-edit-mode-btn"]'),
+    ).toBeNull();
+    expect(fixture.nativeElement.querySelector('input, textarea')).toBeNull();
+
+    const activityCards = fixture.nativeElement.querySelectorAll('[data-testid="activity-card"]');
+    expect(activityCards.length).toBe(1);
+    expect(activityCards[0].textContent).toContain('alice');
+    expect(activityCards[0].textContent).toContain('Moved SLD-1 to To Do');
+  });
+
+  it('toggles between edit and view mode when canEdit is true and persists expanded state', () => {
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-card-edit-mode-btn"]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeTruthy();
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="view-mode-edit-btn"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeTruthy();
+
+    const expandBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-drawer-expand-btn"]',
+    ) as HTMLButtonElement;
+    expandBtn.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('slide.cardDetail.expanded')).toBe('true');
+
+    const secondFixture = TestBed.createComponent(CardDetailDrawerComponent);
+    secondFixture.componentRef.setInput('board', mockBoard);
+    secondFixture.componentRef.setInput('card', mockCard);
+    secondFixture.detectChanges();
+    expect(
+      secondFixture.nativeElement
+        .querySelector('[data-testid="card-detail-drawer"]')
+        ?.classList.contains('is-expanded'),
+    ).toBe(true);
+    localStorage.removeItem('slide.cardDetail.expanded');
   });
 });

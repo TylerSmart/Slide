@@ -367,6 +367,7 @@ public sealed class ProjectWorkflowService(
         var boards = (
             await dbContext
                 .ProjectBoards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(pb => pb.FilteredWorkItemTypes)
                 .Include(pb => pb.Columns)
                     .ThenInclude(c => c.MappedStatuses)
@@ -514,7 +515,8 @@ public sealed class ProjectWorkflowService(
 
         var projectBoard =
             await dbContext
-                .ProjectBoards.Include(pb => pb.FilteredWorkItemTypes)
+                .ProjectBoards.AsSplitQuery()
+                .Include(pb => pb.FilteredWorkItemTypes)
                 .Include(pb => pb.Columns)
                     .ThenInclude(c => c.MappedStatuses)
                 .FirstOrDefaultAsync(

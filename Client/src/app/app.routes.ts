@@ -64,7 +64,7 @@ export const routes: Routes = [
           import('./features/boards/board-workspace/board-workspace.component').then(
             (m) => m.BoardWorkspaceComponent,
           ),
-        data: { fullWidth: true, fullBleed: true },
+        data: { fullWidth: true, fullBleed: true, reuseGroup: 'board-workspace' },
       },
       {
         path: 'boards/:boardId/cards/:cardKey',
@@ -72,7 +72,7 @@ export const routes: Routes = [
           import('./features/boards/board-workspace/board-workspace.component').then(
             (m) => m.BoardWorkspaceComponent,
           ),
-        data: { fullWidth: true, fullBleed: true },
+        data: { fullWidth: true, fullBleed: true, reuseGroup: 'board-workspace' },
       },
     ],
   },

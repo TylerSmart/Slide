@@ -490,6 +490,7 @@ public sealed class BoardSharingService(
         var board =
             await dbContext
                 .Boards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Columns)
                 .Include(b => b.Swimlanes)
                 .Include(b => b.Labels)
@@ -498,6 +499,7 @@ public sealed class BoardSharingService(
 
         var cards = await dbContext
             .Cards.AsNoTracking()
+            .AsSplitQuery()
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
                 .ThenInclude(a => a.User)

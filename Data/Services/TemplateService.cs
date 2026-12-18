@@ -201,6 +201,7 @@ public sealed class TemplateService(
         var board =
             await dbContext
                 .Boards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Columns)
                 .Include(b => b.Labels)
                 .Include(b => b.CustomFields)

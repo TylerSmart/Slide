@@ -243,6 +243,7 @@ export class BoardWorkspaceComponent implements OnInit {
   });
   private loadedBoardId: string | null = null;
   private loadedCardKey: string | null = null;
+  private cardLoadSeq = 0;
   private isHydratingFromRoute = false;
   private hasExplicitGroupParam = false;
   private hasExplicitDensityParam = false;
@@ -689,6 +690,8 @@ export class BoardWorkspaceComponent implements OnInit {
 
         if (boardId && boardId !== this.loadedBoardId) {
           this.pendingQuerySignature = null;
+          this.cardLoadSeq++;
+          this.activeCard.set(null);
           this.hydrateStateFromQueryParams(qMap);
           this.prevNavKey = this.currentNavKey();
           this.loadedBoardId = boardId;
@@ -704,6 +707,7 @@ export class BoardWorkspaceComponent implements OnInit {
           if (cardKey) {
             this.loadCardByKey(boardId, cardKey);
           } else {
+            this.cardLoadSeq++;
             this.activeCard.set(null);
           }
         }
@@ -2061,6 +2065,10 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    if (event.previousContainer === event.container && event.previousIndex === event.currentIndex) {
+      return;
+    }
+
     const card = event.item.data as CardSummaryDto;
     const target = event.container.data;
     const targetBoardCol = this.visibleBoardColumns().find((c) => c.id === target.boardColumnId);
@@ -2080,6 +2088,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
     const targetStatusId = resolution.statusId;
     const mode = this.groupBy();
+    const targetSwimlaneId = mode === 'custom' ? target.swimlaneId : card.swimlaneId;
     const targetRow =
       mode === 'none'
         ? undefined
@@ -2090,12 +2099,24 @@ export class BoardWorkspaceComponent implements OnInit {
       (c) => c.id !== card.id,
     );
 
-    const beforeCardId =
-      event.currentIndex > 0 ? (targetCards[event.currentIndex - 1]?.id ?? null) : null;
-    const afterCardId =
-      event.currentIndex < targetCards.length
-        ? (targetCards[event.currentIndex]?.id ?? null)
-        : null;
+    const sameTargetContainer = (c: CardSummaryDto): boolean =>
+      c.columnId === targetStatusId && c.swimlaneId === targetSwimlaneId;
+
+    let beforeCardId: string | null = null;
+    for (let i = Math.min(event.currentIndex - 1, targetCards.length - 1); i >= 0; i--) {
+      if (sameTargetContainer(targetCards[i])) {
+        beforeCardId = targetCards[i].id;
+        break;
+      }
+    }
+
+    let afterCardId: string | null = null;
+    for (let i = Math.max(0, event.currentIndex); i < targetCards.length; i++) {
+      if (sameTargetContainer(targetCards[i])) {
+        afterCardId = targetCards[i].id;
+        break;
+      }
+    }
 
     const prevColId = card.columnId;
     const prevLaneId = card.swimlaneId;
@@ -2111,9 +2132,24 @@ export class BoardWorkspaceComponent implements OnInit {
           : null;
     const undoAfterId = prevIdx >= 0 ? (prevSiblings[prevIdx]?.id ?? null) : null;
 
+    if (prevColId !== targetStatusId || prevLaneId !== targetSwimlaneId) {
+      this.board.update((b) =>
+        b
+          ? {
+              ...b,
+              cards: b.cards.map((c) =>
+                c.id === card.id
+                  ? { ...c, columnId: targetStatusId, swimlaneId: targetSwimlaneId }
+                  : c,
+              ),
+            }
+          : b,
+      );
+    }
+
     const move$ = this.cardService.moveCard(current.id, card.id, {
       targetColumnId: targetStatusId,
-      targetSwimlaneId: mode === 'custom' ? target.swimlaneId : card.swimlaneId,
+      targetSwimlaneId,
       beforeCardId,
       afterCardId,
     });
@@ -2179,7 +2215,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
     operation$.subscribe({
       next: () => {
-        this.loadBoard(current.id);
+        this.loadBoard(current.id, this.loadedCardKey, true);
         if (prevColId !== targetStatusId) {
           const ref = this.snackBar.open(
             `Moved ${card.cardKey} to ${targetBoardCol.title}`,
@@ -2194,12 +2230,12 @@ export class BoardWorkspaceComponent implements OnInit {
                 beforeCardId: undoBeforeId,
                 afterCardId: undoAfterId,
               })
-              .subscribe(() => this.loadBoard(current.id));
+              .subscribe(() => this.loadBoard(current.id, this.loadedCardKey, true));
           });
         }
       },
       error: (err) => {
-        this.loadBoard(current.id);
+        this.loadBoard(current.id, this.loadedCardKey, true);
         this.snackBar.open(apiErrorMessage(err, 'Unable to move card.'), 'Close', {
           duration: 4500,
         });
@@ -2342,10 +2378,11 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected closeCardDrawer(): void {
     const current = this.board();
+    this.cardLoadSeq++;
+    this.loadedCardKey = null;
     this.activeCard.set(null);
     if (current) {
       void this.router.navigate(['/boards', current.id], { queryParamsHandling: 'preserve' });
-      this.loadBoard(current.id, null, true);
     }
   }
 
@@ -2353,7 +2390,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.activeCard.set(updated);
     const current = this.board();
     if (current) {
-      this.loadBoard(current.id, updated.cardKey, true);
+      this.loadBoard(current.id, null, true);
     }
   }
 
@@ -2408,9 +2445,17 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   private loadCardByKey(boardId: string, cardKey: string): void {
+    const seq = ++this.cardLoadSeq;
     this.cardService.getCardByKey(boardId, cardKey).subscribe({
-      next: (detail) => this.activeCard.set(detail),
+      next: (detail) => {
+        if (seq === this.cardLoadSeq) {
+          this.activeCard.set(detail);
+        }
+      },
       error: (err) => {
+        if (seq !== this.cardLoadSeq) {
+          return;
+        }
         this.snackBar.open(apiErrorMessage(err, `Unable to open card ${cardKey}.`), 'Close', {
           duration: 3500,
         });

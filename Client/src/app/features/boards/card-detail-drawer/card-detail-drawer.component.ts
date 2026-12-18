@@ -28,6 +28,8 @@ import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardDetailDto,
   BoardRoles,
+  CardActivityType,
+  CardActivityTypes,
   CardLinkDirection,
   CardLinkDirections,
   CardPriorities,
@@ -57,6 +59,41 @@ import { compareOrdinal } from '../../../core/utils/ordinal';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 
 const COVER_COLORS = ['#2563eb', '#0ea5e9', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
+const DRAWER_EXPANDED_STORAGE_KEY = 'slide.cardDetail.expanded';
+
+function readStoredExpandedPreference(): boolean {
+  if (typeof localStorage === 'undefined') {
+    return false;
+  }
+  try {
+    return localStorage.getItem(DRAWER_EXPANDED_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredExpandedPreference(expanded: boolean): void {
+  if (typeof localStorage === 'undefined') {
+    return;
+  }
+  try {
+    localStorage.setItem(DRAWER_EXPANDED_STORAGE_KEY, String(expanded));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+const PRIORITY_META: Record<CardPriority, { label: string; color: string; icon: string }> = {
+  0: { label: 'None', color: '#94a3b8', icon: 'remove' },
+  1: { label: 'Low', color: '#0ea5e9', icon: 'keyboard_arrow_down' },
+  2: { label: 'Medium', color: '#d97706', icon: 'drag_handle' },
+  3: { label: 'High', color: '#ea580c', icon: 'keyboard_arrow_up' },
+  4: { label: 'Urgent', color: '#dc2626', icon: 'keyboard_double_arrow_up' },
+};
+
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
 
 function toDateInputValue(iso: string | null): string {
   if (!iso) {
@@ -127,11 +164,14 @@ export class CardDetailDrawerComponent {
   readonly openLinkedCard = output<string>();
 
   protected readonly coverColors = COVER_COLORS;
-  protected readonly isExpanded = signal(false);
+  protected readonly isExpanded = signal<boolean>(readStoredExpandedPreference());
+  protected readonly viewOnlyOverride = signal(false);
+  protected readonly isEditMode = computed(() => this.canEdit() && !this.viewOnlyOverride());
   protected readonly previewDescription = signal(false);
   protected readonly saving = signal(false);
   protected readonly busySubAction = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  private lastCardId: string | null = null;
 
   protected readonly attachmentThumbUrls = signal<Record<string, string>>({});
   protected readonly dragOverAttachments = signal(false);
@@ -243,6 +283,131 @@ export class CardDetailDrawerComponent {
     renderMarkdownPreview(this.form.controls.descriptionMarkdown.value),
   );
 
+  protected readonly viewDescriptionHtml = computed(() =>
+    renderMarkdownPreview(this.card().descriptionMarkdown ?? ''),
+  );
+
+  protected readonly currentColumnTitle = computed(() => {
+    const colId = this.card().columnId;
+    return this.board().columns.find((c) => c.id === colId)?.title ?? 'Unknown';
+  });
+
+  protected readonly assignedLabels = computed(() => {
+    const labelMap = new Map(this.board().labels.map((l) => [l.id, l]));
+    return this.card()
+      .labelIds.map((id) => labelMap.get(id))
+      .filter((l): l is NonNullable<typeof l> => Boolean(l));
+  });
+
+  protected readonly isOverdue = computed(() => {
+    const card = this.card();
+    if (!card.dueDate) {
+      return false;
+    }
+    const col = this.board().columns.find((c) => c.id === card.columnId);
+    if (col?.stage === 2) {
+      return false;
+    }
+    return new Date(card.dueDate).getTime() < this.nowTickMs();
+  });
+
+  protected readonly customFieldViewItems = computed(() => {
+    const fields = this.board().customFields;
+    const values = this.card().customFieldValues;
+    const items: {
+      id: string;
+      name: string;
+      display: string;
+      isUrl: boolean;
+      isCheckbox: boolean;
+      boolValue: boolean | null;
+      isDate: boolean;
+      rawDate: string | null;
+    }[] = [];
+
+    for (const field of fields) {
+      const existing = values.find((v) => v.customFieldId === field.id);
+      if (!existing) {
+        continue;
+      }
+      switch (field.fieldType) {
+        case CustomFieldTypes.Number:
+          if (existing.numberValue !== null) {
+            items.push({
+              id: field.id,
+              name: field.name,
+              display: String(existing.numberValue),
+              isUrl: false,
+              isCheckbox: false,
+              boolValue: null,
+              isDate: false,
+              rawDate: null,
+            });
+          }
+          break;
+        case CustomFieldTypes.Date:
+          if (existing.dateValue) {
+            items.push({
+              id: field.id,
+              name: field.name,
+              display: existing.dateValue.slice(0, 10),
+              isUrl: false,
+              isCheckbox: false,
+              boolValue: null,
+              isDate: true,
+              rawDate: existing.dateValue,
+            });
+          }
+          break;
+        case CustomFieldTypes.Checkbox:
+          if (existing.boolValue !== null) {
+            items.push({
+              id: field.id,
+              name: field.name,
+              display: existing.boolValue ? 'Yes' : 'No',
+              isUrl: false,
+              isCheckbox: true,
+              boolValue: existing.boolValue,
+              isDate: false,
+              rawDate: null,
+            });
+          }
+          break;
+        case CustomFieldTypes.Url:
+          if (existing.textValue?.trim()) {
+            const url = existing.textValue.trim();
+            items.push({
+              id: field.id,
+              name: field.name,
+              display: url,
+              isUrl: isSafeHttpUrl(url),
+              isCheckbox: false,
+              boolValue: null,
+              isDate: false,
+              rawDate: null,
+            });
+          }
+          break;
+        default:
+          if (existing.textValue?.trim()) {
+            items.push({
+              id: field.id,
+              name: field.name,
+              display: existing.textValue.trim(),
+              isUrl: false,
+              isCheckbox: false,
+              boolValue: null,
+              isDate: false,
+              rawDate: null,
+            });
+          }
+          break;
+      }
+    }
+
+    return items;
+  });
+
   protected readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? '');
   protected readonly isBoardOwner = computed(() => this.board().role === BoardRoles.Owner);
 
@@ -287,6 +452,11 @@ export class CardDetailDrawerComponent {
     effect(() => {
       const current = this.card();
       const customFields = this.board().customFields;
+      if (current.id !== this.lastCardId) {
+        this.lastCardId = current.id;
+        this.viewOnlyOverride.set(false);
+        this.previewDescription.set(false);
+      }
       this.form.reset({
         title: current.title,
         descriptionMarkdown: current.descriptionMarkdown ?? '',
@@ -329,7 +499,79 @@ export class CardDetailDrawerComponent {
   }
 
   protected toggleExpanded(): void {
-    this.isExpanded.update((v) => !v);
+    const next = !this.isExpanded();
+    this.isExpanded.set(next);
+    writeStoredExpandedPreference(next);
+  }
+
+  protected toggleEditMode(): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    this.viewOnlyOverride.update((v) => !v);
+  }
+
+  protected priorityLabel(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.label ?? 'None';
+  }
+
+  protected priorityColor(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.color ?? '#94a3b8';
+  }
+
+  protected priorityIcon(priority: CardPriority): string {
+    return PRIORITY_META[priority]?.icon ?? 'remove';
+  }
+
+  protected activityVisual(type: CardActivityType): {
+    icon: string;
+    label: string;
+    tone: 'primary' | 'success' | 'warning' | 'tertiary' | 'neutral';
+  } {
+    switch (type) {
+      case CardActivityTypes.Created:
+        return { icon: 'add_circle', label: 'Created', tone: 'primary' };
+      case CardActivityTypes.Updated:
+        return { icon: 'edit', label: 'Updated', tone: 'neutral' };
+      case CardActivityTypes.Moved:
+        return { icon: 'swap_horiz', label: 'Moved', tone: 'primary' };
+      case CardActivityTypes.Archived:
+        return { icon: 'archive', label: 'Archived', tone: 'warning' };
+      case CardActivityTypes.Restored:
+        return { icon: 'unarchive', label: 'Restored', tone: 'success' };
+      case CardActivityTypes.Commented:
+        return { icon: 'chat_bubble', label: 'Commented', tone: 'tertiary' };
+      case CardActivityTypes.Assigned:
+        return { icon: 'person_add', label: 'Assigned', tone: 'primary' };
+      case CardActivityTypes.Unassigned:
+        return { icon: 'person_remove', label: 'Unassigned', tone: 'neutral' };
+      case CardActivityTypes.ChecklistCompleted:
+        return { icon: 'task_alt', label: 'Checklist', tone: 'success' };
+      case CardActivityTypes.LabelChanged:
+        return { icon: 'label', label: 'Labels', tone: 'tertiary' };
+      case CardActivityTypes.AttachmentAdded:
+        return { icon: 'attach_file', label: 'Attached', tone: 'primary' };
+      case CardActivityTypes.AttachmentDeleted:
+        return { icon: 'delete_outline', label: 'Removed file', tone: 'warning' };
+      case CardActivityTypes.LinkAdded:
+        return { icon: 'link', label: 'Linked', tone: 'primary' };
+      case CardActivityTypes.LinkRemoved:
+        return { icon: 'link_off', label: 'Unlinked', tone: 'warning' };
+      case CardActivityTypes.MemberAdded:
+        return { icon: 'group_add', label: 'Member', tone: 'primary' };
+      case CardActivityTypes.MemberRemoved:
+        return { icon: 'person_off', label: 'Removed', tone: 'neutral' };
+      case CardActivityTypes.CustomFieldUpdated:
+        return { icon: 'tune', label: 'Field updated', tone: 'neutral' };
+      case CardActivityTypes.TimeLogged:
+        return { icon: 'schedule', label: 'Time logged', tone: 'success' };
+      case CardActivityTypes.AutomationApplied:
+        return { icon: 'bolt', label: 'Automation', tone: 'warning' };
+      case CardActivityTypes.RecurringCreated:
+        return { icon: 'repeat', label: 'Recurring', tone: 'tertiary' };
+      default:
+        return { icon: 'history', label: 'Activity', tone: 'neutral' };
+    }
   }
 
   protected copyPermalink(): void {

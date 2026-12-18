@@ -5,6 +5,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   BoardCustomFieldDto,
   BoardDetailDto,
@@ -32,6 +33,7 @@ export function defaultListSortAscending(field: ListSortField): boolean {
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    MatTooltipModule,
   ],
   templateUrl: './board-list-view.component.html',
   styleUrl: './board-list-view.component.scss',

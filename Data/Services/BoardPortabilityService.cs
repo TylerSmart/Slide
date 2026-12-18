@@ -74,6 +74,7 @@ public sealed class BoardPortabilityService(
         var board =
             await dbContext
                 .Boards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Columns)
                 .Include(b => b.Swimlanes)
                 .Include(b => b.Labels)
@@ -82,6 +83,7 @@ public sealed class BoardPortabilityService(
 
         var cards = await dbContext
             .Cards.AsNoTracking()
+            .AsSplitQuery()
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
                 .ThenInclude(a => a.User)
@@ -1013,6 +1015,7 @@ public sealed class BoardPortabilityService(
         var board =
             await dbContext
                 .Boards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Columns)
                 .Include(b => b.Swimlanes)
                 .Include(b => b.Labels)
@@ -1025,6 +1028,7 @@ public sealed class BoardPortabilityService(
 
         var cards = await dbContext
             .Cards.AsNoTracking()
+            .AsSplitQuery()
             .Include(c => c.Labels)
             .Include(c => c.Checklists)
                 .ThenInclude(cl => cl.Items)

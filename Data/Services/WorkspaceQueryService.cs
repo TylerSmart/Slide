@@ -92,6 +92,7 @@ public sealed class WorkspaceQueryService(
 
         var cards = await dbContext
             .Cards.AsNoTracking()
+            .AsSplitQuery()
             .Include(c => c.Board)
             .Include(c => c.Column)
             .Include(c => c.Checklists)
@@ -194,6 +195,7 @@ public sealed class WorkspaceQueryService(
 
         var candidateCards = await dbContext
             .Cards.AsNoTracking()
+            .AsSplitQuery()
             .Include(c => c.Board)
                 .ThenInclude(b => b.Members)
             .Include(c => c.Column)

@@ -126,7 +126,14 @@ public static class DataServiceCollectionExtensions
         services.AddDbContext<AppDbContext>(
             (provider, options) =>
             {
-                options.UseSqlServer(connectionString, sql => sql.EnableRetryOnFailure());
+                options.UseSqlServer(
+                    connectionString,
+                    sql =>
+                    {
+                        sql.EnableRetryOnFailure();
+                        sql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
+                    }
+                );
                 options.AddInterceptors(provider.GetRequiredService<AuditSaveChangesInterceptor>());
             }
         );

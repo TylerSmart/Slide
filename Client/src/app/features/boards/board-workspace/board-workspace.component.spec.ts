@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
-import { BehaviorSubject, Subject, of } from 'rxjs';
+import { BehaviorSubject, EMPTY, Subject, of } from 'rxjs';
 import {
   BoardBackgroundTypes,
   BoardDetailDto,
@@ -219,7 +219,7 @@ describe('BoardWorkspaceComponent', () => {
     listArchivedCards: vi.fn().mockReturnValue(of([])),
   };
   const mockDialog = { open: vi.fn() };
-  const mockSnackBar = { open: vi.fn() };
+  const mockSnackBar = { open: vi.fn().mockReturnValue({ onAction: () => EMPTY }) };
   const mockRealtimeService = {
     presence: signal<readonly BoardPresenceUserDto[]>([
       { userId: 'u-1', username: 'alice', connectionCount: 1 },
@@ -472,5 +472,57 @@ describe('BoardWorkspaceComponent', () => {
         }),
       }),
     );
+  });
+
+  it('places cdkDrag cards directly inside cdkDropList zones, moves across columns without loading flash, and closes card without reloading board', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const moreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-more-menu-btn"]',
+    ) as HTMLButtonElement;
+    expect(moreBtn).toBeTruthy();
+    expect(moreBtn.classList.contains('compact-icon-btn')).toBe(false);
+
+    const cardEl = fixture.nativeElement.querySelector(
+      '[data-testid="kanban-card"]',
+    ) as HTMLElement;
+    expect(cardEl.parentElement?.classList.contains('card-drop-zone')).toBe(true);
+    expect(cardEl.querySelector('a.card-title-link')?.getAttribute('draggable')).toBe('false');
+
+    mockCardService.moveCard.mockReturnValue(of(mockBoard.cards[0]));
+    mockBoardService.getBoard.mockClear();
+
+    component['onCardDrop']({
+      previousContainer: { data: { boardColumnId: 'pbc-1', swimlaneId: null } },
+      container: { data: { boardColumnId: 'pbc-2', swimlaneId: null } },
+      previousIndex: 0,
+      currentIndex: 0,
+      item: { data: mockBoard.cards[0] },
+    } as never);
+
+    expect(component['loading']()).toBe(false);
+    expect(mockCardService.moveCard).toHaveBeenCalledWith('b-1', 'card-1', {
+      targetColumnId: 'c-2',
+      targetSwimlaneId: null,
+      beforeCardId: null,
+      afterCardId: null,
+    });
+
+    mockBoardService.getBoard.mockClear();
+    component['activeCard'].set({
+      ...mockBoard.cards[0],
+      descriptionMarkdown: null,
+      checklists: [],
+      comments: [],
+      activities: [],
+      attachments: [],
+      links: [],
+      timeEntries: [],
+    });
+    component['closeCardDrawer']();
+    expect(component['activeCard']()).toBeNull();
+    expect(mockBoardService.getBoard).not.toHaveBeenCalled();
+    expect(navSpy).toHaveBeenCalledWith(['/boards', 'b-1'], { queryParamsHandling: 'preserve' });
   });
 });
