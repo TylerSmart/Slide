@@ -845,6 +845,12 @@ describe('BoardWorkspaceComponent', () => {
     expect(component['cardTrackedTimeTooltip'](richCard)).toContain('Time tracked:');
     expect(component['cardPriorityTooltip'](CardPriorities.High)).toBe('Priority: High');
     expect(component['cardAssigneeTooltip']('maya.chen')).toBe('Assigned to maya.chen');
+    expect(
+      component['cardRecurrenceTooltip']({
+        ...richCard,
+        recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+      }),
+    ).toContain('Creates next card on Done');
 
     expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="card-due-date-chip"]')).toBeTruthy();

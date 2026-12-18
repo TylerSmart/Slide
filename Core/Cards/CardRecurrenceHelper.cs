@@ -76,6 +76,17 @@ public static class CardRecurrenceHelper
         );
     }
 
+    public static DateTimeOffset CalculateAdvanceDueDate(
+        CardRecurrenceFrequency frequency,
+        int intervalDays,
+        DateTimeOffset completedAt
+    )
+    {
+        var targetInstant =
+            CalculateNextRequeueAt(frequency, intervalDays, completedAt) ?? completedAt;
+        return CalculateRequeuedDueDate(targetInstant);
+    }
+
     public static string FormatCadenceLabel(CardRecurrenceFrequency frequency, int intervalDays) =>
         frequency switch
         {

@@ -82,11 +82,12 @@ export const CardRecurrenceFrequencies = {
   CustomDays: 5 as CardRecurrenceFrequency,
 } as const;
 
-export type CardRecurrenceMode = 0 | 1;
+export type CardRecurrenceMode = 0 | 1 | 2;
 
 export const CardRecurrenceModes = {
   AfterCompletion: 0 as CardRecurrenceMode,
   FixedSchedule: 1 as CardRecurrenceMode,
+  ImmediateOnCompletion: 2 as CardRecurrenceMode,
 } as const;
 
 export type BoardCardSortField =

@@ -329,6 +329,21 @@ public sealed class CardActivityChangeFormatterTests
         Assert.AreEqual("Weekly · After completion", recurrenceCadence.OldValue);
         Assert.AreEqual("Monthly · Fixed schedule", recurrenceCadence.NewValue);
 
+        var immediateRecurrence = CardActivityChangeFormatter.CreateRecurrenceChange(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.AfterCompletion,
+            null,
+            true,
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.ImmediateOnCompletion,
+            null,
+            true
+        );
+        Assert.IsNotNull(immediateRecurrence);
+        Assert.AreEqual("Weekly · Immediately on Done", immediateRecurrence.NewValue);
+
         var recurrenceTargetOnly = CardActivityChangeFormatter.CreateRecurrenceChange(
             CardRecurrenceFrequency.Weekly,
             7,

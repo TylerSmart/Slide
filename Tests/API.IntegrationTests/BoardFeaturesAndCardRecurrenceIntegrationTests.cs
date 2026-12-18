@@ -436,6 +436,150 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.AreEqual(1, autoAssignRule.ExecutionCount);
     }
 
+    [TestMethod]
+    public async Task CardRecurrence_ImmediateOnCompletion_CreatesNextCardWithAdvanceDueDate_AndGuardsDuplicates()
+    {
+        var ownerAuth = await RegisterAndAuthorizeAsync(
+            _ownerClient,
+            "requeue-immediate@example.com",
+            "requeueimmediate"
+        );
+
+        var createBoardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/templates/boards/instantiate",
+            new CreateBoardFromTemplateRequest("household-chores", "Immediate Chores", "IMMD")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createBoardResp.StatusCode);
+        var board = await createBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage != ColumnStage.Done);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+        var roomLabel = board.Labels.First(l => l.Name == "Kitchen");
+
+        var createCardResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Replace water filter",
+                LabelIds: [roomLabel.Id],
+                RecurrenceFrequency: CardRecurrenceFrequency.CustomDays,
+                RecurrenceIntervalDays: 10,
+                RecurrenceMode: CardRecurrenceMode.ImmediateOnCompletion,
+                RecurrenceTargetColumnId: todoCol.Id,
+                RecurrenceResetChecklists: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createCardResp.StatusCode);
+        var first = await createCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(first);
+        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, first.RecurrenceMode);
+        Assert.IsNull(first.NextRequeueAt);
+
+        var clResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/checklists",
+            new CreateChecklistRequest("Steps")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, clResp.StatusCode);
+        var checklist = await clResp.Content.ReadFromJsonAsync<CardChecklistDto>();
+        Assert.IsNotNull(checklist);
+        var itemResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/checklists/{checklist.Id}/items",
+            new CreateChecklistItemRequest("Flush cartridge")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, itemResp.StatusCode);
+        var item = await itemResp.Content.ReadFromJsonAsync<CardChecklistItemDto>();
+        Assert.IsNotNull(item);
+        await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/checklists/{checklist.Id}/items/{item.Id}",
+            new UpdateChecklistItemRequest(item.Title, IsCompleted: true)
+        );
+
+        // Move first to Done -> immediately spawns second card WITHOUT calling ProcessDueCardRequeuesAsync
+        var moveBefore = DateTimeOffset.UtcNow;
+        var moveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
+        var moveAfter = DateTimeOffset.UtcNow;
+
+        var afterFirstDone = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(afterFirstDone);
+        Assert.HasCount(2, afterFirstDone.Cards);
+
+        var secondSummary = afterFirstDone.Cards.Single(c => c.Id != first.Id);
+        Assert.AreEqual(todoCol.Id, secondSummary.ColumnId);
+        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, secondSummary.RecurrenceMode);
+        Assert.IsNull(secondSummary.NextRequeueAt);
+        Assert.IsNotNull(secondSummary.DueDate);
+        var minExpectedDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
+            CardRecurrenceFrequency.CustomDays,
+            10,
+            moveBefore
+        );
+        var maxExpectedDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
+            CardRecurrenceFrequency.CustomDays,
+            10,
+            moveAfter
+        );
+        Assert.IsTrue(
+            secondSummary.DueDate.Value == minExpectedDue
+                || secondSummary.DueDate.Value == maxExpectedDue,
+            $"Expected advance due date {minExpectedDue}..{maxExpectedDue}, got {secondSummary.DueDate}."
+        );
+
+        var secondDetail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{secondSummary.Id}"
+        );
+        Assert.IsNotNull(secondDetail);
+        Assert.HasCount(0, secondDetail.Assignees);
+        CollectionAssert.AreEqual(new[] { roomLabel.Id }, secondDetail.LabelIds.ToArray());
+        Assert.HasCount(1, secondDetail.Checklists);
+        Assert.IsFalse(secondDetail.Checklists[0].Items[0].IsCompleted);
+
+        var firstDetail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{first.Id}"
+        );
+        Assert.IsNotNull(firstDetail);
+        Assert.IsTrue(firstDetail.Assignees.Any(a => a.UserId == ownerAuth.Id));
+
+        // Reopening first card and moving it back to Done must NOT spawn a duplicate
+        var reopenResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/move",
+            new MoveCardRequest(todoCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reopenResp.StatusCode);
+        var reDoneResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{first.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reDoneResp.StatusCode);
+
+        var afterReopenBoard = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(afterReopenBoard);
+        Assert.HasCount(2, afterReopenBoard.Cards);
+
+        // Moving the newly spawned second card to Done DOES spawn a third card
+        var secondDoneResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{secondDetail.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, secondDoneResp.StatusCode);
+
+        var afterSecondDone = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(afterSecondDone);
+        Assert.HasCount(3, afterSecondDone.Cards);
+        var third = afterSecondDone.Cards.Single(c => c.Id != first.Id && c.Id != secondDetail.Id);
+        Assert.AreEqual(todoCol.Id, third.ColumnId);
+        Assert.IsNotNull(third.DueDate);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,
