@@ -1212,6 +1212,7 @@
                     class="kanban-column is-collapsed"
                     [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
                     [attr.data-column-id]="col.id"
+                    data-testid="kanban-column-collapsed"
                   >
                     <button
                       type="button"
@@ -1219,8 +1220,9 @@
                       class="collapsed-rail-btn"
                       (click)="toggleColumnCollapse(statusCol)"
                       [attr.aria-label]="'Expand column ' + col.title"
+                      [matTooltip]="'Expand ' + col.title"
                     >
-                      <mat-icon>unfold_more</mat-icon>
+                      <mat-icon>chevron_right</mat-icon>
                       <span class="rail-count">{{ boardColumnActiveCount(col) }}</span>
                       <span class="rail-title">{{ col.title }}</span>
                     </button>
@@ -1272,6 +1274,7 @@
                               class="compact-icon-btn column-collapse-btn"
                               (click)="toggleColumnCollapse(statusCol)"
                               [attr.aria-label]="'Collapse column ' + col.title"
+                              [matTooltip]="'Collapse ' + col.title"
                             >
                               <mat-icon>chevron_left</mat-icon>
                             </button>
