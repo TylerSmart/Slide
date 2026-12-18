@@ -282,46 +282,50 @@
         [style.background-image]="coverImageStyle()"
       >
         <header class="workspace-header">
-          <div class="header-title-area">
-            <div class="breadcrumb-row">
-              <button
-                mat-icon-button
-                type="button"
-                class="compact-icon-btn mobile-sidebar-trigger"
-                (click)="mobileSidebarOpen.set(!mobileSidebarOpen())"
-                aria-label="Toggle project menu"
-                data-testid="mobile-project-sidebar-btn"
-              >
-                <mat-icon>menu_open</mat-icon>
-              </button>
-              <a class="breadcrumb-back-link" routerLink="/boards" aria-label="Back to boards">
-                Projects
-              </a>
-              <span class="breadcrumb-sep" aria-hidden="true">/</span>
-              <span class="breadcrumb-project">{{ b.title }}</span>
-              @if (activeSubBoard() && !activeSubBoard()!.isDefault) {
-                <span class="breadcrumb-sep" aria-hidden="true">/</span>
-                <span class="breadcrumb-subboard">{{ activeSubBoard()!.name }}</span>
-              }
-            </div>
+          <div class="header-left-group">
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn mobile-sidebar-trigger"
+              (click)="mobileSidebarOpen.set(!mobileSidebarOpen())"
+              aria-label="Toggle project menu"
+              data-testid="mobile-project-sidebar-btn"
+            >
+              <mat-icon>menu_open</mat-icon>
+            </button>
 
-            <div class="board-heading-wrap">
-              <h1>
-                {{
-                  activeSubBoard() && !activeSubBoard()!.isDefault
-                    ? activeSubBoard()!.name
-                    : b.title
-                }}
-              </h1>
-              <span class="prefix-tag">{{ b.keyPrefix }}</span>
-              @if ((activeSubBoard()?.filteredWorkItemTypeIds?.length ?? 0) > 0) {
-                @for (wit of boardPermittedWorkTypes(); track wit.id) {
-                  <span class="scope-type-pill" [style.--wit-color]="wit.color">
-                    <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
-                    <span>{{ wit.name }}</span>
-                  </span>
+            <div class="header-title-area">
+              <div class="breadcrumb-row">
+                <a class="breadcrumb-back-link" routerLink="/boards" aria-label="Back to boards">
+                  Projects
+                </a>
+                <span class="breadcrumb-sep" aria-hidden="true">/</span>
+                <span class="breadcrumb-project">{{ b.title }}</span>
+                <span class="mobile-breadcrumb-key">{{ b.keyPrefix }}</span>
+                @if (activeSubBoard() && !activeSubBoard()!.isDefault) {
+                  <span class="breadcrumb-sep" aria-hidden="true">/</span>
+                  <span class="breadcrumb-subboard">{{ activeSubBoard()!.name }}</span>
                 }
-              }
+              </div>
+
+              <div class="board-heading-wrap">
+                <h1>
+                  {{
+                    activeSubBoard() && !activeSubBoard()!.isDefault
+                      ? activeSubBoard()!.name
+                      : b.title
+                  }}
+                </h1>
+                <span class="prefix-tag">{{ b.keyPrefix }}</span>
+                @if ((activeSubBoard()?.filteredWorkItemTypeIds?.length ?? 0) > 0) {
+                  @for (wit of boardPermittedWorkTypes(); track wit.id) {
+                    <span class="scope-type-pill" [style.--wit-color]="wit.color">
+                      <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
+                      <span>{{ wit.name }}</span>
+                    </span>
+                  }
+                }
+              </div>
             </div>
           </div>
 
@@ -347,6 +351,7 @@
             <button
               mat-stroked-button
               type="button"
+              class="desktop-share-btn"
               (click)="openShareDialog()"
               data-testid="share-board-btn"
             >
@@ -354,16 +359,34 @@
               <span>Share</span>
             </button>
 
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn mobile-filter-toggle-btn"
+              [class.is-active]="mobileFiltersOpen() || activeFilterCount() > 0"
+              [attr.aria-expanded]="mobileFiltersOpen()"
+              aria-label="Toggle search and filters"
+              (click)="toggleMobileFilters()"
+              data-testid="mobile-filter-toggle-btn"
+            >
+              <mat-icon>tune</mat-icon>
+              @if (activeFilterCount() > 0) {
+                <span class="mobile-filter-count">{{ activeFilterCount() }}</span>
+              }
+            </button>
+
             @if (canEdit()) {
               <button
                 mat-flat-button
                 color="primary"
                 type="button"
+                class="header-create-btn compact-btn"
+                aria-label="Create work item"
                 (click)="headerCreateCard()"
                 data-testid="header-create-card-btn"
               >
                 <mat-icon>add</mat-icon>
-                <span>Create</span>
+                <span class="create-btn-label">Create</span>
               </button>
             }
 
@@ -380,6 +403,46 @@
             </button>
 
             <mat-menu #boardMoreMenu="matMenu">
+              <button
+                mat-menu-item
+                type="button"
+                class="mobile-only-menu-item"
+                (click)="openShareDialog()"
+                data-testid="mobile-share-menu-btn"
+              >
+                <mat-icon>share</mat-icon>
+                <span>Share Project...</span>
+              </button>
+              <button
+                mat-menu-item
+                type="button"
+                class="mobile-only-menu-item"
+                [matMenuTriggerFor]="groupMenu"
+              >
+                <mat-icon>view_agenda</mat-icon>
+                <span>Group By</span>
+              </button>
+              <button
+                mat-menu-item
+                type="button"
+                class="mobile-only-menu-item"
+                [matMenuTriggerFor]="savedViewsMenu"
+              >
+                <mat-icon>bookmarks</mat-icon>
+                <span>Saved Views ({{ b.savedViews.length }})</span>
+              </button>
+              @if (canEdit()) {
+                <button
+                  mat-menu-item
+                  type="button"
+                  class="mobile-only-menu-item"
+                  (click)="toggleSelectionMode()"
+                >
+                  <mat-icon>checklist</mat-icon>
+                  <span>{{ selectionMode() ? 'Exit Multi-Select' : 'Select Work Items' }}</span>
+                </button>
+              }
+              <hr class="mobile-menu-divider mobile-only-menu-item" />
               @if (
                 canEdit() && activeSubBoard() && !activeSubBoard()!.id.startsWith('virtual-main-')
               ) {
@@ -484,7 +547,35 @@
           </div>
         </header>
 
-        <div class="jira-filter-bar" role="toolbar" aria-label="Filter board items">
+        @if (!mobileFiltersOpen() && activeFilterCount() > 0) {
+          <div class="mobile-active-filters-strip" data-testid="mobile-active-filters-strip">
+            <button
+              type="button"
+              class="mobile-active-filters-summary"
+              (click)="mobileFiltersOpen.set(true)"
+            >
+              <mat-icon aria-hidden="true">tune</mat-icon>
+              <span>
+                {{ activeFilterCount() }} active
+                {{ activeFilterCount() === 1 ? 'filter' : 'filters' }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="mobile-active-filters-clear"
+              (click)="resetAllFiltersAndGrouping()"
+            >
+              Clear
+            </button>
+          </div>
+        }
+
+        <div
+          class="jira-filter-bar"
+          [class.mobile-filters-open]="mobileFiltersOpen()"
+          role="toolbar"
+          aria-label="Filter board items"
+        >
           <div class="compact-search-box">
             <mat-icon aria-hidden="true">search</mat-icon>
             <input
@@ -497,208 +588,221 @@
             />
           </div>
 
-          @if (b.members.length > 0) {
-            <div class="assignee-filter-strip" aria-label="Filter by assignee">
-              @for (member of b.members; track member.userId) {
-                <button
-                  type="button"
-                  class="assignee-filter-avatar"
-                  [class.active]="filterAssigneeId() === member.userId"
-                  [attr.aria-label]="'Filter by ' + member.username"
-                  [matTooltip]="member.username"
-                  (click)="toggleMemberFilter(member.userId)"
-                >
-                  {{ member.username.charAt(0).toUpperCase() }}
-                </button>
-              }
-            </div>
-          }
-
-          @if (boardPermittedWorkTypes().length > 1) {
-            <div class="type-filter-pills" role="group" aria-label="Filter by work item type">
-              @for (wit of boardPermittedWorkTypes(); track wit.id) {
-                <button
-                  type="button"
-                  class="type-filter-pill"
-                  [class.active]="filterWorkTypeId() === wit.id"
-                  [style.--wit-color]="wit.color"
-                  (click)="toggleWorkTypeFilter(wit.id)"
-                  data-testid="type-filter-pill"
-                >
-                  <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
-                  <span>{{ wit.name }}</span>
-                </button>
-              }
-            </div>
-          }
-
-          <button
-            mat-stroked-button
-            type="button"
-            class="toolbar-chip-btn"
-            [matMenuTriggerFor]="filterMenu"
-            [class.active-view-btn]="hasActiveFilters()"
-            data-testid="filters-menu-btn"
-          >
-            <mat-icon>filter_list</mat-icon>
-            <span>Filters</span>
-          </button>
-
-          <mat-menu #filterMenu="matMenu">
-            <button mat-menu-item [matMenuTriggerFor]="filterPriorityMenu">
-              <mat-icon>flag</mat-icon>
-              <span>Priority</span>
-            </button>
-            <button mat-menu-item [matMenuTriggerFor]="filterDueMenu">
-              <mat-icon>event</mat-icon>
-              <span>Due State</span>
-            </button>
-            @if (epicCards().length > 0) {
-              <button mat-menu-item [matMenuTriggerFor]="filterEpicMenu">
-                <mat-icon>bolt</mat-icon>
-                <span>Parent Epic</span>
-              </button>
-            }
-            @if (b.labels.length > 0) {
-              <button mat-menu-item [matMenuTriggerFor]="filterLabelMenu">
-                <mat-icon>label</mat-icon>
-                <span>Label</span>
-              </button>
-            }
-            @if (hasActiveFilters()) {
-              <button mat-menu-item (click)="clearFilters()">
-                <mat-icon>clear_all</mat-icon>
-                <span>Clear All Filters</span>
-              </button>
-            }
-          </mat-menu>
-          <mat-menu #filterPriorityMenu="matMenu">
-            <button mat-menu-item (click)="filterPriority.set(null)">Any Priority</button>
-            <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Urgent)">
-              Urgent
-            </button>
-            <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.High)">
-              High
-            </button>
-            <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Medium)">
-              Medium
-            </button>
-            <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Low)">
-              Low
-            </button>
-          </mat-menu>
-          <mat-menu #filterDueMenu="matMenu">
-            <button mat-menu-item (click)="filterDueState.set('all')">Any Date</button>
-            <button mat-menu-item (click)="filterDueState.set('overdue')">Overdue</button>
-            <button mat-menu-item (click)="filterDueState.set('dueSoon')">Due Next 7 Days</button>
-            <button mat-menu-item (click)="filterDueState.set('unscheduled')">Unscheduled</button>
-          </mat-menu>
-          <mat-menu #filterEpicMenu="matMenu">
-            <button mat-menu-item (click)="filterParentCardId.set(null)">Any Epic</button>
-            @for (epic of epicCards(); track epic.id) {
-              <button mat-menu-item (click)="filterParentCardId.set(epic.id)">
-                {{ epic.cardKey }} · {{ epic.title }}
-              </button>
-            }
-          </mat-menu>
-          <mat-menu #filterLabelMenu="matMenu">
-            <button mat-menu-item (click)="filterLabelId.set(null)">Any Label</button>
-            @for (lbl of b.labels; track lbl.id) {
-              <button mat-menu-item (click)="filterLabelId.set(lbl.id)">{{ lbl.name }}</button>
-            }
-          </mat-menu>
-
-          <button
-            mat-stroked-button
-            type="button"
-            class="toolbar-chip-btn"
-            [matMenuTriggerFor]="savedViewsMenu"
-            data-testid="saved-views-trigger"
-          >
-            <mat-icon>bookmarks</mat-icon>
-            <span>Views ({{ b.savedViews.length }})</span>
-          </button>
-          <mat-menu #savedViewsMenu="matMenu">
-            <button
-              mat-menu-item
-              (click)="showSaveViewComposer.set(!showSaveViewComposer())"
-              data-testid="open-save-view-btn"
-            >
-              <mat-icon>add_circle</mat-icon>
-              <span>Save Current View...</span>
-            </button>
-            @for (sv of b.savedViews; track sv.id) {
-              <div class="saved-view-menu-item">
-                <button
-                  mat-menu-item
-                  (click)="applySavedView(sv)"
-                  [attr.data-testid]="'apply-saved-view-' + sv.name"
-                >
-                  <mat-icon>{{ sv.isShared ? 'public' : 'person' }}</mat-icon>
-                  <span>{{ sv.name }}</span>
-                </button>
-                <button
-                  mat-icon-button
-                  type="button"
-                  (click)="$event.stopPropagation(); deleteSavedView(sv)"
-                  [attr.aria-label]="'Delete view ' + sv.name"
-                  data-testid="delete-saved-view-btn"
-                >
-                  <mat-icon>close</mat-icon>
-                </button>
+          <div class="filter-quick-chips">
+            @if (b.members.length > 0) {
+              <div class="assignee-filter-strip" aria-label="Filter by assignee">
+                @for (member of b.members; track member.userId) {
+                  <button
+                    type="button"
+                    class="assignee-filter-avatar"
+                    [class.active]="filterAssigneeId() === member.userId"
+                    [attr.aria-label]="'Filter by ' + member.username"
+                    [matTooltip]="member.username"
+                    (click)="toggleMemberFilter(member.userId)"
+                  >
+                    {{ member.username.charAt(0).toUpperCase() }}
+                  </button>
+                }
               </div>
             }
-          </mat-menu>
 
-          <div class="filter-bar-right">
+            @if (boardPermittedWorkTypes().length > 1) {
+              <div class="type-filter-pills" role="group" aria-label="Filter by work item type">
+                @for (wit of boardPermittedWorkTypes(); track wit.id) {
+                  <button
+                    type="button"
+                    class="type-filter-pill"
+                    [class.active]="filterWorkTypeId() === wit.id"
+                    [style.--wit-color]="wit.color"
+                    (click)="toggleWorkTypeFilter(wit.id)"
+                    data-testid="type-filter-pill"
+                  >
+                    <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
+                    <span>{{ wit.name }}</span>
+                  </button>
+                }
+              </div>
+            }
+          </div>
+
+          <div class="filter-actions-group">
             <button
               mat-stroked-button
               type="button"
-              class="toolbar-chip-btn"
-              [class.active-view-btn]="groupBy() !== 'none'"
-              [matMenuTriggerFor]="groupMenu"
-              data-testid="group-by-btn"
+              class="toolbar-chip-btn compact-btn"
+              [matMenuTriggerFor]="filterMenu"
+              [class.active-view-btn]="hasActiveFilters()"
+              data-testid="filters-menu-btn"
             >
-              <mat-icon>view_agenda</mat-icon>
-              <span>Group</span>
+              <mat-icon>filter_list</mat-icon>
+              <span>Filters</span>
             </button>
-            <mat-menu #groupMenu="matMenu">
-              <button mat-menu-item (click)="setGroupBy('none')">
-                <span>None (Columns only)</span>
-              </button>
-              <button mat-menu-item (click)="setGroupBy('epic')">
-                <span>Epic (Hierarchy)</span>
-              </button>
-              <button mat-menu-item (click)="setGroupBy('workType')">
-                <span>Work Item Type</span>
-              </button>
-              <button mat-menu-item (click)="setGroupBy('custom')">
-                <span>Custom Swimlanes</span>
-              </button>
-              <button mat-menu-item (click)="setGroupBy('priority')">
+
+            <mat-menu #filterMenu="matMenu">
+              <button mat-menu-item [matMenuTriggerFor]="filterPriorityMenu">
+                <mat-icon>flag</mat-icon>
                 <span>Priority</span>
               </button>
-              <button mat-menu-item (click)="setGroupBy('assignee')">
-                <span>Assignee</span>
+              <button mat-menu-item [matMenuTriggerFor]="filterDueMenu">
+                <mat-icon>event</mat-icon>
+                <span>Due State</span>
               </button>
-              <button mat-menu-item (click)="setGroupBy('label')">
-                <span>Label</span>
+              @if (epicCards().length > 0) {
+                <button mat-menu-item [matMenuTriggerFor]="filterEpicMenu">
+                  <mat-icon>bolt</mat-icon>
+                  <span>Parent Epic</span>
+                </button>
+              }
+              @if (b.labels.length > 0) {
+                <button mat-menu-item [matMenuTriggerFor]="filterLabelMenu">
+                  <mat-icon>label</mat-icon>
+                  <span>Label</span>
+                </button>
+              }
+              @if (hasActiveFilters()) {
+                <button mat-menu-item (click)="clearFilters()">
+                  <mat-icon>clear_all</mat-icon>
+                  <span>Clear All Filters</span>
+                </button>
+              }
+            </mat-menu>
+            <mat-menu #filterPriorityMenu="matMenu">
+              <button mat-menu-item (click)="filterPriority.set(null)">Any Priority</button>
+              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Urgent)">
+                Urgent
+              </button>
+              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.High)">
+                High
+              </button>
+              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Medium)">
+                Medium
+              </button>
+              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Low)">
+                Low
               </button>
             </mat-menu>
+            <mat-menu #filterDueMenu="matMenu">
+              <button mat-menu-item (click)="filterDueState.set('all')">Any Date</button>
+              <button mat-menu-item (click)="filterDueState.set('overdue')">Overdue</button>
+              <button mat-menu-item (click)="filterDueState.set('dueSoon')">Due Next 7 Days</button>
+              <button mat-menu-item (click)="filterDueState.set('unscheduled')">Unscheduled</button>
+            </mat-menu>
+            <mat-menu #filterEpicMenu="matMenu">
+              <button mat-menu-item (click)="filterParentCardId.set(null)">Any Epic</button>
+              @for (epic of epicCards(); track epic.id) {
+                <button mat-menu-item (click)="filterParentCardId.set(epic.id)">
+                  {{ epic.cardKey }} · {{ epic.title }}
+                </button>
+              }
+            </mat-menu>
+            <mat-menu #filterLabelMenu="matMenu">
+              <button mat-menu-item (click)="filterLabelId.set(null)">Any Label</button>
+              @for (lbl of b.labels; track lbl.id) {
+                <button mat-menu-item (click)="filterLabelId.set(lbl.id)">{{ lbl.name }}</button>
+              }
+            </mat-menu>
 
-            @if (canEdit()) {
+            <button
+              mat-stroked-button
+              type="button"
+              class="toolbar-chip-btn compact-btn"
+              [matMenuTriggerFor]="savedViewsMenu"
+              data-testid="saved-views-trigger"
+            >
+              <mat-icon>bookmarks</mat-icon>
+              <span>Views ({{ b.savedViews.length }})</span>
+            </button>
+            <mat-menu #savedViewsMenu="matMenu">
+              <button
+                mat-menu-item
+                (click)="showSaveViewComposer.set(!showSaveViewComposer())"
+                data-testid="open-save-view-btn"
+              >
+                <mat-icon>add_circle</mat-icon>
+                <span>Save Current View...</span>
+              </button>
+              @for (sv of b.savedViews; track sv.id) {
+                <div class="saved-view-menu-item">
+                  <button
+                    mat-menu-item
+                    (click)="applySavedView(sv)"
+                    [attr.data-testid]="'apply-saved-view-' + sv.name"
+                  >
+                    <mat-icon>{{ sv.isShared ? 'public' : 'person' }}</mat-icon>
+                    <span>{{ sv.name }}</span>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="$event.stopPropagation(); deleteSavedView(sv)"
+                    [attr.aria-label]="'Delete view ' + sv.name"
+                    data-testid="delete-saved-view-btn"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </div>
+              }
+            </mat-menu>
+
+            <div class="filter-bar-right">
               <button
                 mat-stroked-button
                 type="button"
-                class="toolbar-chip-btn"
-                [class.active-view-btn]="selectionMode()"
-                (click)="toggleSelectionMode()"
-                data-testid="toggle-select-mode-btn"
+                class="toolbar-chip-btn compact-btn"
+                [class.active-view-btn]="groupBy() !== 'none'"
+                [matMenuTriggerFor]="groupMenu"
+                data-testid="group-by-btn"
               >
-                <mat-icon>checklist</mat-icon>
-                <span>{{ selectionMode() ? 'Selecting' : 'Select' }}</span>
+                <mat-icon>view_agenda</mat-icon>
+                <span>Group</span>
               </button>
-            }
+              <mat-menu #groupMenu="matMenu">
+                <button mat-menu-item (click)="setGroupBy('none')">
+                  <span>None (Columns only)</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('epic')">
+                  <span>Epic (Hierarchy)</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('workType')">
+                  <span>Work Item Type</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('custom')">
+                  <span>Custom Swimlanes</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('priority')">
+                  <span>Priority</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('assignee')">
+                  <span>Assignee</span>
+                </button>
+                <button mat-menu-item (click)="setGroupBy('label')">
+                  <span>Label</span>
+                </button>
+              </mat-menu>
+
+              @if (canEdit()) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="toolbar-chip-btn compact-btn desktop-select-chip-btn"
+                  [class.active-view-btn]="selectionMode()"
+                  (click)="toggleSelectionMode()"
+                  data-testid="toggle-select-mode-btn"
+                >
+                  <mat-icon>checklist</mat-icon>
+                  <span>{{ selectionMode() ? 'Selecting' : 'Select' }}</span>
+                </button>
+              }
+
+              <button
+                type="button"
+                class="mobile-filter-done-btn"
+                (click)="mobileFiltersOpen.set(false)"
+                data-testid="mobile-filter-close-btn"
+              >
+                Done
+              </button>
+            </div>
           </div>
         </div>
 
@@ -963,7 +1067,13 @@
                   (click)="mobileActiveColumnId.set(col.id)"
                 >
                   <span>{{ col.title }}</span>
-                  <span class="tab-count">{{ boardColumnActiveCount(col) }}</span>
+                  <span class="tab-count">
+                    {{
+                      hasActiveFilters()
+                        ? getBoardColumnCards(col).length
+                        : boardColumnActiveCount(col)
+                    }}
+                  </span>
                 </button>
               }
             </div>
@@ -1032,7 +1142,7 @@
                           <button
                             mat-icon-button
                             type="button"
-                            class="compact-icon-btn"
+                            class="compact-icon-btn column-collapse-btn"
                             (click)="toggleColumnCollapse(statusCol)"
                             [attr.aria-label]="'Collapse column ' + col.title"
                           >
@@ -1151,7 +1261,7 @@
                         <button
                           mat-button
                           type="button"
-                          class="quick-add-trigger"
+                          class="quick-add-trigger compact-btn"
                           (click)="openQuickAdd(col)"
                           data-testid="quick-add-trigger"
                         >

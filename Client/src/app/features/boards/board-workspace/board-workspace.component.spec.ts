@@ -369,4 +369,50 @@ describe('BoardWorkspaceComponent', () => {
     ).click();
     expect(mockDialog.open).toHaveBeenCalledTimes(2);
   });
+
+  it('toggles mobile filter drawer, counts active filters, and opens quick-add in active mobile column', () => {
+    const filterBar = fixture.nativeElement.querySelector('.jira-filter-bar') as HTMLElement;
+    expect(filterBar.classList.contains('mobile-filters-open')).toBe(false);
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="mobile-filter-toggle-btn"]',
+    ) as HTMLButtonElement;
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(filterBar.classList.contains('mobile-filters-open')).toBe(true);
+
+    const typePill = fixture.nativeElement.querySelector(
+      '[data-testid="type-filter-pill"]',
+    ) as HTMLButtonElement;
+    typePill.click();
+    fixture.detectChanges();
+    expect(toggleBtn.querySelector('.mobile-filter-count')?.textContent?.trim()).toBe('1');
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="mobile-filter-close-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(filterBar.classList.contains('mobile-filters-open')).toBe(false);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="mobile-active-filters-strip"]'),
+    ).toBeTruthy();
+
+    const mobileTabs = fixture.nativeElement.querySelectorAll(
+      'button.mobile-column-tab',
+    ) as NodeListOf<HTMLButtonElement>;
+    mobileTabs[1].click();
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="header-create-card-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const cols = fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]');
+    expect(cols[1].querySelector('[data-testid="quick-add-input"]')).toBeTruthy();
+  });
 });
