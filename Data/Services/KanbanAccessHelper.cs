@@ -414,6 +414,7 @@ internal static partial class KanbanAccessHelper
     {
         var query = asNoTracking ? dbContext.Cards.AsNoTracking() : dbContext.Cards;
         return query
+            .AsSplitQuery()
             .Include(c => c.WorkItemType)
             .Include(c => c.ParentCard)
                 .ThenInclude(p => p!.WorkItemType)
@@ -672,6 +673,7 @@ internal static partial class KanbanAccessHelper
         var board =
             await dbContext
                 .Boards.AsNoTracking()
+                .AsSplitQuery()
                 .Include(b => b.Members)
                     .ThenInclude(m => m.User)
                 .Include(b => b.Columns)

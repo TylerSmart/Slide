@@ -185,6 +185,7 @@ public sealed class BoardService(
     {
         var memberships = await dbContext
             .BoardMembers.AsNoTracking()
+            .AsSplitQuery()
             .Include(m => m.Board)
                 .ThenInclude(b => b.Columns)
             .Include(m => m.Board)
@@ -1704,6 +1705,7 @@ public sealed class BoardService(
     {
         var board = await dbContext
             .Boards.AsNoTracking()
+            .AsSplitQuery()
             .Include(b => b.Members)
             .Include(b => b.Columns)
             .Include(b => b.ProjectBoards)

@@ -420,7 +420,8 @@ public sealed class CardService(
 
         var card =
             await dbContext
-                .Cards.Include(c => c.Labels)
+                .Cards.AsSplitQuery()
+                .Include(c => c.Labels)
                 .Include(c => c.Assignees)
                 .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
@@ -642,7 +643,8 @@ public sealed class CardService(
 
         var card =
             await dbContext
-                .Cards.Include(c => c.Column)
+                .Cards.AsSplitQuery()
+                .Include(c => c.Column)
                 .Include(c => c.WorkItemType)
                     .ThenInclude(t => t!.AllowedStatuses)
                 .Include(c => c.Labels)
@@ -1003,7 +1005,8 @@ public sealed class CardService(
 
         var card =
             await dbContext
-                .Cards.Include(c => c.Labels)
+                .Cards.AsSplitQuery()
+                .Include(c => c.Labels)
                 .Include(c => c.Assignees)
                 .Include(c => c.Comments)
                 .Include(c => c.Checklists)
@@ -1776,7 +1779,8 @@ public sealed class CardService(
         );
 
         var cards = await dbContext
-            .Cards.Include(c => c.Column)
+            .Cards.AsSplitQuery()
+            .Include(c => c.Column)
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
             .Include(c => c.Comments)

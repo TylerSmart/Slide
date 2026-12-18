@@ -234,7 +234,8 @@ public sealed class BoardAutomationService(
         var visited = context.VisitedRuleIds ?? [];
 
         var card = await dbContext
-            .Cards.Include(c => c.Column)
+            .Cards.AsSplitQuery()
+            .Include(c => c.Column)
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
             .Include(c => c.TimeEntries)

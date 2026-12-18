@@ -655,7 +655,8 @@ public sealed class CardCollaborationService(
         CancellationToken cancellationToken
     ) =>
         dbContext
-            .Cards.Include(c => c.Labels)
+            .Cards.AsSplitQuery()
+            .Include(c => c.Labels)
             .Include(c => c.Assignees)
                 .ThenInclude(a => a.User)
             .Include(c => c.Checklists)

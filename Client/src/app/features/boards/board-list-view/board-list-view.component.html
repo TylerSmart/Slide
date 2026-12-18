@@ -94,7 +94,7 @@
                     <mat-icon
                       class="list-type-icon"
                       [style.color]="card.workItemTypeColor || '#2563eb'"
-                      [attr.title]="card.workItemTypeName || 'Task'"
+                      [matTooltip]="card.workItemTypeName || 'Task'"
                     >
                       {{ card.workItemTypeIcon }}
                     </mat-icon>

@@ -350,7 +350,7 @@
                 @for (viewer of presenceUsers(); track viewer.userId) {
                   <span
                     class="presence-avatar"
-                    [attr.title]="viewer.username + ' online'"
+                    [matTooltip]="viewer.username + ' online'"
                     data-testid="presence-avatar"
                   >
                     {{ viewer.username.charAt(0).toUpperCase() }}
@@ -404,7 +404,6 @@
             <button
               mat-icon-button
               type="button"
-              class="compact-icon-btn"
               [matMenuTriggerFor]="boardMoreMenu"
               aria-label="Board options"
               matTooltip="Columns, swimlanes, density & archive"
@@ -1181,7 +1180,7 @@
                           <span
                             class="wip-badge"
                             [class.over-wip]="isBoardColumnOverWip(col)"
-                            [attr.title]="
+                            [matTooltip]="
                               col.enforceWipLimit ? 'Strict WIP limit enforced' : 'Work item count'
                             "
                           >
@@ -1270,10 +1269,24 @@
                       (cdkDropListDropped)="onCardDrop($event)"
                     >
                       @for (card of getBoardColumnCards(col); track card.id) {
-                        <ng-container
-                          [ngTemplateOutlet]="kanbanCardTpl"
-                          [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
-                        />
+                        <article
+                          class="kanban-card"
+                          [class.density-compact]="density() === cardDensityConstants.Compact"
+                          [class.density-detailed]="density() === cardDensityConstants.Detailed"
+                          [class.is-selected]="selectedCardIds().has(card.id)"
+                          cdkDrag
+                          [cdkDragData]="card"
+                          [cdkDragDisabled]="!canEdit()"
+                          (cdkDragStarted)="draggingCard.set(card)"
+                          (cdkDragEnded)="draggingCard.set(null)"
+                          data-testid="kanban-card"
+                          [attr.data-card-key]="card.cardKey"
+                        >
+                          <ng-container
+                            [ngTemplateOutlet]="kanbanCardBodyTpl"
+                            [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
+                          />
+                        </article>
                       }
                     </div>
 
@@ -1426,10 +1439,24 @@
                         (cdkDropListDropped)="onCardDrop($event)"
                       >
                         @for (card of getBoardColumnCards(col, row); track card.id) {
-                          <ng-container
-                            [ngTemplateOutlet]="kanbanCardTpl"
-                            [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
-                          />
+                          <article
+                            class="kanban-card"
+                            [class.density-compact]="density() === cardDensityConstants.Compact"
+                            [class.density-detailed]="density() === cardDensityConstants.Detailed"
+                            [class.is-selected]="selectedCardIds().has(card.id)"
+                            cdkDrag
+                            [cdkDragData]="card"
+                            [cdkDragDisabled]="!canEdit()"
+                            (cdkDragStarted)="draggingCard.set(card)"
+                            (cdkDragEnded)="draggingCard.set(null)"
+                            data-testid="kanban-card"
+                            [attr.data-card-key]="card.cardKey"
+                          >
+                            <ng-container
+                              [ngTemplateOutlet]="kanbanCardBodyTpl"
+                              [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
+                            />
+                          </article>
                         }
                       </div>
 
@@ -1526,207 +1553,193 @@
   </div>
 }
 
-<ng-template #kanbanCardTpl let-card="card" let-col="col" let-boardRef="boardRef">
-  <article
-    class="kanban-card"
-    [class.density-compact]="density() === cardDensityConstants.Compact"
-    [class.density-detailed]="density() === cardDensityConstants.Detailed"
-    [class.is-selected]="selectedCardIds().has(card.id)"
-    cdkDrag
-    [cdkDragData]="card"
-    [cdkDragDisabled]="!canEdit()"
-    (cdkDragStarted)="draggingCard.set(card)"
-    (cdkDragEnded)="draggingCard.set(null)"
-    data-testid="kanban-card"
-    [attr.data-card-key]="card.cardKey"
-  >
-    @if (
-      card.coverAttachmentId &&
-      coverThumbUrls()[card.id + ':' + card.coverAttachmentId] &&
-      density() !== cardDensityConstants.Compact
-    ) {
-      <img
-        class="card-cover-img"
-        [src]="coverThumbUrls()[card.id + ':' + card.coverAttachmentId]"
-        [alt]="'Cover image for ' + card.cardKey"
-        loading="lazy"
-      />
-    } @else if (card.coverColor && density() !== cardDensityConstants.Compact) {
-      <div class="card-cover" [style.background-color]="card.coverColor" aria-hidden="true"></div>
-    }
+<ng-template #kanbanCardBodyTpl let-card="card" let-col="col" let-boardRef="boardRef">
+  @if (
+    card.coverAttachmentId &&
+    coverThumbUrls()[card.id + ':' + card.coverAttachmentId] &&
+    density() !== cardDensityConstants.Compact
+  ) {
+    <img
+      class="card-cover-img"
+      draggable="false"
+      [src]="coverThumbUrls()[card.id + ':' + card.coverAttachmentId]"
+      [alt]="'Cover image for ' + card.cardKey"
+      loading="lazy"
+    />
+  } @else if (card.coverColor && density() !== cardDensityConstants.Compact) {
+    <div class="card-cover" [style.background-color]="card.coverColor" aria-hidden="true"></div>
+  }
 
-    <div class="card-title-row">
-      @if (selectionMode() || selectedCardIds().has(card.id)) {
-        <mat-checkbox
-          class="card-select-cb"
-          [checked]="selectedCardIds().has(card.id)"
-          (click)="$event.stopPropagation()"
-          (change)="toggleCardSelection(card.id)"
-          [attr.aria-label]="'Select ' + card.cardKey"
-          [attr.data-testid]="'card-select-' + card.cardKey"
-        ></mat-checkbox>
-      }
-      <a
-        class="card-title-link"
-        [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
-        queryParamsHandling="preserve"
-        (click)="onCardClick($event, card)"
+  <div class="card-title-row">
+    @if (selectionMode() || selectedCardIds().has(card.id)) {
+      <mat-checkbox
+        class="card-select-cb"
+        [checked]="selectedCardIds().has(card.id)"
+        (click)="$event.stopPropagation()"
+        (change)="toggleCardSelection(card.id)"
+        [attr.aria-label]="'Select ' + card.cardKey"
+        [attr.data-testid]="'card-select-' + card.cardKey"
+      ></mat-checkbox>
+    }
+    <a
+      class="card-title-link"
+      draggable="false"
+      [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
+      queryParamsHandling="preserve"
+      (click)="onCardClick($event, card)"
+    >
+      {{ card.title }}
+    </a>
+    @if (canEdit()) {
+      <button
+        mat-icon-button
+        type="button"
+        class="card-menu-btn compact-icon-btn"
+        [matMenuTriggerFor]="cardMenu"
+        [attr.aria-label]="'Options for ' + card.cardKey"
       >
-        {{ card.title }}
-      </a>
-      @if (canEdit()) {
-        <button
-          mat-icon-button
-          type="button"
-          class="card-menu-btn compact-icon-btn"
-          [matMenuTriggerFor]="cardMenu"
-          [attr.aria-label]="'Options for ' + card.cardKey"
+        <mat-icon>more_horiz</mat-icon>
+      </button>
+      <mat-menu #cardMenu="matMenu">
+        <a
+          mat-menu-item
+          [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
+          queryParamsHandling="preserve"
         >
-          <mat-icon>more_horiz</mat-icon>
+          <mat-icon>open_in_new</mat-icon>
+          <span>Open Details</span>
+        </a>
+        <button mat-menu-item [matMenuTriggerFor]="moveToMenu">
+          <mat-icon>drive_file_move</mat-icon>
+          <span>Move to Column...</span>
         </button>
-        <mat-menu #cardMenu="matMenu">
-          <a
+        <button mat-menu-item (click)="archiveCardFromBoard(card)">
+          <mat-icon>archive</mat-icon>
+          <span>Archive Card</span>
+        </button>
+        <button mat-menu-item (click)="deleteCardFromBoard(card)">
+          <mat-icon>delete_forever</mat-icon>
+          <span>Delete Permanently</span>
+        </button>
+      </mat-menu>
+      <mat-menu #moveToMenu="matMenu">
+        @for (targetCol of visibleBoardColumns(); track targetCol.id) {
+          <button
             mat-menu-item
-            [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
-            queryParamsHandling="preserve"
+            [disabled]="
+              targetCol.mappedStatusIds.includes(card.columnId) ||
+              !resolveTargetStatusForCard(card, targetCol).statusId
+            "
+            (click)="moveCardToBoardColumn(card, targetCol)"
           >
-            <mat-icon>open_in_new</mat-icon>
-            <span>Open Details</span>
-          </a>
-          <button mat-menu-item [matMenuTriggerFor]="moveToMenu">
-            <mat-icon>drive_file_move</mat-icon>
-            <span>Move to Column...</span>
+            <span>{{ targetCol.title }}</span>
           </button>
-          <button mat-menu-item (click)="archiveCardFromBoard(card)">
-            <mat-icon>archive</mat-icon>
-            <span>Archive Card</span>
-          </button>
-          <button mat-menu-item (click)="deleteCardFromBoard(card)">
-            <mat-icon>delete_forever</mat-icon>
-            <span>Delete Permanently</span>
-          </button>
-        </mat-menu>
-        <mat-menu #moveToMenu="matMenu">
-          @for (targetCol of visibleBoardColumns(); track targetCol.id) {
-            <button
-              mat-menu-item
-              [disabled]="
-                targetCol.mappedStatusIds.includes(card.columnId) ||
-                !resolveTargetStatusForCard(card, targetCol).statusId
-              "
-              (click)="moveCardToBoardColumn(card, targetCol)"
-            >
-              <span>{{ targetCol.title }}</span>
-            </button>
-          }
-        </mat-menu>
-      }
-    </div>
+        }
+      </mat-menu>
+    }
+  </div>
 
-    @if (card.parentCardKey) {
+  @if (card.parentCardKey) {
+    <span
+      class="epic-lozenge"
+      [style.--epic-color]="card.parentCardColor || '#9333ea'"
+      data-testid="card-epic-lozenge"
+    >
+      {{ card.parentCardKey }} · {{ card.parentCardTitle }}
+    </span>
+  }
+
+  @if (density() !== cardDensityConstants.Compact) {
+    @if (cardLabels(card).length > 0) {
+      <div class="card-labels">
+        @for (lbl of cardLabels(card); track lbl.id) {
+          <span class="mini-label" [style.background-color]="lbl.color">
+            {{ lbl.name }}
+          </span>
+        }
+      </div>
+    }
+
+    @if (density() === cardDensityConstants.Detailed && visibleFaceCustomFields(card).length > 0) {
+      <div class="card-face-custom-fields">
+        @for (cf of visibleFaceCustomFields(card); track cf.name) {
+          <span class="cf-face-pill" data-testid="card-face-custom-field">
+            <strong>{{ cf.name }}:</strong> {{ cf.value }}
+          </span>
+        }
+      </div>
+    }
+  }
+
+  <div class="card-jira-footer">
+    <div class="card-footer-left">
       <span
-        class="epic-lozenge"
-        [style.--epic-color]="card.parentCardColor || '#9333ea'"
-        data-testid="card-epic-lozenge"
+        class="card-type-icon"
+        [style.color]="card.workItemTypeColor || '#2563eb'"
+        [matTooltip]="card.workItemTypeName || 'Task'"
+        data-testid="card-type-icon"
       >
-        {{ card.parentCardKey }} · {{ card.parentCardTitle }}
+        <mat-icon aria-hidden="true">{{ card.workItemTypeIcon || 'check_box' }}</mat-icon>
       </span>
-    }
-
-    @if (density() !== cardDensityConstants.Compact) {
-      @if (cardLabels(card).length > 0) {
-        <div class="card-labels">
-          @for (lbl of cardLabels(card); track lbl.id) {
-            <span class="mini-label" [style.background-color]="lbl.color">
-              {{ lbl.name }}
-            </span>
-          }
-        </div>
-      }
-
-      @if (
-        density() === cardDensityConstants.Detailed && visibleFaceCustomFields(card).length > 0
-      ) {
-        <div class="card-face-custom-fields">
-          @for (cf of visibleFaceCustomFields(card); track cf.name) {
-            <span class="cf-face-pill" data-testid="card-face-custom-field">
-              <strong>{{ cf.name }}:</strong> {{ cf.value }}
-            </span>
-          }
-        </div>
-      }
-    }
-
-    <div class="card-jira-footer">
-      <div class="card-footer-left">
-        <span
-          class="card-type-icon"
-          [style.color]="card.workItemTypeColor || '#2563eb'"
-          [attr.title]="card.workItemTypeName || 'Task'"
-          data-testid="card-type-icon"
-        >
-          <mat-icon aria-hidden="true">{{ card.workItemTypeIcon || 'check_box' }}</mat-icon>
+      <span class="card-key">{{ card.cardKey }}</span>
+      @if (card.isBlocked) {
+        <span class="blocked-badge" data-testid="card-blocked-badge">
+          <mat-icon aria-hidden="true">block</mat-icon>
+          <span>Blocked</span>
         </span>
-        <span class="card-key">{{ card.cardKey }}</span>
-        @if (card.isBlocked) {
-          <span class="blocked-badge" data-testid="card-blocked-badge">
-            <mat-icon aria-hidden="true">block</mat-icon>
-            <span>Blocked</span>
-          </span>
-        }
-      </div>
-
-      <div class="card-footer-right">
-        @if (density() !== cardDensityConstants.Compact) {
-          @if (card.dueDate) {
-            <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
-              <mat-icon>event</mat-icon>
-              <span>{{ card.dueDate | date: 'MMM d' }}</span>
-            </span>
-          }
-          @if (card.checklistItemCount > 0) {
-            <span class="meta-badge">
-              <mat-icon>check_box</mat-icon>
-              <span>{{ card.completedChecklistItemCount }}/{{ card.checklistItemCount }}</span>
-            </span>
-          }
-          @if (card.commentCount > 0) {
-            <span class="meta-badge">
-              <mat-icon>chat_bubble_outline</mat-icon>
-              <span>{{ card.commentCount }}</span>
-            </span>
-          }
-          @if (card.storyPoints !== null) {
-            <span class="story-pts-pill">{{ card.storyPoints }}</span>
-          }
-          @if (card.totalTrackedSeconds > 0) {
-            <span class="meta-badge" data-testid="card-tracked-time-chip">
-              <mat-icon>schedule</mat-icon>
-              <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
-            </span>
-          }
-        }
-        @if (card.priority !== cardPriorityConstants.None) {
-          <span
-            class="priority-dot"
-            [style.color]="priorityColor(card.priority)"
-            [attr.title]="priorityLabel(card.priority)"
-          >
-            <mat-icon aria-hidden="true">{{ priorityIcon(card.priority) }}</mat-icon>
-          </span>
-        }
-        @if (card.assignees.length > 0) {
-          <span class="assignee-stack">
-            @for (a of card.assignees; track a.userId) {
-              <span class="assignee-avatar" [attr.title]="a.username">
-                {{ a.username.charAt(0).toUpperCase() }}
-              </span>
-            }
-          </span>
-        }
-      </div>
+      }
     </div>
-  </article>
+
+    <div class="card-footer-right">
+      @if (density() !== cardDensityConstants.Compact) {
+        @if (card.dueDate) {
+          <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
+            <mat-icon>event</mat-icon>
+            <span>{{ card.dueDate | date: 'MMM d' }}</span>
+          </span>
+        }
+        @if (card.checklistItemCount > 0) {
+          <span class="meta-badge">
+            <mat-icon>check_box</mat-icon>
+            <span>{{ card.completedChecklistItemCount }}/{{ card.checklistItemCount }}</span>
+          </span>
+        }
+        @if (card.commentCount > 0) {
+          <span class="meta-badge">
+            <mat-icon>chat_bubble_outline</mat-icon>
+            <span>{{ card.commentCount }}</span>
+          </span>
+        }
+        @if (card.storyPoints !== null) {
+          <span class="story-pts-pill">{{ card.storyPoints }}</span>
+        }
+        @if (card.totalTrackedSeconds > 0) {
+          <span class="meta-badge" data-testid="card-tracked-time-chip">
+            <mat-icon>schedule</mat-icon>
+            <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
+          </span>
+        }
+      }
+      @if (card.priority !== cardPriorityConstants.None) {
+        <span
+          class="priority-dot"
+          [style.color]="priorityColor(card.priority)"
+          [matTooltip]="priorityLabel(card.priority)"
+        >
+          <mat-icon aria-hidden="true">{{ priorityIcon(card.priority) }}</mat-icon>
+        </span>
+      }
+      @if (card.assignees.length > 0) {
+        <span class="assignee-stack">
+          @for (a of card.assignees; track a.userId) {
+            <span class="assignee-avatar" [matTooltip]="a.username">
+              {{ a.username.charAt(0).toUpperCase() }}
+            </span>
+          }
+        </span>
+      }
+    </div>
+  </div>
 </ng-template>
 
 @if (board() && activeCard()) {

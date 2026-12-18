@@ -150,7 +150,7 @@
                       <span
                         class="priority-dot"
                         [style.background-color]="priorityColor(card.priority)"
-                        [attr.title]="priorityLabel(card.priority)"
+                        [matTooltip]="priorityLabel(card.priority)"
                       ></span>
                     }
                   </div>
@@ -201,7 +201,7 @@
                       @if (card.assigneeUsernames.length > 0) {
                         <span class="assignee-stack">
                           @for (username of card.assigneeUsernames; track username) {
-                            <span class="assignee-avatar" [attr.title]="username">
+                            <span class="assignee-avatar" [matTooltip]="username">
                               {{ username.charAt(0).toUpperCase() }}
                             </span>
                           }
