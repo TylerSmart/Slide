@@ -64,7 +64,7 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   priority: false,
   storyPoints: false,
-  dates: false,
+  dates: true,
   coverBanner: false,
   labels: true,
   assignees: true,

@@ -565,7 +565,12 @@ describe('CardDetailDrawerComponent', () => {
     fixture.componentRef.setInput('card', choreCard);
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]'),
+    ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-work-type-select"]'),
     ).toBeNull();
@@ -582,6 +587,7 @@ describe('CardDetailDrawerComponent', () => {
       cardNumber: 2,
       cardKey: 'SLD-2',
       columnId: 'c-1',
+      dueDate: '2026-12-18T12:00:00.000Z',
       nextRequeueAt: null,
       lastRequeuedAt: new Date().toISOString(),
     };
@@ -602,6 +608,30 @@ describe('CardDetailDrawerComponent', () => {
       'Close',
       expect.any(Object),
     );
+
+    // Legacy Chores boards saved with dates=false still allow editing and viewing Due Date
+    fixture.componentRef.setInput('board', {
+      ...minimalBoard,
+      featureSettings: { ...MINIMAL_CHORES_FEATURES, dates: false },
+    });
+    fixture.componentRef.setInput('card', requeuedCard);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]'),
+    ).toBeTruthy();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="toggle-card-edit-mode-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Due Date');
+    expect(fixture.nativeElement.textContent).toContain('Dec 18, 2026');
   });
 
   it('prompts for resolution on Done transitions in drawer, displays badge, and saves resolution edits', () => {

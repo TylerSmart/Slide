@@ -281,8 +281,11 @@ describe('CreateCardDialogComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="create-card-story-points-input"]'),
     ).toBeNull();
     expect(
-      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-input"]'),
+      fixture.nativeElement.querySelector('[data-testid="create-card-start-date-input"]'),
     ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-input"]'),
+    ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[data-testid="create-card-labels-select"]'),
     ).toBeTruthy();

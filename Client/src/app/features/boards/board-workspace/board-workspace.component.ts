@@ -30,6 +30,12 @@ import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from 
 import { EMPTY, debounceTime, fromEvent, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
+  fromIsoDateString,
+  isIsoDateDueSoon,
+  isIsoDateOverdue,
+  isIsoDateToday,
+} from '../../../core/api/iso-date';
+import {
   BoardBackgroundTypes,
   BoardCardSortDirection,
   BoardCardSortField,
@@ -711,16 +717,16 @@ export class BoardWorkspaceComponent implements OnInit {
       if (
         !c.dueDate ||
         criteria.doneColIds.has(c.columnId) ||
-        new Date(c.dueDate).getTime() >= criteria.nowMs
+        !isIsoDateOverdue(c.dueDate, criteria.nowMs)
       ) {
         return false;
       }
     } else if (criteria.dueState === 'dueSoon') {
-      if (!c.dueDate || criteria.doneColIds.has(c.columnId)) {
-        return false;
-      }
-      const dueMs = new Date(c.dueDate).getTime();
-      if (dueMs < criteria.nowMs || dueMs > criteria.sevenDaysMs) {
+      if (
+        !c.dueDate ||
+        criteria.doneColIds.has(c.columnId) ||
+        !isIsoDateDueSoon(c.dueDate, 7, criteria.nowMs)
+      ) {
         return false;
       }
     } else if (criteria.dueState === 'unscheduled') {
@@ -1539,7 +1545,7 @@ export class BoardWorkspaceComponent implements OnInit {
       return false;
     }
     void mappedCol;
-    return new Date(card.dueDate).getTime() < Date.now();
+    return isIsoDateOverdue(card.dueDate);
   }
 
   protected cardHasColumnAge(card: CardSummaryDto): boolean {
@@ -1830,8 +1836,14 @@ export class BoardWorkspaceComponent implements OnInit {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
-    }).format(new Date(card.dueDate));
-    return this.isCardOverdue(card, col) ? `Due ${formatted} (Overdue)` : `Due ${formatted}`;
+    }).format(fromIsoDateString(card.dueDate) ?? new Date(card.dueDate));
+    if (this.isCardOverdue(card, col)) {
+      return `Due ${formatted} (Overdue)`;
+    }
+    if (!this.cardIsInDoneStage(card) && isIsoDateToday(card.dueDate)) {
+      return `Due ${formatted} (Due today)`;
+    }
+    return `Due ${formatted}`;
   }
 
   protected cardChecklistTooltip(card: CardSummaryDto): string {

@@ -4,6 +4,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, EMPTY, Subject, of } from 'rxjs';
+import { toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
   BoardBackgroundTypes,
   BoardDetailDto,
@@ -780,6 +781,27 @@ describe('BoardWorkspaceComponent', () => {
         }),
       }),
     );
+
+    // Legacy Chores boards with dates=false still render due-date chips cleanly and avoid false overdue on today
+    const todayDueIso = toMiddayUtcIso(new Date());
+    const dueTodayChore = {
+      ...choresBoard.cards[0],
+      columnId: 'c-1',
+      dueDate: todayDueIso,
+    };
+    component['board'].set({
+      ...choresBoard,
+      featureSettings: { ...MINIMAL_CHORES_FEATURES, dates: false },
+      cards: [dueTodayChore],
+    });
+    fixture.detectChanges();
+
+    const dueChip = fixture.nativeElement.querySelector(
+      '[data-testid="card-due-date-chip"]',
+    ) as HTMLElement;
+    expect(dueChip).toBeTruthy();
+    expect(dueChip.classList.contains('is-overdue')).toBe(false);
+    expect(component['cardDueDateTooltip'](dueTodayChore)).toContain('(Due today)');
   });
 
   it('provides descriptive tooltips and test ids for all card footer metadata items', () => {

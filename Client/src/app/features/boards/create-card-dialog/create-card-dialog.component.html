@@ -115,6 +115,7 @@
         features.priority ||
         features.storyPoints ||
         features.dates ||
+        features.recurrence ||
         (features.hierarchy && candidateParents.length > 0) ||
         activeSwimlanes.length > 0
       ) {
@@ -197,7 +198,7 @@
             </mat-form-field>
           }
 
-          @if (features.dates) {
+          @if (features.dates && !isChoreDialog) {
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Start Date</mat-label>
               <input
@@ -209,7 +210,9 @@
               <mat-datepicker-toggle matIconSuffix [for]="startPicker" />
               <mat-datepicker #startPicker />
             </mat-form-field>
+          }
 
+          @if (features.dates || features.recurrence) {
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
               <mat-label>Due Date</mat-label>
               <input

@@ -10,6 +10,7 @@ import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from 
 import { EMPTY, debounceTime } from 'rxjs';
 import { APP_BRAND_ICON, APP_NAME } from '../../../app.branding';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import { isIsoDateOverdue } from '../../../core/api/iso-date';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import {
   navigateWithQueryParams,
@@ -282,7 +283,7 @@ export class PublicBoardComponent {
     if (!card.dueDate || col.stage === ColumnStages.Done) {
       return false;
     }
-    return new Date(card.dueDate).getTime() < Date.now();
+    return isIsoDateOverdue(card.dueDate);
   }
 
   protected cardHasColumnAge(card: PublicCardSummaryDto): boolean {

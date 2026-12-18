@@ -224,7 +224,11 @@
         }
 
         @if (
-          features().priority || features().storyPoints || features().dates || showResolutionField()
+          features().priority ||
+          features().storyPoints ||
+          features().dates ||
+          features().recurrence ||
+          showResolutionField()
         ) {
           <div class="metadata-grid">
             @if (showResolutionField()) {
@@ -278,7 +282,9 @@
                 ></mat-datepicker-toggle>
                 <mat-datepicker #startDatePicker></mat-datepicker>
               </mat-form-field>
+            }
 
+            @if (features().dates || features().recurrence) {
               <mat-form-field appearance="outline">
                 <mat-label>Due date</mat-label>
                 <input
@@ -511,7 +517,8 @@
           features().priority ||
           card().resolution ||
           (features().storyPoints && card().storyPoints !== null) ||
-          (features().dates && (card().startDate || card().dueDate)) ||
+          (features().dates && card().startDate) ||
+          ((features().dates || features().recurrence) && card().dueDate) ||
           features().columnAge ||
           showRecurrenceSection()
         ) {
@@ -549,7 +556,7 @@
               </div>
             }
 
-            @if (features().dates && card().dueDate) {
+            @if ((features().dates || features().recurrence) && card().dueDate) {
               <div class="view-meta-item" [class.is-overdue]="isOverdue()">
                 <span class="view-meta-label">Due Date</span>
                 <span class="view-meta-value">

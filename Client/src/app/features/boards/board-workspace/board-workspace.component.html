@@ -706,7 +706,7 @@
                   <span>Priority</span>
                 </button>
               }
-              @if (features().dates) {
+              @if (features().dates || features().recurrence) {
                 <button mat-menu-item [matMenuTriggerFor]="filterDueMenu">
                   <mat-icon>event</mat-icon>
                   <span>Due State</span>
@@ -1778,7 +1778,7 @@
             <span>{{ cardColumnAgeShort(card) }}</span>
           </span>
         }
-        @if (features().dates && card.dueDate) {
+        @if ((features().dates || features().recurrence) && card.dueDate) {
           <span
             class="meta-badge"
             [class.is-overdue]="isCardOverdue(card, col)"

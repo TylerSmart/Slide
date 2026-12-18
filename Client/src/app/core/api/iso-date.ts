@@ -45,6 +45,68 @@ export function toMiddayUtcIso(date: Date | null | undefined): string | null {
   return `${toDateOnly(date)}T12:00:00.000Z`;
 }
 
+const ISO_DATE_PREFIX_RE = /^(\d{4}-\d{2}-\d{2})(?:$|T)/;
+
+function extractIsoDateOnly(iso: string | null | undefined): string | null {
+  if (!iso) {
+    return null;
+  }
+  const match = ISO_DATE_PREFIX_RE.exec(iso.trim());
+  return match ? match[1] : null;
+}
+
+export function isIsoDateToday(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  const day = extractIsoDateOnly(iso);
+  const today = toDateOnly(new Date(nowMs));
+  if (day) {
+    return day === today;
+  }
+  if (!iso) {
+    return false;
+  }
+  const parsedMs = Date.parse(iso);
+  return !Number.isNaN(parsedMs) && toDateOnly(new Date(parsedMs)) === today;
+}
+
+export function isIsoDateOverdue(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  const day = extractIsoDateOnly(iso);
+  if (day) {
+    return day < toDateOnly(new Date(nowMs));
+  }
+  if (!iso) {
+    return false;
+  }
+  const parsedMs = Date.parse(iso);
+  return !Number.isNaN(parsedMs) && parsedMs < nowMs;
+}
+
+export function isIsoDateDueSoon(
+  iso: string | null | undefined,
+  withinDays = 7,
+  nowMs: number = Date.now(),
+): boolean {
+  const day = extractIsoDateOnly(iso);
+  if (day) {
+    const today = toDateOnly(new Date(nowMs));
+    const endDate = new Date(nowMs);
+    endDate.setDate(endDate.getDate() + withinDays);
+    return day >= today && day <= toDateOnly(endDate);
+  }
+  if (!iso) {
+    return false;
+  }
+  const parsedMs = Date.parse(iso);
+  return (
+    !Number.isNaN(parsedMs) && parsedMs >= nowMs && parsedMs <= nowMs + withinDays * 86_400_000
+  );
+}
+
 export function toApiTime(value: Date): string {
   const hours = String(value.getHours()).padStart(2, '0');
   const minutes = String(value.getMinutes()).padStart(2, '0');

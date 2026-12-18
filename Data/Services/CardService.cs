@@ -1,3 +1,4 @@
+using System.Globalization;
 using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Cards;
@@ -3158,6 +3159,8 @@ public sealed class CardService(
                     : card.NextRequeueAt;
         }
 
+        var requeuedDueDate = CardRecurrenceHelper.CalculateRequeuedDueDate(now);
+
         var newCard = new Card
         {
             Id = Guid.NewGuid(),
@@ -3173,7 +3176,7 @@ public sealed class CardService(
             Position = position,
             Priority = card.Priority,
             StartDate = null,
-            DueDate = null,
+            DueDate = requeuedDueDate,
             CompletedAt = null,
             ColumnEnteredAt = now,
             StoryPoints = card.StoryPoints,
@@ -3271,6 +3274,11 @@ public sealed class CardService(
             }
         );
 
+        var dueDateLabel = requeuedDueDate.UtcDateTime.ToString(
+            "MMM d, yyyy",
+            CultureInfo.InvariantCulture
+        );
+
         dbContext.CardActivities.Add(
             new CardActivity
             {
@@ -3284,7 +3292,7 @@ public sealed class CardService(
                 FromStage = sourceColumn.Stage,
                 ToStage = targetColumn.Stage,
                 Summary =
-                    $"Created {newCard.CardKey} from recurring card {card.CardKey} in {targetColumn.Title}",
+                    $"Created {newCard.CardKey} from recurring card {card.CardKey} in {targetColumn.Title} (due {dueDateLabel})",
                 OccurredAt = now,
             }
         );

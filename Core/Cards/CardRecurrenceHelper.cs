@@ -62,6 +62,20 @@ public static class CardRecurrenceHelper
         return next.Value <= now ? CalculateNextRequeueAt(frequency, intervalDays, now) : next;
     }
 
+    public static DateTimeOffset CalculateRequeuedDueDate(DateTimeOffset requeuedAt)
+    {
+        var utcDate = requeuedAt.UtcDateTime.Date;
+        return new DateTimeOffset(
+            utcDate.Year,
+            utcDate.Month,
+            utcDate.Day,
+            12,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+    }
+
     public static string FormatCadenceLabel(CardRecurrenceFrequency frequency, int intervalDays) =>
         frequency switch
         {

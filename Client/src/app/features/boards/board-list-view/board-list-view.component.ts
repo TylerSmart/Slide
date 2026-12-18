@@ -167,7 +167,7 @@ export class BoardListViewComponent {
     if (f.priority) {
       cols.push('priority');
     }
-    if (f.dates) {
+    if (f.dates || (f.recurrence && this.cards().some((c) => Boolean(c.dueDate)))) {
       cols.push('dueDate');
     }
     if (f.storyPoints) {

@@ -26,7 +26,7 @@ import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
-import { fromIsoDateString, toMiddayUtcIso } from '../../../core/api/iso-date';
+import { fromIsoDateString, isIsoDateOverdue, toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
   BoardDetailDto,
   BoardRoles,
@@ -424,7 +424,7 @@ export class CardDetailDrawerComponent {
     if (col?.stage === 2) {
       return false;
     }
-    return new Date(card.dueDate).getTime() < this.nowTickMs();
+    return isIsoDateOverdue(card.dueDate, this.nowTickMs());
   });
 
   protected readonly customFieldViewItems = computed(() => {

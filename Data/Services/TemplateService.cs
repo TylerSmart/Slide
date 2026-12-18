@@ -163,7 +163,7 @@ public sealed class TemplateService(
             null,
             true,
             "Household Chores",
-            "Lightweight space for recurring home chores with room labels for grouping by location, auto-assign on completion, and history-preserving requeue.",
+            "Lightweight space for recurring home chores with room labels for grouping by location, auto-assign on completion, and history-preserving requeue with due dates.",
             "cleaning_services",
             "#0d9488",
             BoardBackgroundType.Tint,
