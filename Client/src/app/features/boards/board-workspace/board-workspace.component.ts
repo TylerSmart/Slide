@@ -41,6 +41,10 @@ import {
   CardDensity,
   CardPriorities,
   CardPriority,
+  CardRecurrenceFrequencies,
+  CardRecurrenceFrequency,
+  CardRecurrenceMode,
+  CardRecurrenceModes,
   ColumnStages,
   CustomFieldTypes,
   ProjectBoardColumnDto,
@@ -61,6 +65,13 @@ import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  CARD_RECURRENCE_MODE_OPTIONS,
+  CARD_RECURRENCE_OPTIONS,
+  formatRecurrenceCadence,
+  formatRequeueCountdown,
+  resolveBoardFeatures,
+} from '../../../core/utils/board-features';
 import {
   ColumnAgeSeverity,
   formatColumnAgeShort,
@@ -311,12 +322,26 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly quickAddTargetKey = signal<string | null>(null);
   protected readonly quickAddTitle = signal('');
   protected readonly quickAddWorkTypeId = signal<string | null>(null);
+  protected readonly quickAddDescription = signal('');
+  protected readonly quickAddShowDescription = signal(false);
+  protected readonly quickAddRecurrenceFrequency = signal<CardRecurrenceFrequency>(
+    CardRecurrenceFrequencies.None,
+  );
+  protected readonly quickAddRecurrenceIntervalDays = signal(7);
+  protected readonly quickAddRecurrenceMode = signal<CardRecurrenceMode>(
+    CardRecurrenceModes.AfterCompletion,
+  );
   protected readonly quickAddBusy = signal(false);
   protected readonly treeCreateBusy = signal(false);
 
   protected readonly cardDensityConstants = CardDensities;
   protected readonly columnStageConstants = ColumnStages;
   protected readonly cardPriorityConstants = CardPriorities;
+  protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
+  protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
+  protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
+
+  protected readonly features = computed(() => resolveBoardFeatures(this.board()));
 
   protected readonly canEdit = computed(() => {
     const role = this.board()?.role;
@@ -889,6 +914,15 @@ export class BoardWorkspaceComponent implements OnInit {
     this.boardService.getBoard(boardId, false).subscribe({
       next: (detail) => {
         this.board.set(detail);
+        const features = resolveBoardFeatures(detail);
+        const activeMode = this.viewMode();
+        if (
+          (activeMode === 'tree' && !features.treeView) ||
+          (activeMode === 'calendar' && !features.calendarView) ||
+          (activeMode === 'analytics' && !features.analyticsView)
+        ) {
+          this.viewMode.set('board');
+        }
         if (!silent && !this.hasExplicitDensityParam) {
           this.density.set(detail.defaultCardDensity);
         }
@@ -1169,6 +1203,40 @@ export class BoardWorkspaceComponent implements OnInit {
     return getColumnAgeSeverity(card, statusCol?.stage);
   }
 
+  protected cardIsInDoneStage(card: CardSummaryDto): boolean {
+    return this.statusColumnLookup().get(card.columnId)?.stage === ColumnStages.Done;
+  }
+
+  protected cardRecurrenceBadgeLabel(card: CardSummaryDto): string {
+    const freq = card.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+    if (freq === CardRecurrenceFrequencies.None) {
+      return '';
+    }
+    const cadence = formatRecurrenceCadence(freq, card.recurrenceIntervalDays);
+    const countdown = this.cardIsInDoneStage(card)
+      ? formatRequeueCountdown(card.nextRequeueAt)
+      : '';
+    return countdown ? `${cadence} · ${countdown}` : cadence;
+  }
+
+  protected cardRecurrenceTooltip(card: CardSummaryDto): string {
+    const cadence = formatRecurrenceCadence(
+      card.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
+      card.recurrenceIntervalDays,
+    );
+    if (!cadence) {
+      return '';
+    }
+    const modeText =
+      card.recurrenceMode === CardRecurrenceModes.FixedSchedule
+        ? 'Fixed calendar schedule'
+        : 'Requeues after Done';
+    const countdown = formatRequeueCountdown(card.nextRequeueAt);
+    return countdown
+      ? `${cadence} (${modeText}) · Next requeue ${countdown}`
+      : `${cadence} (${modeText})`;
+  }
+
   protected resolveTargetStatusForCard(
     card: CardSummaryDto,
     targetBoardCol: ProjectBoardColumnDto,
@@ -1291,7 +1359,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(BoardDialogComponent, {
-      width: '540px',
+      width: '600px',
       maxWidth: '95vw',
       data: { board: current, folders: [] },
     });
@@ -1897,6 +1965,7 @@ export class BoardWorkspaceComponent implements OnInit {
             coverColor: detail.coverColor,
             labelIds: detail.labelIds,
             assigneeIds: detail.assignees.map((a) => a.userId),
+            ...this.preserveCardRecurrence(detail),
           }),
         ),
       )
@@ -1961,6 +2030,7 @@ export class BoardWorkspaceComponent implements OnInit {
             coverColor: detail.coverColor,
             labelIds: detail.labelIds,
             assigneeIds: detail.assignees.map((a) => a.userId),
+            ...this.preserveCardRecurrence(detail),
             ...(targetParentId ? { parentCardId: targetParentId } : { clearParentCard: true }),
           }),
         ),
@@ -2009,6 +2079,7 @@ export class BoardWorkspaceComponent implements OnInit {
             coverColor: detail.coverColor,
             labelIds: detail.labelIds,
             assigneeIds: detail.assignees.map((a) => a.userId),
+            ...this.preserveCardRecurrence(detail),
           }),
         ),
       )
@@ -2171,6 +2242,11 @@ export class BoardWorkspaceComponent implements OnInit {
     }
     this.quickAddTargetKey.set(this.quickAddKey(col.id, swimlaneId));
     this.quickAddTitle.set('');
+    this.quickAddDescription.set('');
+    this.quickAddShowDescription.set(false);
+    this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
+    this.quickAddRecurrenceIntervalDays.set(7);
+    this.quickAddRecurrenceMode.set(CardRecurrenceModes.AfterCompletion);
     const allowedTypes = this.quickAddTypesForColumn(col);
     const defaultType =
       allowedTypes.find((t) => t.isDefault) ??
@@ -2183,6 +2259,11 @@ export class BoardWorkspaceComponent implements OnInit {
     this.quickAddTargetKey.set(null);
     this.quickAddTitle.set('');
     this.quickAddWorkTypeId.set(null);
+    this.quickAddDescription.set('');
+    this.quickAddShowDescription.set(false);
+    this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
+    this.quickAddRecurrenceIntervalDays.set(7);
+    this.quickAddRecurrenceMode.set(CardRecurrenceModes.AfterCompletion);
   }
 
   protected submitQuickAdd(col: ProjectBoardColumnDto, row?: SwimlaneRowView): void {
@@ -2233,17 +2314,35 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    const descriptionMarkdown = this.quickAddDescription().trim() || null;
+    const recFreq = this.features().recurrence
+      ? this.quickAddRecurrenceFrequency()
+      : CardRecurrenceFrequencies.None;
+    const rawInterval = Number(this.quickAddRecurrenceIntervalDays());
+    const recIntervalDays =
+      Number.isFinite(rawInterval) && rawInterval >= 1
+        ? Math.min(3650, Math.round(rawInterval))
+        : 7;
+
     this.quickAddBusy.set(true);
     this.cardService
       .createCard(current.id, {
         columnId: resolvedStatusId,
         swimlaneId,
         title,
+        descriptionMarkdown,
         priority,
         assigneeIds,
         labelIds,
         ...(chosenTypeId ? { workItemTypeId: chosenTypeId } : {}),
         ...(parentCardId ? { parentCardId } : {}),
+        ...(recFreq !== CardRecurrenceFrequencies.None
+          ? {
+              recurrenceFrequency: recFreq,
+              recurrenceIntervalDays: recIntervalDays,
+              recurrenceMode: this.quickAddRecurrenceMode(),
+            }
+          : {}),
       })
       .subscribe({
         next: () => {
@@ -2423,6 +2522,7 @@ export class BoardWorkspaceComponent implements OnInit {
               ...(mode === 'workType' && typeof target.dynamicValue === 'string'
                 ? { workItemTypeId: target.dynamicValue }
                 : {}),
+              ...this.preserveCardRecurrence(detail),
             }),
           ),
           switchMap(() => move$),
@@ -2514,6 +2614,34 @@ export class BoardWorkspaceComponent implements OnInit {
             duration: 4500,
           }),
       });
+  }
+
+  protected requeueCardFromBoard(card: CardSummaryDto): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    this.cardService.requeueCard(current.id, card.id).subscribe({
+      next: () => {
+        this.loadBoard(current.id);
+        this.snackBar.open(`Requeued ${card.cardKey}`, 'Close', { duration: 2500 });
+      },
+      error: (err) =>
+        this.snackBar.open(apiErrorMessage(err, 'Unable to requeue card.'), 'Close', {
+          duration: 3500,
+        }),
+    });
+  }
+
+  private preserveCardRecurrence(detail: CardDetailDto) {
+    return {
+      recurrenceFrequency: detail.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
+      recurrenceIntervalDays: detail.recurrenceIntervalDays ?? 7,
+      recurrenceMode: detail.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
+      recurrenceTargetColumnId: detail.recurrenceTargetColumnId ?? null,
+      recurrenceResetChecklists: detail.recurrenceResetChecklists ?? true,
+    };
   }
 
   protected archiveCardFromBoard(card: CardSummaryDto): void {

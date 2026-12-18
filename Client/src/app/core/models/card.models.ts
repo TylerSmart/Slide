@@ -3,6 +3,8 @@ import type {
   CardActivityType,
   CardLinkDirection,
   CardPriority,
+  CardRecurrenceFrequency,
+  CardRecurrenceMode,
   ColumnStage,
 } from './board.models';
 
@@ -212,6 +214,13 @@ export interface CardSummaryDto {
   readonly parentCardKey?: string | null;
   readonly parentCardTitle?: string | null;
   readonly parentCardColor?: string | null;
+  readonly recurrenceFrequency?: CardRecurrenceFrequency;
+  readonly recurrenceIntervalDays?: number;
+  readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceTargetColumnId?: string | null;
+  readonly nextRequeueAt?: string | null;
+  readonly lastRequeuedAt?: string | null;
+  readonly recurrenceResetChecklists?: boolean;
 }
 
 export interface CardDetailDto {
@@ -258,6 +267,13 @@ export interface CardDetailDto {
   readonly parentCardTitle?: string | null;
   readonly parentCardColor?: string | null;
   readonly childCards?: readonly ChildCardSummaryDto[];
+  readonly recurrenceFrequency?: CardRecurrenceFrequency;
+  readonly recurrenceIntervalDays?: number;
+  readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceTargetColumnId?: string | null;
+  readonly nextRequeueAt?: string | null;
+  readonly lastRequeuedAt?: string | null;
+  readonly recurrenceResetChecklists?: boolean;
 }
 
 export interface CreateCardRequest {
@@ -275,6 +291,11 @@ export interface CreateCardRequest {
   readonly insertAtTop?: boolean;
   readonly workItemTypeId?: string | null;
   readonly parentCardId?: string | null;
+  readonly recurrenceFrequency?: CardRecurrenceFrequency;
+  readonly recurrenceIntervalDays?: number;
+  readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceTargetColumnId?: string | null;
+  readonly recurrenceResetChecklists?: boolean;
 }
 
 export interface UpdateCardRequest {
@@ -290,6 +311,11 @@ export interface UpdateCardRequest {
   readonly workItemTypeId?: string | null;
   readonly parentCardId?: string | null;
   readonly clearParentCard?: boolean;
+  readonly recurrenceFrequency?: CardRecurrenceFrequency;
+  readonly recurrenceIntervalDays?: number;
+  readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceTargetColumnId?: string | null;
+  readonly recurrenceResetChecklists?: boolean;
 }
 
 export interface MoveCardRequest {

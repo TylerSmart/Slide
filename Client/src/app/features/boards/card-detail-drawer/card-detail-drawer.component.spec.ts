@@ -9,6 +9,8 @@ import {
   CardActivityTypes,
   CardDensities,
   CardPriorities,
+  CardRecurrenceFrequencies,
+  CardRecurrenceModes,
   ColumnStages,
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
@@ -17,6 +19,7 @@ import { CardCollaborationService } from '../../../core/services/card-collaborat
 import { CardService } from '../../../core/services/card/card.service';
 import { CustomFieldService } from '../../../core/services/custom-field/custom-field.service';
 import { TimeTrackingService } from '../../../core/services/time-tracking/time-tracking.service';
+import { MINIMAL_CHORES_FEATURES } from '../../../core/utils/board-features';
 import { CardDetailDrawerComponent } from './card-detail-drawer.component';
 
 describe('CardDetailDrawerComponent', () => {
@@ -110,6 +113,7 @@ describe('CardDetailDrawerComponent', () => {
   const mockCardService = {
     getCard: vi.fn(),
     updateCard: vi.fn(),
+    requeueCard: vi.fn(),
     createChecklist: vi.fn(),
     createComment: vi.fn(),
   };
@@ -131,6 +135,7 @@ describe('CardDetailDrawerComponent', () => {
     localStorage.removeItem('slide.cardDetail.expanded');
     localStorage.removeItem('slide.markdownEditor.mode');
     mockCardService.updateCard.mockClear();
+    mockCardService.requeueCard.mockClear();
     mockCardService.createComment.mockClear();
 
     await TestBed.configureTestingModule({
@@ -520,5 +525,71 @@ describe('CardDetailDrawerComponent', () => {
       bodyMarkdown: 'Reviewed `PKCE` with @maya.chen',
     });
     localStorage.removeItem('slide.markdownEditor.mode');
+  });
+
+  it('hides software fields on minimal chore boards, shows Repeat/Requeue, and invokes Requeue Now', () => {
+    const doneCol = {
+      id: 'c-done',
+      boardId: 'b-1',
+      title: 'Done',
+      position: 'W',
+      color: '#16a34a',
+      icon: null,
+      wipLimit: null,
+      enforceWipLimit: false,
+      stage: ColumnStages.Done,
+      isCollapsed: false,
+      isArchived: false,
+      archivedAt: null,
+    };
+    const minimalBoard: BoardDetailDto = {
+      ...mockBoard,
+      columns: [...mockBoard.columns, doneCol],
+      featureSettings: MINIMAL_CHORES_FEATURES,
+    };
+    const choreCard: CardDetailDto = {
+      ...mockCard,
+      columnId: 'c-done',
+      recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+      recurrenceIntervalDays: 7,
+      recurrenceMode: CardRecurrenceModes.AfterCompletion,
+      recurrenceTargetColumnId: 'c-1',
+      nextRequeueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      recurrenceResetChecklists: true,
+    };
+
+    fixture.componentRef.setInput('board', minimalBoard);
+    fixture.componentRef.setInput('card', choreCard);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-work-type-select"]'),
+    ).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="comment-input"]')).toBeNull();
+
+    const recurrenceSection = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-recurrence-section"]',
+    ) as HTMLElement;
+    expect(recurrenceSection).toBeTruthy();
+
+    const requeuedCard: CardDetailDto = {
+      ...choreCard,
+      columnId: 'c-1',
+      nextRequeueAt: null,
+      lastRequeuedAt: new Date().toISOString(),
+    };
+    mockCardService.requeueCard.mockReturnValue(of(requeuedCard));
+    const updatedSpy = vi.fn();
+    component.cardUpdated.subscribe(updatedSpy);
+
+    const requeueBtn = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-requeue-now-btn"]',
+    ) as HTMLButtonElement;
+    expect(requeueBtn).toBeTruthy();
+    requeueBtn.click();
+
+    expect(mockCardService.requeueCard).toHaveBeenCalledWith('b-1', 'card-1');
+    expect(updatedSpy).toHaveBeenCalledWith(requeuedCard);
   });
 });

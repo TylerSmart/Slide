@@ -42,6 +42,20 @@ public sealed class Card : IAuditable
 
     public Guid? CoverAttachmentId { get; set; }
 
+    public CardRecurrenceFrequency RecurrenceFrequency { get; set; } = CardRecurrenceFrequency.None;
+
+    public int RecurrenceIntervalDays { get; set; } = 7;
+
+    public CardRecurrenceMode RecurrenceMode { get; set; } = CardRecurrenceMode.AfterCompletion;
+
+    public Guid? RecurrenceTargetColumnId { get; set; }
+
+    public DateTimeOffset? NextRequeueAt { get; set; }
+
+    public DateTimeOffset? LastRequeuedAt { get; set; }
+
+    public bool RecurrenceResetChecklists { get; set; } = true;
+
     public bool IsArchived { get; set; }
 
     public DateTimeOffset? ArchivedAt { get; set; }

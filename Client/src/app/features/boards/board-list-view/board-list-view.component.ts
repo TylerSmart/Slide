@@ -29,12 +29,18 @@ import {
   BoardDetailDto,
   CardPriorities,
   CardPriority,
+  CardRecurrenceFrequencies,
   ColumnStage,
   CustomFieldTypes,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  formatRecurrenceCadence,
+  formatRequeueCountdown,
+  resolveBoardFeatures,
+} from '../../../core/utils/board-features';
 import {
   ColumnAgeSeverity,
   formatColumnAgeShort,
@@ -145,19 +151,37 @@ export class BoardListViewComponent {
     return map;
   });
 
-  protected readonly displayedColumns = computed<string[]>(() => [
-    'select',
-    'cardKey',
-    'title',
-    'column',
-    'inColumn',
-    'priority',
-    'dueDate',
-    'storyPoints',
-    'assignees',
-    'tracked',
-    ...this.board().customFields.map((field) => `cf_${field.id}`),
-  ]);
+  protected readonly features = computed(() => resolveBoardFeatures(this.board()));
+
+  protected readonly displayedColumns = computed<string[]>(() => {
+    const f = this.features();
+    const cols = ['select', 'cardKey', 'title', 'column'];
+    if (f.columnAge) {
+      cols.push('inColumn');
+    }
+    if (f.recurrence) {
+      cols.push('recurrence');
+    }
+    if (f.priority) {
+      cols.push('priority');
+    }
+    if (f.dates) {
+      cols.push('dueDate');
+    }
+    if (f.storyPoints) {
+      cols.push('storyPoints');
+    }
+    if (f.assignees) {
+      cols.push('assignees');
+    }
+    if (f.timeTracking) {
+      cols.push('tracked');
+    }
+    for (const field of this.board().customFields) {
+      cols.push(`cf_${field.id}`);
+    }
+    return cols;
+  });
 
   protected readonly sortedCards = computed(() => {
     const field = this.sortField();
@@ -346,6 +370,16 @@ export class BoardListViewComponent {
   protected cardColumnAgeSeverity(card: CardSummaryDto): ColumnAgeSeverity {
     const col = this.columnOrderMap().get(card.columnId);
     return getColumnAgeSeverity(card, col?.stage);
+  }
+
+  protected cardRecurrenceLabel(card: CardSummaryDto): string {
+    const freq = card.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+    if (freq === CardRecurrenceFrequencies.None) {
+      return '';
+    }
+    const cadence = formatRecurrenceCadence(freq, card.recurrenceIntervalDays);
+    const countdown = formatRequeueCountdown(card.nextRequeueAt);
+    return countdown ? `${cadence} · ${countdown}` : cadence;
   }
 
   protected toDateValue(iso: string | null): Date | null {

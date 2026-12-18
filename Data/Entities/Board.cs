@@ -24,6 +24,8 @@ public sealed class Board : IAuditable
 
     public CardDensity DefaultCardDensity { get; set; } = CardDensity.Comfortable;
 
+    public string? FeatureSettingsJson { get; set; }
+
     public Guid OwnerId { get; set; }
 
     public bool IsArchived { get; set; }

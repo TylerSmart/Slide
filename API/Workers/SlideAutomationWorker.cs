@@ -1,4 +1,5 @@
 using App.Core.Automations;
+using App.Core.Cards;
 using App.Core.Notifications;
 
 namespace App.API.Workers;
@@ -33,6 +34,7 @@ public sealed class SlideAutomationWorker(
     {
         using var scope = scopeFactory.CreateScope();
         var recurringService = scope.ServiceProvider.GetRequiredService<IRecurringCardService>();
+        var cardService = scope.ServiceProvider.GetRequiredService<ICardService>();
         var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
         var automationEngine = scope.ServiceProvider.GetRequiredService<IAutomationRuleEngine>();
         var digestService = scope.ServiceProvider.GetRequiredService<IDigestService>();
@@ -40,6 +42,11 @@ public sealed class SlideAutomationWorker(
         await ExecuteStepAsync(
             "recurring card processing",
             () => recurringService.ProcessDueRulesAsync(null, stoppingToken),
+            stoppingToken
+        );
+        await ExecuteStepAsync(
+            "card requeue processing",
+            () => cardService.ProcessDueCardRequeuesAsync(null, stoppingToken),
             stoppingToken
         );
         await ExecuteStepAsync(

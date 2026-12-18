@@ -103,7 +103,14 @@ public sealed record CardSummaryDto(
     string? ParentCardKey = null,
     string? ParentCardTitle = null,
     string? ParentCardColor = null,
-    DateTimeOffset? ColumnEnteredAt = null
+    DateTimeOffset? ColumnEnteredAt = null,
+    CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
+    int RecurrenceIntervalDays = 7,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
+    Guid? RecurrenceTargetColumnId = null,
+    DateTimeOffset? NextRequeueAt = null,
+    DateTimeOffset? LastRequeuedAt = null,
+    bool RecurrenceResetChecklists = true
 );
 
 public sealed record CardDetailDto(
@@ -149,7 +156,14 @@ public sealed record CardDetailDto(
     string? ParentCardTitle = null,
     string? ParentCardColor = null,
     IReadOnlyList<ChildCardSummaryDto>? ChildCards = null,
-    DateTimeOffset? ColumnEnteredAt = null
+    DateTimeOffset? ColumnEnteredAt = null,
+    CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
+    int RecurrenceIntervalDays = 7,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
+    Guid? RecurrenceTargetColumnId = null,
+    DateTimeOffset? NextRequeueAt = null,
+    DateTimeOffset? LastRequeuedAt = null,
+    bool RecurrenceResetChecklists = true
 );
 
 public sealed record CreateCardRequest(
@@ -166,7 +180,12 @@ public sealed record CreateCardRequest(
     IReadOnlyList<Guid>? AssigneeIds = null,
     bool InsertAtTop = false,
     Guid? WorkItemTypeId = null,
-    Guid? ParentCardId = null
+    Guid? ParentCardId = null,
+    CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
+    [Range(1, 3650)] int RecurrenceIntervalDays = 7,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
+    Guid? RecurrenceTargetColumnId = null,
+    bool RecurrenceResetChecklists = true
 );
 
 public sealed record UpdateCardRequest(
@@ -181,7 +200,12 @@ public sealed record UpdateCardRequest(
     IReadOnlyList<Guid>? AssigneeIds = null,
     Guid? WorkItemTypeId = null,
     Guid? ParentCardId = null,
-    bool ClearParentCard = false
+    bool ClearParentCard = false,
+    CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
+    [Range(1, 3650)] int RecurrenceIntervalDays = 7,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
+    Guid? RecurrenceTargetColumnId = null,
+    bool RecurrenceResetChecklists = true
 );
 
 public sealed record MoveCardRequest(

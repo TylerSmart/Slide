@@ -154,6 +154,23 @@ public sealed class TemplateService(
             ],
             null
         ),
+        new(
+            "household-chores",
+            null,
+            true,
+            "Household Chores",
+            "Lightweight space for recurring home chores with title, optional notes, and automatic weekly or monthly requeuing.",
+            "cleaning_services",
+            "#0d9488",
+            BoardBackgroundType.Tint,
+            CardDensity.Comfortable,
+            [new("To Do", ColumnStage.Active, "#0d9488"), new("Done", ColumnStage.Done, "#16a34a")],
+            [],
+            [],
+            null,
+            BoardFeatureSettingsDto.MinimalChores,
+            [new("Chore", "cleaning_services", "#0d9488", 0, IsDefault: true)]
+        ),
     ];
 
     public async Task<IReadOnlyList<BoardTemplateDto>> ListBoardTemplatesAsync(
@@ -250,6 +267,7 @@ public sealed class TemplateService(
             ColumnsJson = JsonSerializer.Serialize(columns),
             LabelsJson = JsonSerializer.Serialize(labels),
             CustomFieldsJson = JsonSerializer.Serialize(customFields),
+            FeatureSettingsJson = board.FeatureSettingsJson,
         };
 
         dbContext.BoardTemplates.Add(entity);
@@ -307,6 +325,9 @@ public sealed class TemplateService(
             AccentColor = template.AccentColor,
             BackgroundType = template.BackgroundType,
             DefaultCardDensity = template.DefaultCardDensity,
+            FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(
+                template.FeatureSettings
+            ),
             OwnerId = userId,
         };
 
@@ -323,26 +344,53 @@ public sealed class TemplateService(
         dbContext.Boards.Add(board);
         dbContext.BoardMembers.Add(membership);
 
+        var createdColumns = new List<BoardColumn>();
         if (template.Columns.Count > 0)
         {
             var keys = FractionalIndex.GenerateNKeysBetween(null, null, template.Columns.Count);
             for (var i = 0; i < template.Columns.Count; i++)
             {
                 var col = template.Columns[i];
-                dbContext.BoardColumns.Add(
-                    new BoardColumn
+                var colEntity = new BoardColumn
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = board.Id,
+                    Title = col.Title,
+                    Position = keys[i],
+                    Stage = col.Stage,
+                    Color = col.Color,
+                    WipLimit = col.WipLimit,
+                    EnforceWipLimit = col.EnforceWipLimit,
+                };
+                createdColumns.Add(colEntity);
+                dbContext.BoardColumns.Add(colEntity);
+            }
+        }
+
+        if (template.WorkItemTypes is { Count: > 0 } templateTypes)
+        {
+            var witKeys = FractionalIndex.GenerateNKeysBetween(null, null, templateTypes.Count);
+            for (var i = 0; i < templateTypes.Count; i++)
+            {
+                var wit = templateTypes[i];
+                dbContext.WorkItemTypes.Add(
+                    new WorkItemType
                     {
                         Id = Guid.NewGuid(),
                         BoardId = board.Id,
-                        Title = col.Title,
-                        Position = keys[i],
-                        Stage = col.Stage,
-                        Color = col.Color,
-                        WipLimit = col.WipLimit,
-                        EnforceWipLimit = col.EnforceWipLimit,
+                        Name = wit.Name,
+                        Icon = string.IsNullOrWhiteSpace(wit.Icon) ? "check_box" : wit.Icon.Trim(),
+                        Color = string.IsNullOrWhiteSpace(wit.Color) ? "#2563eb" : wit.Color.Trim(),
+                        HierarchyLevel = wit.HierarchyLevel,
+                        IsDefault = wit.IsDefault,
+                        Position = witKeys[i],
                     }
                 );
             }
+
+            dbContext.ProjectBoards.Add(
+                ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(board.Id, createdColumns)
+            );
         }
 
         var seenLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -879,7 +927,8 @@ public sealed class TemplateService(
             DeserializeList<BoardTemplateColumnDef>(entity.ColumnsJson),
             DeserializeList<BoardTemplateLabelDef>(entity.LabelsJson),
             DeserializeList<BoardTemplateCustomFieldDef>(entity.CustomFieldsJson),
-            entity.CreatedAt
+            entity.CreatedAt,
+            BoardFeatureSettingsSerializer.Deserialize(entity.FeatureSettingsJson)
         );
 
     private static CardTemplateDto MapCardTemplate(CardTemplate entity) =>

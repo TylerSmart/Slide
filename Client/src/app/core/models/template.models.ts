@@ -1,5 +1,6 @@
 import type {
   BoardBackgroundType,
+  BoardFeatureSettingsDto,
   CardDensity,
   CardPriority,
   ColumnStage,
@@ -40,6 +41,7 @@ export interface BoardTemplateDto {
   readonly labels: readonly BoardTemplateLabelDef[];
   readonly customFields: readonly BoardTemplateCustomFieldDef[];
   readonly createdAt: string | null;
+  readonly featureSettings?: BoardFeatureSettingsDto | null;
 }
 
 export interface SaveBoardAsTemplateRequest {

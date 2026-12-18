@@ -34,6 +34,9 @@
               <div class="tpl-meta">
                 {{ tpl.columns.length }} columns · {{ tpl.labels.length }} labels ·
                 {{ tpl.customFields.length }} fields
+                @if (tpl.featureSettings?.recurrence) {
+                  · Recurrence &amp; Minimal
+                }
               </div>
             </div>
           </button>

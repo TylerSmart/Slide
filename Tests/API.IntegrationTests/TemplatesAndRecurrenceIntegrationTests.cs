@@ -45,9 +45,10 @@ public sealed class TemplatesAndRecurrenceIntegrationTests
             "/api/templates/boards"
         );
         Assert.IsNotNull(builtIns);
-        Assert.HasCount(4, builtIns);
+        Assert.HasCount(5, builtIns);
         Assert.IsTrue(builtIns.All(t => t.IsBuiltIn));
         Assert.IsTrue(builtIns.Any(t => t.TemplateKey == "personal-sprint"));
+        Assert.IsTrue(builtIns.Any(t => t.TemplateKey == "household-chores"));
 
         // 2. Create board from built-in template
         var createResp = await _ownerClient.PostAsJsonAsync(

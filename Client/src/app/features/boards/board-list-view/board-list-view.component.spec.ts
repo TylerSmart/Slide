@@ -5,10 +5,13 @@ import {
   BoardRoles,
   CardDensities,
   CardPriorities,
+  CardRecurrenceFrequencies,
+  CardRecurrenceModes,
   ColumnStages,
   CustomFieldTypes,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
+import { MINIMAL_CHORES_FEATURES } from '../../../core/utils/board-features';
 import { BoardListViewComponent } from './board-list-view.component';
 
 describe('BoardListViewComponent', () => {
@@ -359,5 +362,36 @@ describe('BoardListViewComponent', () => {
     ).map((el) => (el as HTMLElement).textContent?.trim());
     expect(renderedAges[0]).toContain('9d');
     expect(renderedAges[1]).toContain('2d');
+  });
+
+  it('hides disabled columns on minimal chore boards and renders Repeat column', () => {
+    const choresBoard: BoardDetailDto = {
+      ...mockBoard,
+      customFields: [],
+      featureSettings: MINIMAL_CHORES_FEATURES,
+    };
+    const choreCard: CardSummaryDto = {
+      ...makeCard(1),
+      customFieldValues: [],
+      recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+      recurrenceIntervalDays: 7,
+      recurrenceMode: CardRecurrenceModes.AfterCompletion,
+      nextRequeueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+    };
+    fixture.componentRef.setInput('board', choresBoard);
+    fixture.componentRef.setInput('cards', [choreCard]);
+    fixture.detectChanges();
+
+    const headers = fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell');
+    const row = fixture.nativeElement.querySelector('[data-testid="list-view-row"]') as HTMLElement;
+    const cells = row.querySelectorAll('td.mat-mdc-cell');
+    expect(headers.length).toBe(5);
+    expect(cells.length).toBe(5);
+    expect(fixture.nativeElement.querySelector('th.col-priority')).toBeNull();
+    expect(fixture.nativeElement.querySelector('th.col-due')).toBeNull();
+    expect(fixture.nativeElement.querySelector('th.col-age')).toBeNull();
+    const repeatBadge = row.querySelector('[data-testid="list-recurrence-badge"]') as HTMLElement;
+    expect(repeatBadge).toBeTruthy();
+    expect(repeatBadge.textContent).toContain('Weekly');
   });
 });

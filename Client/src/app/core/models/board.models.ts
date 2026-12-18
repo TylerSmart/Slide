@@ -45,7 +45,7 @@ export const CardPriorities = {
 } as const;
 
 export type CardActivityType =
-  0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19;
+  0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
 
 export const CardActivityTypes = {
   Created: 0 as CardActivityType,
@@ -68,7 +68,48 @@ export const CardActivityTypes = {
   TimeLogged: 17 as CardActivityType,
   AutomationApplied: 18 as CardActivityType,
   RecurringCreated: 19 as CardActivityType,
+  Requeued: 20 as CardActivityType,
 } as const;
+
+export type CardRecurrenceFrequency = 0 | 1 | 2 | 3 | 4 | 5;
+
+export const CardRecurrenceFrequencies = {
+  None: 0 as CardRecurrenceFrequency,
+  Daily: 1 as CardRecurrenceFrequency,
+  Weekly: 2 as CardRecurrenceFrequency,
+  Biweekly: 3 as CardRecurrenceFrequency,
+  Monthly: 4 as CardRecurrenceFrequency,
+  CustomDays: 5 as CardRecurrenceFrequency,
+} as const;
+
+export type CardRecurrenceMode = 0 | 1;
+
+export const CardRecurrenceModes = {
+  AfterCompletion: 0 as CardRecurrenceMode,
+  FixedSchedule: 1 as CardRecurrenceMode,
+} as const;
+
+export interface BoardFeatureSettingsDto {
+  readonly priority: boolean;
+  readonly storyPoints: boolean;
+  readonly dates: boolean;
+  readonly coverBanner: boolean;
+  readonly labels: boolean;
+  readonly assignees: boolean;
+  readonly workItemTypes: boolean;
+  readonly hierarchy: boolean;
+  readonly checklists: boolean;
+  readonly timeTracking: boolean;
+  readonly attachments: boolean;
+  readonly links: boolean;
+  readonly comments: boolean;
+  readonly activity: boolean;
+  readonly columnAge: boolean;
+  readonly recurrence: boolean;
+  readonly treeView: boolean;
+  readonly calendarView: boolean;
+  readonly analyticsView: boolean;
+}
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
 
@@ -155,6 +196,7 @@ export interface BoardSummaryDto {
   readonly columnCount: number;
   readonly subBoardCount?: number;
   readonly updatedAt: string;
+  readonly featureSettings?: BoardFeatureSettingsDto | null;
 }
 
 export interface BoardColumnDto {
@@ -268,6 +310,7 @@ export interface BoardDetailDto {
   readonly savedViews: readonly SavedBoardViewDto[];
   readonly workItemTypes?: readonly WorkItemTypeDto[];
   readonly projectBoards?: readonly ProjectBoardDto[];
+  readonly featureSettings?: BoardFeatureSettingsDto | null;
 }
 
 export interface WorkItemTypeDto {
@@ -379,6 +422,7 @@ export interface CreateBoardRequest {
   readonly defaultCardDensity?: CardDensity;
   readonly folderId?: string | null;
   readonly createDefaultColumns?: boolean;
+  readonly featureSettings?: BoardFeatureSettingsDto | null;
 }
 
 export interface UpdateBoardRequest {
@@ -390,6 +434,7 @@ export interface UpdateBoardRequest {
   readonly backgroundType?: BoardBackgroundType;
   readonly backgroundValue?: string | null;
   readonly defaultCardDensity?: CardDensity;
+  readonly featureSettings?: BoardFeatureSettingsDto | null;
 }
 
 export interface UpdateBoardMembershipPreferencesRequest {

@@ -23,6 +23,14 @@ public sealed record BoardTemplateCustomFieldDef(
     bool ShowOnCardFace = false
 );
 
+public sealed record BoardTemplateWorkItemTypeDef(
+    [Required, MaxLength(80)] string Name,
+    [MaxLength(64)] string Icon = "check_box",
+    [MaxLength(32)] string Color = "#2563eb",
+    int HierarchyLevel = 0,
+    bool IsDefault = true
+);
+
 public sealed record BoardTemplateDto(
     string TemplateKey,
     Guid? Id,
@@ -36,7 +44,9 @@ public sealed record BoardTemplateDto(
     IReadOnlyList<BoardTemplateColumnDef> Columns,
     IReadOnlyList<BoardTemplateLabelDef> Labels,
     IReadOnlyList<BoardTemplateCustomFieldDef> CustomFields,
-    DateTimeOffset? CreatedAt
+    DateTimeOffset? CreatedAt,
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    IReadOnlyList<BoardTemplateWorkItemTypeDef>? WorkItemTypes = null
 );
 
 public sealed record SaveBoardAsTemplateRequest(

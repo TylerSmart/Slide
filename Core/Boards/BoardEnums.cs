@@ -61,6 +61,23 @@ public enum CardActivityType
     TimeLogged = 17,
     AutomationApplied = 18,
     RecurringCreated = 19,
+    Requeued = 20,
+}
+
+public enum CardRecurrenceFrequency
+{
+    None = 0,
+    Daily = 1,
+    Weekly = 2,
+    Biweekly = 3,
+    Monthly = 4,
+    CustomDays = 5,
+}
+
+public enum CardRecurrenceMode
+{
+    AfterCompletion = 0,
+    FixedSchedule = 1,
 }
 
 public enum CustomFieldType

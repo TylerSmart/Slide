@@ -404,7 +404,14 @@ internal static partial class KanbanAccessHelper
             card.ParentCard?.CardKey,
             card.ParentCard?.Title,
             card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null),
-            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt
+            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt,
+            card.RecurrenceFrequency,
+            card.RecurrenceIntervalDays,
+            card.RecurrenceMode,
+            card.RecurrenceTargetColumnId,
+            card.NextRequeueAt,
+            card.LastRequeuedAt,
+            card.RecurrenceResetChecklists
         );
     }
 
@@ -604,7 +611,14 @@ internal static partial class KanbanAccessHelper
             card.ParentCard?.Title,
             card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null),
             childCards,
-            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt
+            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt,
+            card.RecurrenceFrequency,
+            card.RecurrenceIntervalDays,
+            card.RecurrenceMode,
+            card.RecurrenceTargetColumnId,
+            card.NextRequeueAt,
+            card.LastRequeuedAt,
+            card.RecurrenceResetChecklists
         );
     }
 
@@ -832,7 +846,8 @@ internal static partial class KanbanAccessHelper
             customFields,
             savedViews,
             workItemTypes,
-            projectBoards
+            projectBoards,
+            BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson)
         );
     }
 

@@ -106,6 +106,20 @@ public sealed class CardsController(ICardService cardService) : KanbanController
             Ok(await cardService.MoveCardAsync(userId, boardId, cardId, request, cancellationToken))
         );
 
+    [HttpPost("{cardId:guid}/requeue")]
+    [ProducesResponseType(typeof(CardDetailDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> RequeueCardNow(
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await cardService.RequeueCardNowAsync(userId, boardId, cardId, cancellationToken))
+        );
+
     [HttpPost("{cardId:guid}/archive")]
     [ProducesResponseType(typeof(CardSummaryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

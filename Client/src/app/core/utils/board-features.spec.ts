@@ -1,0 +1,60 @@
+import { CardRecurrenceFrequencies, BoardFeatureSettingsDto } from '../models/board.models';
+import {
+  DEFAULT_BOARD_FEATURES,
+  MINIMAL_CHORES_FEATURES,
+  SIMPLE_TASKS_FEATURES,
+  formatRecurrenceCadence,
+  formatRequeueCountdown,
+  resolveBoardFeatures,
+} from './board-features';
+
+describe('board-features utilities', () => {
+  it('resolveBoardFeatures returns defaults when featureSettings is missing or partial', () => {
+    expect(resolveBoardFeatures(null)).toEqual(DEFAULT_BOARD_FEATURES);
+    expect(resolveBoardFeatures({ featureSettings: undefined })).toEqual(DEFAULT_BOARD_FEATURES);
+
+    const partial = resolveBoardFeatures({
+      featureSettings: {
+        priority: false,
+        recurrence: true,
+      } as BoardFeatureSettingsDto,
+    });
+    expect(partial.priority).toBe(false);
+    expect(partial.recurrence).toBe(true);
+    expect(partial.storyPoints).toBe(true);
+    expect(partial.treeView).toBe(true);
+  });
+
+  it('provides expected presets for chores and simple tasks', () => {
+    expect(MINIMAL_CHORES_FEATURES.recurrence).toBe(true);
+    expect(MINIMAL_CHORES_FEATURES.activity).toBe(true);
+    expect(MINIMAL_CHORES_FEATURES.priority).toBe(false);
+    expect(MINIMAL_CHORES_FEATURES.workItemTypes).toBe(false);
+    expect(MINIMAL_CHORES_FEATURES.treeView).toBe(false);
+
+    expect(SIMPLE_TASKS_FEATURES.priority).toBe(true);
+    expect(SIMPLE_TASKS_FEATURES.recurrence).toBe(true);
+    expect(SIMPLE_TASKS_FEATURES.storyPoints).toBe(false);
+    expect(SIMPLE_TASKS_FEATURES.calendarView).toBe(true);
+    expect(SIMPLE_TASKS_FEATURES.analyticsView).toBe(false);
+  });
+
+  it('formatRecurrenceCadence formats standard and custom intervals cleanly', () => {
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.None)).toBe('');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Daily)).toBe('Daily');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Weekly)).toBe('Weekly');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Biweekly)).toBe('Every 2 weeks');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Monthly)).toBe('Monthly');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 1)).toBe('Daily');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 5)).toBe('Every 5d');
+  });
+
+  it('formatRequeueCountdown handles due now, hours, days, and invalid dates', () => {
+    const nowMs = Date.parse('2026-12-18T12:00:00Z');
+    expect(formatRequeueCountdown(null, nowMs)).toBe('');
+    expect(formatRequeueCountdown('not-a-date', nowMs)).toBe('');
+    expect(formatRequeueCountdown('2026-12-18T11:30:00Z', nowMs)).toBe('due now');
+    expect(formatRequeueCountdown('2026-12-18T17:00:00Z', nowMs)).toBe('in 5h');
+    expect(formatRequeueCountdown('2026-12-25T12:00:00Z', nowMs)).toBe('in 7d');
+  });
+});

@@ -150,4 +150,16 @@ public interface ICardService
         BulkCardActionRequest request,
         CancellationToken cancellationToken = default
     );
+
+    Task<CardDetailDto> RequeueCardNowAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<int> ProcessDueCardRequeuesAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    );
 }
