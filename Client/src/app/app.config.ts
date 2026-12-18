@@ -7,6 +7,7 @@ import {
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
 import { CDK_DRAG_CONFIG, DragDropConfig } from '@angular/cdk/drag-drop';
+import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatIconRegistry } from '@angular/material/icon';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipDefaultOptions } from '@angular/material/tooltip';
 import { RouteReuseStrategy, provideRouter, withInMemoryScrolling } from '@angular/router';
@@ -42,6 +43,7 @@ export const appConfig: ApplicationConfig = {
       withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' }),
     ),
     { provide: RouteReuseStrategy, useClass: AppRouteReuseStrategy },
+    provideNativeDateAdapter(),
     provideLenser(),
     provideHttpClient(withInterceptors([lenserInterceptor, authInterceptor])),
     provideServiceWorker('ngsw-worker.js', {

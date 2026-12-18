@@ -31,6 +31,20 @@ export function formatDateOnly(value: string | null | undefined, fallback = 'Ope
   });
 }
 
+export function fromIsoDateString(iso: string | null | undefined): Date | null {
+  if (!iso) {
+    return null;
+  }
+  return fromDateOnly(iso.slice(0, 10));
+}
+
+export function toMiddayUtcIso(date: Date | null | undefined): string | null {
+  if (!date || Number.isNaN(date.getTime())) {
+    return null;
+  }
+  return `${toDateOnly(date)}T12:00:00.000Z`;
+}
+
 export function toApiTime(value: Date): string {
   const hours = String(value.getHours()).padStart(2, '0');
   const minutes = String(value.getMinutes()).padStart(2, '0');

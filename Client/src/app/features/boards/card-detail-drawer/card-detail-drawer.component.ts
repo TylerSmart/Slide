@@ -15,7 +15,8 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatRippleModule } from '@angular/material/core';
+import { MatRippleModule, provideNativeDateAdapter } from '@angular/material/core';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -25,6 +26,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import { fromIsoDateString, toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
   BoardDetailDto,
   BoardRoles,
@@ -96,36 +98,23 @@ function isSafeHttpUrl(url: string): boolean {
   return /^https?:\/\//i.test(url.trim());
 }
 
-function toDateInputValue(iso: string | null): string {
-  if (!iso) {
-    return '';
-  }
-  return iso.slice(0, 10);
-}
-
-function fromDateInputValue(dateStr: string): string | null {
-  const trimmed = dateStr.trim();
-  if (!trimmed) {
-    return null;
-  }
-  return `${trimmed}T12:00:00.000Z`;
-}
-
 interface CustomFieldDraft {
   readonly textValue: string;
   readonly numberValue: string;
-  readonly dateValue: string;
+  readonly dateValue: Date | null;
   readonly boolValue: boolean | null;
 }
 
 @Component({
   selector: 'app-card-detail-drawer',
+  providers: [provideNativeDateAdapter()],
   imports: [
     DatePipe,
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
     MatChipsModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -135,7 +124,7 @@ interface CustomFieldDraft {
     MatTooltipModule,
   ],
   host: {
-    '(document:keydown.escape)': 'onEscapeKey()',
+    '(document:keydown.escape)': 'onEscapeKey($event)',
   },
   templateUrl: './card-detail-drawer.component.html',
   styleUrl: './card-detail-drawer.component.scss',
@@ -303,8 +292,8 @@ export class CardDetailDrawerComponent {
     title: ['', [Validators.required, Validators.maxLength(300)]],
     descriptionMarkdown: ['', [Validators.maxLength(20000)]],
     priority: [CardPriorities.None],
-    startDate: [''],
-    dueDate: [''],
+    startDate: [null as Date | null],
+    dueDate: [null as Date | null],
     storyPoints: ['' as string | number | null],
     coverColor: [''],
   });
@@ -493,8 +482,8 @@ export class CardDetailDrawerComponent {
         title: current.title,
         descriptionMarkdown: current.descriptionMarkdown ?? '',
         priority: current.priority,
-        startDate: toDateInputValue(current.startDate),
-        dueDate: toDateInputValue(current.dueDate),
+        startDate: fromIsoDateString(current.startDate),
+        dueDate: fromIsoDateString(current.dueDate),
         storyPoints: current.storyPoints !== null ? String(current.storyPoints) : '',
         coverColor: current.coverColor ?? '',
       });
@@ -514,7 +503,7 @@ export class CardDetailDrawerComponent {
           textValue: existing?.textValue ?? '',
           numberValue:
             existing && existing.numberValue !== null ? String(existing.numberValue) : '',
-          dateValue: existing ? toDateInputValue(existing.dateValue) : '',
+          dateValue: fromIsoDateString(existing?.dateValue),
           boolValue: existing?.boolValue ?? null,
         };
       }
@@ -524,10 +513,17 @@ export class CardDetailDrawerComponent {
     });
   }
 
-  protected onEscapeKey(): void {
-    if (this.dialog.openDialogs.length === 0) {
-      this.closed.emit();
+  protected onEscapeKey(event?: Event): void {
+    if (
+      event?.defaultPrevented ||
+      this.dialog.openDialogs.length > 0 ||
+      document.querySelector(
+        '.mat-datepicker-popup, .mat-datepicker-dialog, .mat-mdc-select-panel, .mat-mdc-menu-panel, .mat-mdc-autocomplete-panel',
+      )
+    ) {
+      return;
     }
+    this.closed.emit();
   }
 
   protected toggleExpanded(): void {
@@ -721,8 +717,8 @@ export class CardDetailDrawerComponent {
       title: raw.title.trim(),
       descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
       priority: raw.priority,
-      startDate: fromDateInputValue(raw.startDate),
-      dueDate: fromDateInputValue(raw.dueDate),
+      startDate: toMiddayUtcIso(raw.startDate),
+      dueDate: toMiddayUtcIso(raw.dueDate),
       storyPoints,
       coverColor: raw.coverColor || null,
       labelIds: this.selectedLabelIds(),
@@ -1243,7 +1239,7 @@ export class CardDetailDrawerComponent {
     this.fieldDrafts.update((prev) => ({
       ...prev,
       [fieldId]: {
-        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: null, boolValue: null }),
         textValue,
       },
     }));
@@ -1253,17 +1249,17 @@ export class CardDetailDrawerComponent {
     this.fieldDrafts.update((prev) => ({
       ...prev,
       [fieldId]: {
-        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: null, boolValue: null }),
         numberValue,
       },
     }));
   }
 
-  protected setFieldDate(fieldId: string, dateValue: string): void {
+  protected setFieldDate(fieldId: string, dateValue: Date | null): void {
     this.fieldDrafts.update((prev) => ({
       ...prev,
       [fieldId]: {
-        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: null, boolValue: null }),
         dateValue,
       },
     }));
@@ -1273,7 +1269,7 @@ export class CardDetailDrawerComponent {
     this.fieldDrafts.update((prev) => ({
       ...prev,
       [fieldId]: {
-        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: '', boolValue: null }),
+        ...(prev[fieldId] ?? { textValue: '', numberValue: '', dateValue: null, boolValue: null }),
         boolValue,
       },
     }));
@@ -1290,7 +1286,7 @@ export class CardDetailDrawerComponent {
       const d = drafts[field.id] ?? {
         textValue: '',
         numberValue: '',
-        dateValue: '',
+        dateValue: null,
         boolValue: null,
       };
       switch (field.fieldType) {
@@ -1305,7 +1301,7 @@ export class CardDetailDrawerComponent {
         case CustomFieldTypes.Date:
           return {
             customFieldId: field.id,
-            dateValue: fromDateInputValue(d.dateValue),
+            dateValue: toMiddayUtcIso(d.dateValue),
           };
         case CustomFieldTypes.Checkbox:
           return {

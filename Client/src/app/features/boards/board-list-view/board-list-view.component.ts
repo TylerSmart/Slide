@@ -13,6 +13,8 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { provideNativeDateAdapter } from '@angular/material/core';
+import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -20,6 +22,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { fromIsoDateString, toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
   BoardColumnDto,
   BoardCustomFieldDto,
@@ -60,10 +63,12 @@ export function defaultListSortAscending(field: ListSortField): boolean {
 
 @Component({
   selector: 'app-board-list-view',
+  providers: [provideNativeDateAdapter()],
   imports: [
     DatePipe,
     MatButtonModule,
     MatCheckboxModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -310,8 +315,8 @@ export class BoardListViewComponent {
     return seconds > 0 ? formatDurationSeconds(seconds) : '—';
   }
 
-  protected toDateInputValue(iso: string | null): string {
-    return iso ? iso.slice(0, 10) : '';
+  protected toDateValue(iso: string | null): Date | null {
+    return fromIsoDateString(iso);
   }
 
   protected onColumnSelect(card: CardSummaryDto, columnId: string): void {
@@ -330,12 +335,16 @@ export class BoardListViewComponent {
     }
   }
 
-  protected onDueDateChange(card: CardSummaryDto, rawDate: string): void {
+  protected onDueDateChange(card: CardSummaryDto, nextDate: Date | null): void {
     if (!this.canEdit()) {
       return;
     }
-    const trimmed = rawDate.trim();
-    const nextIso = trimmed ? `${trimmed}T12:00:00.000Z` : null;
+    const nextIso = toMiddayUtcIso(nextDate);
+    const prevDay = card.dueDate ? card.dueDate.slice(0, 10) : null;
+    const nextDay = nextIso ? nextIso.slice(0, 10) : null;
+    if (prevDay === nextDay) {
+      return;
+    }
     this.inlineUpdateCard.emit({ card, patch: { dueDate: nextIso } });
   }
 

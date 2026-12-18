@@ -150,12 +150,18 @@
             >
               <input
                 matInput
-                type="date"
-                [value]="toDateInputValue(card.dueDate)"
-                (change)="onDueDateChange(card, $any($event.target).value)"
+                [matDatepicker]="listDuePicker"
+                [value]="toDateValue(card.dueDate)"
+                (dateChange)="onDueDateChange(card, $event.value)"
                 [attr.aria-label]="'Due date for ' + card.cardKey"
                 data-testid="list-due-input"
               />
+              <mat-datepicker-toggle
+                matIconSuffix
+                [for]="listDuePicker"
+                data-testid="list-due-toggle"
+              ></mat-datepicker-toggle>
+              <mat-datepicker #listDuePicker></mat-datepicker>
             </mat-form-field>
           } @else {
             <span>{{ card.dueDate ? (card.dueDate | date: 'MMM d, y') : '—' }}</span>

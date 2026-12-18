@@ -365,4 +365,89 @@ describe('CardDetailDrawerComponent', () => {
     expect(parentIds).toEqual(['epic-1', 'story-2']);
     expect(parentIds).not.toContain('task-3');
   });
+
+  it('uses Angular Material datepickers instead of native date inputs and saves dueDate as midday UTC ISO', () => {
+    const updatedCard = { ...mockCard, dueDate: '2026-12-24T12:00:00.000Z' };
+    mockCardService.updateCard.mockReturnValue(of(updatedCard));
+
+    expect(fixture.nativeElement.querySelectorAll('input[type="date"]').length).toBe(0);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]'),
+    ).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('mat-datepicker-toggle').length).toBe(2);
+
+    component['form'].controls.dueDate.setValue(new Date(2026, 11, 24));
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="save-card-btn"]') as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.updateCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({ dueDate: '2026-12-24T12:00:00.000Z' }),
+    );
+
+    component['form'].controls.dueDate.setValue(null);
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="save-card-btn"]') as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.updateCard).toHaveBeenLastCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({ dueDate: null }),
+    );
+  });
+
+  it('closes an open Material datepicker on Escape without closing the drawer', async () => {
+    const closedSpy = vi.fn();
+    component.closed.subscribe(closedSpy);
+
+    const toggleButtons = fixture.nativeElement.querySelectorAll(
+      'mat-datepicker-toggle button',
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(toggleButtons.length).toBeGreaterThanOrEqual(2);
+    toggleButtons[1].click();
+    fixture.detectChanges();
+
+    const popup = document.querySelector('.mat-datepicker-popup');
+    expect(popup).toBeTruthy();
+
+    const target = (popup?.querySelector('button.mat-calendar-body-cell') ??
+      document.body) as HTMLElement;
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(closedSpy).not.toHaveBeenCalled();
+
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    fixture.detectChanges();
+    expect(document.querySelector('.mat-datepicker-popup')).toBeNull();
+
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(closedSpy).toHaveBeenCalledTimes(1);
+  });
 });

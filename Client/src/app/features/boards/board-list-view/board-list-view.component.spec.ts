@@ -293,4 +293,36 @@ describe('BoardListViewComponent', () => {
     expect(optionTexts).toEqual(['To Do', 'Done']);
     expect(optionTexts).not.toContain('Review');
   });
+
+  it('uses Material datepicker for inline dueDate without native date inputs and emits date patches', async () => {
+    expect(fixture.nativeElement.querySelectorAll('input[type="date"]').length).toBe(0);
+    const dueTd = fixture.nativeElement.querySelector('td.col-due') as HTMLElement;
+    expect(getComputedStyle(dueTd).display).toBe('table-cell');
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="list-due-toggle"] button',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+
+    const spy = vi.fn();
+    fixture.componentInstance.inlineUpdateCard.subscribe(spy);
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const dayCellBtn = document.querySelector(
+      'button.mat-calendar-body-cell:not(.mat-calendar-body-disabled)',
+    ) as HTMLButtonElement;
+    expect(dayCellBtn).toBeTruthy();
+    dayCellBtn.click();
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledWith({
+      card: mockCard,
+      patch: {
+        dueDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T12:00:00\.000Z$/),
+      },
+    });
+  });
 });
