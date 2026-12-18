@@ -278,6 +278,54 @@ internal static class ProjectWorkflowDefaultsHelper
         }
     }
 
+    public static async Task SyncStatusColumnOrderToDefaultBoardAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var defaultBoards = await dbContext
+            .ProjectBoards.Include(pb => pb.Columns)
+                .ThenInclude(c => c.MappedStatuses)
+            .Where(pb => pb.BoardId == boardId && pb.IsDefault)
+            .ToListAsync(cancellationToken);
+
+        if (defaultBoards.Count == 0)
+        {
+            return;
+        }
+
+        var statusPositions = await dbContext
+            .BoardColumns.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived)
+            .Select(c => new { c.Id, c.Position })
+            .ToDictionaryAsync(c => c.Id, c => c.Position, cancellationToken);
+
+        var changed = false;
+        foreach (var pb in defaultBoards)
+        {
+            if (!pb.Columns.All(c => c.MappedStatuses.Count == 1))
+            {
+                continue;
+            }
+
+            foreach (var col in pb.Columns)
+            {
+                var statusId = col.MappedStatuses.First().StatusColumnId;
+                if (statusPositions.TryGetValue(statusId, out var pos) && col.Position != pos)
+                {
+                    col.Position = pos;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
     public static async Task RemoveStatusColumnLinksAsync(
         AppDbContext dbContext,
         Guid boardId,

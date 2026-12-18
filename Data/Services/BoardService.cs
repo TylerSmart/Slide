@@ -991,6 +991,12 @@ public sealed class BoardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await ProjectWorkflowDefaultsHelper.SyncStatusColumnOrderToDefaultBoardAsync(
+            dbContext,
+            boardId,
+            cancellationToken
+        );
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,

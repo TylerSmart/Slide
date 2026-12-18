@@ -56,6 +56,7 @@ import {
 } from '../../../core/services/time-tracking/time-tracking.service';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 
 const COVER_COLORS = ['#2563eb', '#0ea5e9', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
@@ -812,33 +813,7 @@ export class CardDetailDrawerComponent {
   }
 
   private pickDefaultChildWorkTypeId(current: CardDetailDto): string | null {
-    const types = this.workItemTypes();
-    if (types.length === 0) {
-      return null;
-    }
-    const parentLevel =
-      types.find((t) => t.id === current.workItemTypeId)?.hierarchyLevel ??
-      current.workItemTypeHierarchyLevel ??
-      0;
-    const standard = types.filter((t) => t.hierarchyLevel === 0);
-
-    if (parentLevel >= 1) {
-      return (
-        standard.find((t) => /^story$/i.test(t.name.trim()))?.id ??
-        standard.find((t) => /^task$/i.test(t.name.trim()))?.id ??
-        standard.find((t) => t.isDefault)?.id ??
-        standard[0]?.id ??
-        types[0].id
-      );
-    }
-
-    return (
-      types.find((t) => /^sub[- ]?task$/i.test(t.name.trim()))?.id ??
-      standard.find((t) => /^task$/i.test(t.name.trim()))?.id ??
-      standard.find((t) => t.isDefault)?.id ??
-      current.workItemTypeId ??
-      types[0].id
-    );
+    return pickDefaultWorkItemTypeForParent(this.workItemTypes(), current)?.id ?? null;
   }
 
   protected addChecklist(): void {

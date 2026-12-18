@@ -30,6 +30,7 @@ import {
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 
 export interface TreeCreateItemEvent {
   readonly title: string;
@@ -638,40 +639,7 @@ export class BoardHierarchyViewComponent {
   }
 
   private pickDefaultTypeForParent(parent: CardSummaryDto | null): WorkItemTypeDto | null {
-    const types = this.orderedWorkItemTypes();
-    if (types.length === 0) {
-      return null;
-    }
-
-    if (!parent) {
-      const topLevels = types
-        .filter((t) => t.hierarchyLevel >= 1)
-        .sort((a, b) => b.hierarchyLevel - a.hierarchyLevel);
-      return topLevels[0] ?? types.find((t) => t.isDefault) ?? types[0];
-    }
-
-    const standardTypes = types.filter((t) => t.hierarchyLevel === 0);
-    if ((parent.workItemTypeHierarchyLevel ?? 0) >= 1) {
-      return (
-        standardTypes.find((t) => /^story$/i.test(t.name.trim())) ??
-        standardTypes.find((t) => /^task$/i.test(t.name.trim())) ??
-        standardTypes.find((t) => t.isDefault) ??
-        standardTypes[0] ??
-        types[0]
-      );
-    }
-
-    const parentType = parent.workItemTypeId
-      ? types.find((t) => t.id === parent.workItemTypeId)
-      : undefined;
-
-    return (
-      types.find((t) => /^sub[- ]?task$/i.test(t.name.trim())) ??
-      standardTypes.find((t) => /^task$/i.test(t.name.trim())) ??
-      standardTypes.find((t) => t.isDefault) ??
-      parentType ??
-      types[0]
-    );
+    return pickDefaultWorkItemTypeForParent(this.orderedWorkItemTypes(), parent);
   }
 
   private allowedColumnsForType(typeId: string | null): readonly BoardColumnDto[] {

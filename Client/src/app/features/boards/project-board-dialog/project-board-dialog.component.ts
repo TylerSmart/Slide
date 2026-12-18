@@ -20,6 +20,7 @@ import {
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { ProjectWorkflowService } from '../../../core/services/project-workflow/project-workflow.service';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 
 export interface ProjectBoardDialogData {
   readonly boardId: string;
@@ -74,7 +75,9 @@ export class ProjectBoardDialogComponent {
   protected readonly data = inject<ProjectBoardDialogData>(MAT_DIALOG_DATA);
 
   protected readonly iconOptions = SUB_BOARD_ICONS;
-  protected readonly activeStatuses = this.data.statuses.filter((s) => !s.isArchived);
+  protected readonly activeStatuses = [...this.data.statuses]
+    .filter((s) => !s.isArchived)
+    .sort((a, b) => compareOrdinal(a.position, b.position));
   protected readonly existing = this.data.projectBoard ?? null;
   protected readonly isEdit = Boolean(this.existing);
   protected readonly saving = signal(false);
@@ -85,6 +88,7 @@ export class ProjectBoardDialogComponent {
   );
 
   private colCounter = 0;
+  private columnsManuallyCustomized = false;
 
   protected readonly columns = signal<EditableBoardColumn[]>(this.buildInitialColumns());
 
@@ -108,6 +112,9 @@ export class ProjectBoardDialogComponent {
       }
       return next;
     });
+    if (!this.isEdit && !this.columnsManuallyCustomized) {
+      this.syncColumnsToAllowedStatuses();
+    }
   }
 
   protected toggleType(typeId: string): void {
@@ -116,9 +123,27 @@ export class ProjectBoardDialogComponent {
 
   protected clearTypeFilter(): void {
     this.selectedTypeIds.set(new Set());
+    if (!this.isEdit && !this.columnsManuallyCustomized) {
+      this.syncColumnsToAllowedStatuses();
+    }
+  }
+
+  protected syncColumnsToAllowedStatuses(): void {
+    const allowed = this.resolveScopedAllowedStatuses();
+    this.columns.set(
+      allowed.map((s) => ({
+        key: `col-${++this.colCounter}`,
+        title: s.title,
+        wipLimit: s.wipLimit,
+        enforceWipLimit: s.enforceWipLimit,
+        mappedStatusIds: [s.id],
+      })),
+    );
+    this.columnsManuallyCustomized = false;
   }
 
   protected addColumn(): void {
+    this.columnsManuallyCustomized = true;
     const firstStatusId = this.activeStatuses[0]?.id;
     this.columns.update((list) => [
       ...list,
@@ -136,6 +161,7 @@ export class ProjectBoardDialogComponent {
     if (this.columns().length <= 1) {
       return;
     }
+    this.columnsManuallyCustomized = true;
     this.columns.update((list) => list.filter((c) => c.key !== key));
   }
 
@@ -145,16 +171,19 @@ export class ProjectBoardDialogComponent {
     if (targetIndex < 0 || targetIndex >= list.length) {
       return;
     }
+    this.columnsManuallyCustomized = true;
     const [item] = list.splice(index, 1);
     list.splice(targetIndex, 0, item);
     this.columns.set(list);
   }
 
   protected updateColumnTitle(key: string, title: string): void {
+    this.columnsManuallyCustomized = true;
     this.columns.update((list) => list.map((c) => (c.key === key ? { ...c, title } : c)));
   }
 
   protected updateColumnWip(key: string, rawValue: string): void {
+    this.columnsManuallyCustomized = true;
     const parsed = rawValue.trim() ? Number(rawValue) : null;
     const wipLimit =
       parsed !== null && Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : null;
@@ -174,6 +203,7 @@ export class ProjectBoardDialogComponent {
   }
 
   protected toggleMappedStatus(key: string, statusId: string, checked: boolean): void {
+    this.columnsManuallyCustomized = true;
     this.columns.update((list) =>
       list.map((c) => {
         if (c.key !== key) {
@@ -270,6 +300,20 @@ export class ProjectBoardDialogComponent {
         this.errorMessage.set(apiErrorMessage(err, 'Unable to delete board.'));
       },
     });
+  }
+
+  private resolveScopedAllowedStatuses(): readonly BoardColumnDto[] {
+    const selectedIds = this.selectedTypeIds();
+    if (selectedIds.size === 0) {
+      return this.activeStatuses;
+    }
+    const selectedTypes = this.data.workItemTypes.filter((t) => selectedIds.has(t.id));
+    if (selectedTypes.length === 0 || selectedTypes.some((t) => t.allowedStatusIds.length === 0)) {
+      return this.activeStatuses;
+    }
+    const union = new Set<string>(selectedTypes.flatMap((t) => t.allowedStatusIds));
+    const matched = this.activeStatuses.filter((s) => union.has(s.id));
+    return matched.length > 0 ? matched : this.activeStatuses;
   }
 
   private buildInitialColumns(): EditableBoardColumn[] {

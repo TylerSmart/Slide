@@ -16,6 +16,9 @@ describe('WorkItemTypesDialogComponent', () => {
   };
   const mockBoardService = {
     createColumn: vi.fn(),
+    updateColumn: vi.fn(),
+    moveColumn: vi.fn(),
+    archiveColumn: vi.fn(),
   };
 
   const sampleTypes: WorkItemTypeDto[] = [
@@ -66,6 +69,10 @@ describe('WorkItemTypesDialogComponent', () => {
 
   beforeEach(async () => {
     mockWorkflowService.createWorkItemType.mockClear();
+    mockBoardService.createColumn.mockClear();
+    mockBoardService.updateColumn.mockClear();
+    mockBoardService.moveColumn.mockClear();
+    mockBoardService.archiveColumn.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [WorkItemTypesDialogComponent],
@@ -133,5 +140,53 @@ describe('WorkItemTypesDialogComponent', () => {
         allowedStatusIds: ['c-2'],
       }),
     );
+  });
+
+  it('renames and reorders workflow statuses in the Workflow Statuses tab', async () => {
+    const renamed = { ...sampleColumns[0], title: 'Active' };
+    const reordered = { ...renamed, position: 'X' };
+    mockBoardService.updateColumn.mockReturnValue(of(renamed));
+    mockBoardService.moveColumn.mockReturnValue(of(reordered));
+
+    fixture.componentInstance['activeTab'].set('statuses');
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const editBtn = fixture.nativeElement.querySelector(
+      '[data-testid="wit-status-edit-btn"]',
+    ) as HTMLButtonElement;
+    editBtn.click();
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      '[data-testid="wit-edit-status-title-input"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Active';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="wit-save-status-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(mockBoardService.updateColumn).toHaveBeenCalledWith(
+      'b-1',
+      'c-1',
+      expect.objectContaining({ title: 'Active' }),
+    );
+    expect(fixture.nativeElement.textContent).toContain('Active');
+
+    const downBtn = fixture.nativeElement.querySelector(
+      '[data-testid="wit-status-down-btn"]',
+    ) as HTMLButtonElement;
+    downBtn.click();
+    fixture.detectChanges();
+
+    expect(mockBoardService.moveColumn).toHaveBeenCalledWith('b-1', 'c-1', {
+      beforeColumnId: 'c-2',
+    });
   });
 });

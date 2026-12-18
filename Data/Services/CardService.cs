@@ -1781,6 +1781,8 @@ public sealed class CardService(
         var cards = await dbContext
             .Cards.AsSplitQuery()
             .Include(c => c.Column)
+            .Include(c => c.WorkItemType)
+                .ThenInclude(t => t!.AllowedStatuses)
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
             .Include(c => c.Comments)
@@ -1855,6 +1857,29 @@ public sealed class CardService(
                             "Invalid target swimlane"
                         );
                     }
+                }
+
+                var disallowedCards = cards
+                    .Where(c =>
+                        c.ColumnId != targetColumn.Id
+                        && c.WorkItemType is { AllowedStatuses.Count: > 0 }
+                        && !c.WorkItemType.AllowedStatuses.Any(s =>
+                            s.StatusColumnId == targetColumn.Id
+                        )
+                    )
+                    .ToList();
+                if (disallowedCards.Count > 0)
+                {
+                    var preview = string.Join(
+                        ", ",
+                        disallowedCards.Take(3).Select(c => $"{c.CardKey} ({c.WorkItemType!.Name})")
+                    );
+                    var suffix =
+                        disallowedCards.Count > 3 ? $" and {disallowedCards.Count - 3} more" : "";
+                    throw new DomainValidationException(
+                        $"{preview}{suffix} cannot move into status '{targetColumn.Title}' under project workflow rules.",
+                        "Workflow status not allowed"
+                    );
                 }
 
                 var enteringCount = cards.Count(c =>

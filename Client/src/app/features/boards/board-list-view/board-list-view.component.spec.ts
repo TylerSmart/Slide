@@ -241,4 +241,56 @@ describe('BoardListViewComponent', () => {
 
     expect(spy).toHaveBeenCalledTimes(3);
   });
+
+  it('filters inline Status dropdown options to allowed workflow statuses for the card work item type', async () => {
+    fixture.componentRef.setInput('board', {
+      ...mockBoard,
+      columns: [
+        ...mockBoard.columns,
+        {
+          id: 'c-3',
+          boardId: 'b-1',
+          title: 'Review',
+          position: 'G',
+          color: null,
+          icon: null,
+          wipLimit: null,
+          enforceWipLimit: false,
+          stage: ColumnStages.Active,
+          isCollapsed: false,
+          isArchived: false,
+          archivedAt: null,
+        },
+      ],
+      workItemTypes: [
+        {
+          id: 'wit-task',
+          boardId: 'b-1',
+          name: 'Task',
+          icon: 'check_box',
+          color: '#2563eb',
+          description: null,
+          hierarchyLevel: 0,
+          isDefault: true,
+          position: 'V',
+          allowedStatusIds: ['c-1', 'c-2'],
+        },
+      ],
+    });
+    fixture.componentRef.setInput('cards', [{ ...mockCard, workItemTypeId: 'wit-task' }]);
+    fixture.detectChanges();
+
+    const colSelect = fixture.nativeElement.querySelector(
+      '[data-testid="list-col-select"]',
+    ) as HTMLElement;
+    colSelect.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const optionTexts = Array.from(document.querySelectorAll('mat-option')).map((opt) =>
+      opt.textContent?.trim(),
+    );
+    expect(optionTexts).toEqual(['To Do', 'Done']);
+    expect(optionTexts).not.toContain('Review');
+  });
 });

@@ -15,6 +15,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardColumnDto,
@@ -24,6 +25,7 @@ import {
 } from '../../../core/models/board.models';
 import { BoardService } from '../../../core/services/board/board.service';
 import { ProjectWorkflowService } from '../../../core/services/project-workflow/project-workflow.service';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 
 export interface WorkItemTypesDialogData {
   readonly boardId: string;
@@ -69,6 +71,7 @@ const WORK_TYPE_COLORS = [
     MatRippleModule,
     MatSelectModule,
     MatTabsModule,
+    MatTooltipModule,
   ],
   templateUrl: './work-item-types-dialog.component.html',
   styleUrl: './work-item-types-dialog.component.scss',
@@ -84,7 +87,9 @@ export class WorkItemTypesDialogComponent {
   protected readonly activeTab = signal<'types' | 'statuses'>('types');
   protected readonly types = signal<WorkItemTypeDto[]>([...this.data.types]);
   protected readonly statuses = signal<BoardColumnDto[]>(
-    this.data.columns.filter((c) => !c.isArchived),
+    [...this.data.columns]
+      .filter((c) => !c.isArchived)
+      .sort((a, b) => compareOrdinal(a.position, b.position)),
   );
 
   protected readonly iconOptions = WORK_TYPE_ICONS;
@@ -99,6 +104,9 @@ export class WorkItemTypesDialogComponent {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly newStatusTitle = signal('');
   protected readonly newStatusStage = signal<ColumnStage>(ColumnStages.Active);
+  protected readonly editingStatusId = signal<string | null>(null);
+  protected readonly editStatusTitle = signal('');
+  protected readonly editStatusStage = signal<ColumnStage>(ColumnStages.Active);
 
   protected readonly stageOptions: readonly { value: ColumnStage; label: string }[] = [
     { value: ColumnStages.Backlog, label: 'Backlog / Intake' },
@@ -322,6 +330,120 @@ export class WorkItemTypesDialogComponent {
           this.errorMessage.set(apiErrorMessage(err, 'Unable to add workflow status.'));
         },
       });
+  }
+
+  protected startEditStatus(status: BoardColumnDto): void {
+    if (!this.canManage || this.savingStatus()) {
+      return;
+    }
+    this.editingStatusId.set(status.id);
+    this.editStatusTitle.set(status.title);
+    this.editStatusStage.set(status.stage);
+    this.errorMessage.set(null);
+  }
+
+  protected cancelEditStatus(): void {
+    this.editingStatusId.set(null);
+    this.editStatusTitle.set('');
+  }
+
+  protected saveEditStatus(status: BoardColumnDto): void {
+    const title = this.editStatusTitle().trim();
+    if (!this.canManage || !title || this.savingStatus()) {
+      return;
+    }
+
+    this.savingStatus.set(true);
+    this.errorMessage.set(null);
+    this.boardService
+      .updateColumn(this.data.boardId, status.id, {
+        title,
+        stage: this.editStatusStage(),
+        color: status.color,
+        icon: status.icon,
+        wipLimit: status.wipLimit,
+        enforceWipLimit: status.enforceWipLimit,
+        isCollapsed: status.isCollapsed,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.savingStatus.set(false);
+          this.changed.set(true);
+          this.statuses.update((list) => list.map((s) => (s.id === updated.id ? updated : s)));
+          this.editingStatusId.set(null);
+          this.editStatusTitle.set('');
+        },
+        error: (err) => {
+          this.savingStatus.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to update workflow status.'));
+        },
+      });
+  }
+
+  protected moveWorkflowStatus(index: number, delta: -1 | 1): void {
+    const list = this.statuses();
+    const targetIndex = index + delta;
+    if (!this.canManage || this.savingStatus() || targetIndex < 0 || targetIndex >= list.length) {
+      return;
+    }
+
+    const moving = list[index];
+    const neighbor = list[targetIndex];
+    const request = delta < 0 ? { afterColumnId: neighbor.id } : { beforeColumnId: neighbor.id };
+
+    this.savingStatus.set(true);
+    this.errorMessage.set(null);
+    this.boardService.moveColumn(this.data.boardId, moving.id, request).subscribe({
+      next: (updated) => {
+        this.savingStatus.set(false);
+        this.changed.set(true);
+        const nextList = [...this.statuses()];
+        const currentIdx = nextList.findIndex((s) => s.id === moving.id);
+        if (currentIdx >= 0) {
+          nextList.splice(currentIdx, 1);
+          nextList.splice(targetIndex, 0, updated);
+          this.statuses.set(nextList);
+        }
+      },
+      error: (err) => {
+        this.savingStatus.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to reorder workflow status.'));
+      },
+    });
+  }
+
+  protected archiveWorkflowStatus(status: BoardColumnDto): void {
+    if (!this.canManage || this.savingStatus() || this.statuses().length <= 1) {
+      return;
+    }
+
+    this.savingStatus.set(true);
+    this.errorMessage.set(null);
+    this.boardService.archiveColumn(this.data.boardId, status.id).subscribe({
+      next: () => {
+        this.savingStatus.set(false);
+        this.changed.set(true);
+        this.statuses.update((list) => list.filter((s) => s.id !== status.id));
+        this.selectedStatusIds.update((prev) => {
+          const next = new Set(prev);
+          next.delete(status.id);
+          return next;
+        });
+        this.types.update((list) =>
+          list.map((t) => ({
+            ...t,
+            allowedStatusIds: t.allowedStatusIds.filter((id) => id !== status.id),
+          })),
+        );
+        if (this.editingStatusId() === status.id) {
+          this.cancelEditStatus();
+        }
+      },
+      error: (err) => {
+        this.savingStatus.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to archive workflow status.'));
+      },
+    });
   }
 
   protected stageLabel(stage: ColumnStage): string {

@@ -89,7 +89,7 @@
                 [attr.aria-label]="'Column for ' + card.cardKey"
                 data-testid="list-col-select"
               >
-                @for (col of orderedColumns(); track col.id) {
+                @for (col of allowedColumnsForCard(card); track col.id) {
                   <mat-option [value]="col.id">{{ col.title }}</mat-option>
                 }
               </mat-select>
