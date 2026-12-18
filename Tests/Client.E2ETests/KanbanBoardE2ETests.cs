@@ -11,9 +11,10 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
     public async Task BoardsHub_CreateFolderStarAndOpenBoard_WorksEndToEnd()
     {
         await RegisterAndLoginAsync();
-        await Expect(Page.Locator("h1")).ToContainTextAsync("Boards");
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Your Work");
 
-        // Create a folder
+        // Create a folder via More menu
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
         await Page.GetByTestId("new-folder-btn").ClickAsync();
         var folderDialog = Page.Locator("app-folder-dialog");
         await Expect(folderDialog).ToBeVisibleAsync();
@@ -25,8 +26,8 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
             .Filter(new() { HasText = "Personal Ops" });
         await Expect(folderSection).ToBeVisibleAsync();
 
-        // Create a board inside the folder
-        await folderSection.Locator("button", new() { HasText = "Add Board" }).ClickAsync();
+        // Create a project inside the folder
+        await folderSection.GetByTestId("folder-add-project-btn").ClickAsync();
         var boardDialog = Page.Locator("app-board-dialog");
         await Expect(boardDialog).ToBeVisibleAsync();
         await boardDialog.Locator("input[formcontrolname='title']").FillAsync("Home Lab");
@@ -44,9 +45,9 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         var boardCard = Page.GetByTestId("board-card").Filter(new() { HasText = "Home Lab" }).First;
         await boardCard.GetByTestId("star-board-btn").ClickAsync();
 
-        await Expect(Page.Locator("h2", new() { HasText = "Starred Boards" })).ToBeVisibleAsync();
+        await Expect(Page.Locator("h2", new() { HasText = "Starred Projects" })).ToBeVisibleAsync();
         await Page.ReloadAsync();
-        await Expect(Page.Locator("h2", new() { HasText = "Starred Boards" })).ToBeVisibleAsync();
+        await Expect(Page.Locator("h2", new() { HasText = "Starred Projects" })).ToBeVisibleAsync();
         await Expect(Page.GetByTestId("board-card").Filter(new() { HasText = "Home Lab" }).First)
             .ToBeVisibleAsync();
     }
@@ -194,7 +195,8 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         var firstCol = Page.GetByTestId("kanban-column").First;
         await QuickAddCardAsync(firstCol, "Mobile Card");
 
-        // Add custom swimlane and verify swimlane matrix
+        // Add custom swimlane via board options menu and verify swimlane matrix
+        await Page.GetByTestId("board-more-menu-btn").ClickAsync();
         await Page.GetByTestId("swimlanes-menu-btn").ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Add Swimlane" })
             .ClickAsync();
@@ -215,6 +217,7 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         await Expect(Page.GetByTestId("swimlane-row").Filter(new() { HasText = "Urgent Priority" }))
             .ToBeVisibleAsync();
 
+        await Page.GetByTestId("board-more-menu-btn").ClickAsync();
         await Page.GetByTestId("density-btn").ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Compact" }).ClickAsync();
 
@@ -240,6 +243,7 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         // Check Boards Hub at 360px too
         await Page.Locator("a[aria-label='Back to boards']").ClickAsync();
         await Expect(Page).ToHaveURLAsync(new Regex(".*/boards$"));
+        await Expect(Page.GetByTestId("board-card").First).ToBeVisibleAsync();
         var hubOverflow = await Page.EvaluateAsync<bool>(
             "() => document.documentElement.scrollWidth > window.innerWidth + 1"
         );

@@ -32,6 +32,8 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
             c.Position,
         });
         builder.HasIndex(c => c.DueDate);
+        builder.HasIndex(c => c.WorkItemTypeId);
+        builder.HasIndex(c => c.ParentCardId);
 
         builder
             .HasOne(c => c.Board)
@@ -50,5 +52,17 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
             .WithMany(s => s.Cards)
             .HasForeignKey(c => c.SwimlaneId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        builder
+            .HasOne(c => c.WorkItemType)
+            .WithMany(t => t.Cards)
+            .HasForeignKey(c => c.WorkItemTypeId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder
+            .HasOne(c => c.ParentCard)
+            .WithMany(p => p.ChildCards)
+            .HasForeignKey(c => c.ParentCardId)
+            .OnDelete(DeleteBehavior.NoAction);
     }
 }

@@ -12,7 +12,7 @@ public sealed class ClientSmokeTests : E2ETestBase
     {
         await RegisterAndLoginAsync();
 
-        await Expect(Page.Locator("h1")).ToContainTextAsync("Boards");
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Your Work");
 
         // Create a board from the hub
         await Page.GetByTestId("new-board-btn").ClickAsync();

@@ -394,7 +394,16 @@ internal static partial class KanbanAccessHelper
             card.CreatedAt,
             card.ModifiedAt,
             MapCustomFieldValues(card),
-            ComputeTotalTrackedSeconds(card)
+            ComputeTotalTrackedSeconds(card),
+            card.WorkItemTypeId,
+            card.WorkItemType?.Name ?? "Task",
+            card.WorkItemType?.Icon ?? "check_box",
+            card.WorkItemType?.Color ?? "#2563eb",
+            card.WorkItemType?.HierarchyLevel ?? 0,
+            card.ParentCardId,
+            card.ParentCard?.CardKey,
+            card.ParentCard?.Title,
+            card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null)
         );
     }
 
@@ -405,6 +414,9 @@ internal static partial class KanbanAccessHelper
     {
         var query = asNoTracking ? dbContext.Cards.AsNoTracking() : dbContext.Cards;
         return query
+            .Include(c => c.WorkItemType)
+            .Include(c => c.ParentCard)
+                .ThenInclude(p => p!.WorkItemType)
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
                 .ThenInclude(a => a.User)
@@ -437,6 +449,10 @@ internal static partial class KanbanAccessHelper
                 .ThenInclude(a => a.UploadedByUser)
             .Include(c => c.TimeEntries)
                 .ThenInclude(t => t.User)
+            .Include(c => c.ChildCards)
+                .ThenInclude(ch => ch.Column)
+            .Include(c => c.ChildCards)
+                .ThenInclude(ch => ch.WorkItemType)
             .Include(c => c.OutgoingLinks)
                 .ThenInclude(l => l.TargetCard)
                     .ThenInclude(tc => tc.Column);
@@ -524,6 +540,22 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
         var totalTrackedSeconds = ComputeTotalTrackedSeconds(card);
+        var childCards = (card.ChildCards ?? [])
+            .Where(ch => !ch.IsArchived)
+            .OrderBy(ch => ch.CardNumber)
+            .Select(ch => new ChildCardSummaryDto(
+                ch.Id,
+                ch.CardKey,
+                ch.Title,
+                ch.ColumnId,
+                ch.Column?.Title ?? "Unknown",
+                ch.Column?.Stage ?? ColumnStage.Active,
+                ch.WorkItemType?.Name ?? "Task",
+                ch.WorkItemType?.Icon ?? "check_box",
+                ch.WorkItemType?.Color ?? "#2563eb",
+                ch.Priority
+            ))
+            .ToList();
 
         return new CardDetailDto(
             card.Id,
@@ -559,7 +591,17 @@ internal static partial class KanbanAccessHelper
             card.ModifiedAt,
             customFieldValues,
             timeEntries,
-            totalTrackedSeconds
+            totalTrackedSeconds,
+            card.WorkItemTypeId,
+            card.WorkItemType?.Name ?? "Task",
+            card.WorkItemType?.Icon ?? "check_box",
+            card.WorkItemType?.Color ?? "#2563eb",
+            card.WorkItemType?.HierarchyLevel ?? 0,
+            card.ParentCardId,
+            card.ParentCard?.CardKey,
+            card.ParentCard?.Title,
+            card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null),
+            childCards
         );
     }
 
@@ -621,6 +663,12 @@ internal static partial class KanbanAccessHelper
             cancellationToken
         );
 
+        await ProjectWorkflowDefaultsHelper.EnsureProjectDefaultsAsync(
+            dbContext,
+            boardId,
+            cancellationToken
+        );
+
         var board =
             await dbContext
                 .Boards.AsNoTracking()
@@ -630,6 +678,13 @@ internal static partial class KanbanAccessHelper
                 .Include(b => b.Swimlanes)
                 .Include(b => b.Labels)
                 .Include(b => b.CustomFields)
+                .Include(b => b.WorkItemTypes)
+                    .ThenInclude(t => t.AllowedStatuses)
+                .Include(b => b.ProjectBoards)
+                    .ThenInclude(pb => pb.FilteredWorkItemTypes)
+                .Include(b => b.ProjectBoards)
+                    .ThenInclude(pb => pb.Columns)
+                        .ThenInclude(c => c.MappedStatuses)
                 .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
             ?? throw new NotFoundException($"Board '{boardId}' was not found.");
 
@@ -738,6 +793,16 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
+        var activeStatusIds = board.Columns.Where(c => !c.IsArchived).Select(c => c.Id).ToHashSet();
+        var workItemTypes = board
+            .WorkItemTypes.OrderBy(t => t.Position, StringComparer.Ordinal)
+            .Select(t => ProjectWorkflowDefaultsHelper.MapWorkItemType(t, activeStatusIds))
+            .ToList();
+        var projectBoards = board
+            .ProjectBoards.OrderBy(pb => pb.Position, StringComparer.Ordinal)
+            .Select(pb => ProjectWorkflowDefaultsHelper.MapProjectBoard(pb, activeStatusIds))
+            .ToList();
+
         return new BoardDetailDto(
             board.Id,
             board.Title,
@@ -761,7 +826,9 @@ internal static partial class KanbanAccessHelper
             labels,
             mappedCards,
             customFields,
-            savedViews
+            savedViews,
+            workItemTypes,
+            projectBoards
         );
     }
 

@@ -76,4 +76,8 @@ public sealed class Board : IAuditable
         new List<BoardAutomationRule>();
 
     public ICollection<BoardWebhook> Webhooks { get; set; } = new List<BoardWebhook>();
+
+    public ICollection<WorkItemType> WorkItemTypes { get; set; } = new List<WorkItemType>();
+
+    public ICollection<ProjectBoard> ProjectBoards { get; set; } = new List<ProjectBoard>();
 }

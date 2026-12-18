@@ -718,6 +718,9 @@ namespace App.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<Guid?>("ParentCardId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Position")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -741,13 +744,20 @@ namespace App.Data.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<Guid?>("WorkItemTypeId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ColumnId");
 
                     b.HasIndex("DueDate");
 
+                    b.HasIndex("ParentCardId");
+
                     b.HasIndex("SwimlaneId");
+
+                    b.HasIndex("WorkItemTypeId");
 
                     b.HasIndex("BoardId", "CardKey")
                         .IsUnique();
@@ -1549,6 +1559,142 @@ namespace App.Data.Migrations
                     b.ToTable("PersonalAccessTokens", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.ProjectBoard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "Name")
+                        .IsUnique();
+
+                    b.HasIndex("BoardId", "Position");
+
+                    b.ToTable("ProjectBoards", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardColumn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("EnforceWipLimit")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsCollapsed")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("ProjectBoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int?>("WipLimit")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectBoardId", "Position");
+
+                    b.ToTable("ProjectBoardColumns", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardColumnStatus", b =>
+                {
+                    b.Property<Guid>("ProjectBoardColumnId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StatusColumnId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProjectBoardColumnId", "StatusColumnId");
+
+                    b.HasIndex("StatusColumnId");
+
+                    b.ToTable("ProjectBoardColumnStatuses", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardWorkItemType", b =>
+                {
+                    b.Property<Guid>("ProjectBoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("WorkItemTypeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("ProjectBoardId", "WorkItemTypeId");
+
+                    b.HasIndex("WorkItemTypeId");
+
+                    b.ToTable("ProjectBoardWorkItemTypes", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.PushSubscription", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2149,6 +2295,85 @@ namespace App.Data.Migrations
                     b.ToTable("UserNotificationPreferences", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.WorkItemType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Color")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("HierarchyLevel")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "Name")
+                        .IsUnique();
+
+                    b.HasIndex("BoardId", "Position");
+
+                    b.ToTable("WorkItemTypes", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.WorkItemTypeStatus", b =>
+                {
+                    b.Property<Guid>("WorkItemTypeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("StatusColumnId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("WorkItemTypeId", "StatusColumnId");
+
+                    b.HasIndex("StatusColumnId");
+
+                    b.ToTable("WorkItemTypeStatuses", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.Board", b =>
                 {
                     b.HasOne("App.Data.Entities.User", "Owner")
@@ -2299,16 +2524,30 @@ namespace App.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("App.Data.Entities.Card", "ParentCard")
+                        .WithMany("ChildCards")
+                        .HasForeignKey("ParentCardId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("App.Data.Entities.BoardSwimlane", "Swimlane")
                         .WithMany("Cards")
                         .HasForeignKey("SwimlaneId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("App.Data.Entities.WorkItemType", "WorkItemType")
+                        .WithMany("Cards")
+                        .HasForeignKey("WorkItemTypeId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Board");
 
                     b.Navigation("Column");
 
+                    b.Navigation("ParentCard");
+
                     b.Navigation("Swimlane");
+
+                    b.Navigation("WorkItemType");
                 });
 
             modelBuilder.Entity("App.Data.Entities.CardActivity", b =>
@@ -2617,6 +2856,66 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.ProjectBoard", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany("ProjectBoards")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardColumn", b =>
+                {
+                    b.HasOne("App.Data.Entities.ProjectBoard", "ProjectBoard")
+                        .WithMany("Columns")
+                        .HasForeignKey("ProjectBoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ProjectBoard");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardColumnStatus", b =>
+                {
+                    b.HasOne("App.Data.Entities.ProjectBoardColumn", "ProjectBoardColumn")
+                        .WithMany("MappedStatuses")
+                        .HasForeignKey("ProjectBoardColumnId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.BoardColumn", "StatusColumn")
+                        .WithMany()
+                        .HasForeignKey("StatusColumnId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ProjectBoardColumn");
+
+                    b.Navigation("StatusColumn");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardWorkItemType", b =>
+                {
+                    b.HasOne("App.Data.Entities.ProjectBoard", "ProjectBoard")
+                        .WithMany("FilteredWorkItemTypes")
+                        .HasForeignKey("ProjectBoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.WorkItemType", "WorkItemType")
+                        .WithMany("ProjectBoardLinks")
+                        .HasForeignKey("WorkItemTypeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("ProjectBoard");
+
+                    b.Navigation("WorkItemType");
+                });
+
             modelBuilder.Entity("App.Data.Entities.PushSubscription", b =>
                 {
                     b.HasOne("App.Data.Entities.User", "User")
@@ -2760,6 +3059,36 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.WorkItemType", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany("WorkItemTypes")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.WorkItemTypeStatus", b =>
+                {
+                    b.HasOne("App.Data.Entities.BoardColumn", "StatusColumn")
+                        .WithMany()
+                        .HasForeignKey("StatusColumnId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.WorkItemType", "WorkItemType")
+                        .WithMany("AllowedStatuses")
+                        .HasForeignKey("WorkItemTypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("StatusColumn");
+
+                    b.Navigation("WorkItemType");
+                });
+
             modelBuilder.Entity("App.Data.Entities.Board", b =>
                 {
                     b.Navigation("Activities");
@@ -2784,6 +3113,8 @@ namespace App.Data.Migrations
 
                     b.Navigation("Members");
 
+                    b.Navigation("ProjectBoards");
+
                     b.Navigation("RecurringCardRules");
 
                     b.Navigation("SavedViews");
@@ -2795,6 +3126,8 @@ namespace App.Data.Migrations
                     b.Navigation("TimeEntries");
 
                     b.Navigation("Webhooks");
+
+                    b.Navigation("WorkItemTypes");
                 });
 
             modelBuilder.Entity("App.Data.Entities.BoardColumn", b =>
@@ -2832,6 +3165,8 @@ namespace App.Data.Migrations
 
                     b.Navigation("Checklists");
 
+                    b.Navigation("ChildCards");
+
                     b.Navigation("Comments");
 
                     b.Navigation("CustomFieldValues");
@@ -2850,6 +3185,18 @@ namespace App.Data.Migrations
                     b.Navigation("Items");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.ProjectBoard", b =>
+                {
+                    b.Navigation("Columns");
+
+                    b.Navigation("FilteredWorkItemTypes");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.ProjectBoardColumn", b =>
+                {
+                    b.Navigation("MappedStatuses");
+                });
+
             modelBuilder.Entity("App.Data.Entities.User", b =>
                 {
                     b.Navigation("BoardFolders");
@@ -2861,6 +3208,15 @@ namespace App.Data.Migrations
                     b.Navigation("OwnedBoards");
 
                     b.Navigation("PersonalAccessTokens");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.WorkItemType", b =>
+                {
+                    b.Navigation("AllowedStatuses");
+
+                    b.Navigation("Cards");
+
+                    b.Navigation("ProjectBoardLinks");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import {
   BoardBackgroundTypes,
@@ -10,6 +10,7 @@ import {
   CardDensities,
 } from '../../../core/models/board.models';
 import { BoardService } from '../../../core/services/board/board.service';
+import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
 import { BoardsHubComponent } from './boards-hub.component';
 
 describe('BoardsHubComponent', () => {
@@ -48,6 +49,7 @@ describe('BoardsHubComponent', () => {
         activeCardCount: 4,
         overdueCardCount: 1,
         columnCount: 4,
+        subBoardCount: 2,
         updatedAt: '2026-12-17T00:00:00Z',
       },
     ],
@@ -58,6 +60,18 @@ describe('BoardsHubComponent', () => {
     getHub: vi.fn().mockReturnValue(of(mockHub)),
     listBoards: vi.fn().mockReturnValue(of([])),
     updatePreferences: vi.fn(),
+  };
+
+  const mockWorkspaceQuery = {
+    getMyFocus: vi.fn().mockReturnValue(
+      of({
+        overdue: [],
+        dueToday: [],
+        upcoming: [],
+        inProgressAndOther: [],
+        activeTimer: null,
+      }),
+    ),
   };
 
   const mockDialog = { open: vi.fn() };
@@ -71,7 +85,12 @@ describe('BoardsHubComponent', () => {
       imports: [BoardsHubComponent],
       providers: [
         provideRouter([]),
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { data: { mode: 'work' } } },
+        },
         { provide: BoardService, useValue: mockBoardService },
+        { provide: WorkspaceQueryService, useValue: mockWorkspaceQuery },
         { provide: MatDialog, useValue: mockDialog },
         { provide: MatSnackBar, useValue: mockSnackBar },
       ],
@@ -82,15 +101,27 @@ describe('BoardsHubComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads hub and renders folder and starred board cards', () => {
+  it('renders Your Work home with recent projects and switches to Projects Directory tab', () => {
     expect(component).toBeTruthy();
     expect(mockBoardService.getHub).toHaveBeenCalledTimes(1);
-    expect(fixture.nativeElement.textContent).toContain('Homelab');
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Your Work');
     expect(fixture.nativeElement.textContent).toContain('NAS Upgrades');
     expect(fixture.nativeElement.textContent).toContain('1 overdue');
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="hub-tab-projects"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Homelab');
   });
 
-  it('filters boards by search query and shared filter pill', () => {
+  it('filters projects by search query and shared filter pill in Projects tab', () => {
+    (
+      fixture.nativeElement.querySelector('[data-testid="hub-tab-projects"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
     const input = fixture.nativeElement.querySelector(
       '[data-testid="board-search-input"]',
     ) as HTMLInputElement;
@@ -109,15 +140,16 @@ describe('BoardsHubComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('[data-testid="board-card"]').length).toBe(0);
   });
 
-  it('opens JSON board import dialog from header button', () => {
+  it('opens JSON board import dialog from hub overflow menu', () => {
     mockDialog.open.mockClear();
     mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
 
     (
-      fixture.nativeElement.querySelector(
-        '[data-testid="import-json-board-btn"]',
-      ) as HTMLButtonElement
+      fixture.nativeElement.querySelector('[data-testid="hub-more-menu-btn"]') as HTMLButtonElement
     ).click();
+    fixture.detectChanges();
+
+    (document.querySelector('[data-testid="import-json-board-btn"]') as HTMLButtonElement).click();
 
     expect(mockDialog.open).toHaveBeenCalledTimes(1);
   });

@@ -11,6 +11,7 @@ import {
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 
 export type ListSortField =
   'cardKey' | 'title' | 'column' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
@@ -48,7 +49,7 @@ export class BoardListViewComponent {
   ];
 
   protected readonly orderedColumns = computed(() =>
-    [...this.board().columns].sort((a, b) => a.position.localeCompare(b.position)),
+    [...this.board().columns].sort((a, b) => compareOrdinal(a.position, b.position)),
   );
 
   protected readonly columnOrderMap = computed(() => {
@@ -74,7 +75,7 @@ export class BoardListViewComponent {
           if (idxA !== idxB) {
             return asc * (idxA - idxB);
           }
-          return a.position.localeCompare(b.position);
+          return compareOrdinal(a.position, b.position);
         }
         case 'priority':
           return asc * (a.priority - b.priority);

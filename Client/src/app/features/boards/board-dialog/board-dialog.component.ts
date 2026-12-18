@@ -158,7 +158,7 @@ export class BoardDialogComponent {
           },
           error: (err) => {
             this.saving.set(false);
-            this.errorMessage.set(apiErrorMessage(err, 'Unable to update board.'));
+            this.errorMessage.set(apiErrorMessage(err, 'Unable to update project.'));
           },
         });
       return;
@@ -184,7 +184,7 @@ export class BoardDialogComponent {
         },
         error: (err) => {
           this.saving.set(false);
-          this.errorMessage.set(apiErrorMessage(err, 'Unable to create board.'));
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to create project.'));
         },
       });
   }

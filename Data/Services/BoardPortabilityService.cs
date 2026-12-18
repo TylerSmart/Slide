@@ -811,6 +811,12 @@ public sealed class BoardPortabilityService(
                         colByName[newCol.Title] = newCol;
                         targetCol = newCol;
                         createdColsCount++;
+                        await ProjectWorkflowDefaultsHelper.AppendStatusColumnToDefaultBoardAsync(
+                            dbContext,
+                            boardId,
+                            newCol,
+                            cancellationToken
+                        );
                     }
                     else
                     {

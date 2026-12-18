@@ -19,9 +19,26 @@
     </a>
 
     <nav class="desktop-nav" aria-label="Main Navigation">
-      <a mat-button routerLink="/boards" routerLinkActive="active-nav-link" class="nav-link">
+      <a
+        mat-button
+        routerLink="/boards"
+        routerLinkActive="active-nav-link"
+        [routerLinkActiveOptions]="{ exact: true }"
+        class="nav-link"
+        data-testid="nav-your-work-link"
+      >
+        <mat-icon>home_work</mat-icon>
+        <span>Your Work</span>
+      </a>
+      <a
+        mat-button
+        routerLink="/projects"
+        routerLinkActive="active-nav-link"
+        class="nav-link"
+        data-testid="nav-projects-link"
+      >
         <mat-icon>view_kanban</mat-icon>
-        <span>Boards</span>
+        <span>Projects</span>
       </a>
       <a
         mat-button
@@ -131,6 +148,14 @@
           </div>
         </div>
         <mat-divider></mat-divider>
+        <a mat-menu-item routerLink="/boards">
+          <mat-icon>home_work</mat-icon>
+          <span>Your Work</span>
+        </a>
+        <a mat-menu-item routerLink="/projects">
+          <mat-icon>view_kanban</mat-icon>
+          <span>Projects</span>
+        </a>
         <a mat-menu-item routerLink="/focus">
           <mat-icon>center_focus_strong</mat-icon>
           <span>My Focus</span>
@@ -230,6 +255,7 @@
     id="main-content"
     tabindex="-1"
     [class.full-width]="isFullWidthRoute()"
+    [class.full-bleed]="isFullBleedRoute()"
   >
     @if (!isRemountingOutlet()) {
       <router-outlet></router-outlet>

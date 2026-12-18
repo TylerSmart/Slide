@@ -181,6 +181,67 @@ public sealed class CardService(
             cancellationToken
         );
 
+        await ProjectWorkflowDefaultsHelper.EnsureProjectDefaultsAsync(
+            dbContext,
+            boardId,
+            cancellationToken
+        );
+
+        WorkItemType workItemType;
+        if (request.WorkItemTypeId.HasValue)
+        {
+            workItemType =
+                await dbContext
+                    .WorkItemTypes.AsNoTracking()
+                    .Include(t => t.AllowedStatuses)
+                    .FirstOrDefaultAsync(
+                        t => t.Id == request.WorkItemTypeId.Value && t.BoardId == boardId,
+                        cancellationToken
+                    )
+                ?? throw new DomainValidationException(
+                    $"Work item type '{request.WorkItemTypeId.Value}' was not found on this project.",
+                    "Invalid work item type"
+                );
+        }
+        else
+        {
+            workItemType = await dbContext
+                .WorkItemTypes.AsNoTracking()
+                .Include(t => t.AllowedStatuses)
+                .Where(t => t.BoardId == boardId)
+                .OrderByDescending(t => t.IsDefault)
+                .ThenBy(t => t.Position)
+                .FirstAsync(cancellationToken);
+        }
+
+        if (
+            workItemType.AllowedStatuses.Count > 0
+            && !workItemType.AllowedStatuses.Any(s => s.StatusColumnId == column.Id)
+        )
+        {
+            throw new DomainValidationException(
+                $"Work item type '{workItemType.Name}' cannot be created in status '{column.Title}'.",
+                "Workflow status not allowed"
+            );
+        }
+
+        Guid? parentCardId = null;
+        if (request.ParentCardId.HasValue)
+        {
+            var parentExists = await dbContext.Cards.AnyAsync(
+                c => c.Id == request.ParentCardId.Value && c.BoardId == boardId && !c.IsArchived,
+                cancellationToken
+            );
+            if (!parentExists)
+            {
+                throw new DomainValidationException(
+                    $"Parent card '{request.ParentCardId.Value}' was not found on this project.",
+                    "Invalid parent card"
+                );
+            }
+            parentCardId = request.ParentCardId.Value;
+        }
+
         var siblingPositions = (
             await dbContext
                 .Cards.AsNoTracking()
@@ -211,6 +272,8 @@ public sealed class CardService(
             BoardId = boardId,
             ColumnId = column.Id,
             SwimlaneId = request.SwimlaneId,
+            WorkItemTypeId = workItemType.Id,
+            ParentCardId = parentCardId,
             CardNumber = cardNumber,
             CardKey = cardKey,
             Title = request.Title.Trim(),
@@ -370,6 +433,84 @@ public sealed class CardService(
         card.StoryPoints = request.StoryPoints;
         card.CoverColor = NormalizeOptional(request.CoverColor);
 
+        if (request.WorkItemTypeId.HasValue && request.WorkItemTypeId.Value != card.WorkItemTypeId)
+        {
+            var targetType =
+                await dbContext
+                    .WorkItemTypes.AsNoTracking()
+                    .Include(t => t.AllowedStatuses)
+                    .FirstOrDefaultAsync(
+                        t => t.Id == request.WorkItemTypeId.Value && t.BoardId == boardId,
+                        cancellationToken
+                    )
+                ?? throw new DomainValidationException(
+                    $"Work item type '{request.WorkItemTypeId.Value}' was not found on this project.",
+                    "Invalid work item type"
+                );
+
+            if (
+                targetType.AllowedStatuses.Count > 0
+                && !targetType.AllowedStatuses.Any(s => s.StatusColumnId == card.ColumnId)
+            )
+            {
+                throw new DomainValidationException(
+                    $"Move card to an allowed workflow status before changing type to '{targetType.Name}'.",
+                    "Workflow status not allowed"
+                );
+            }
+
+            card.WorkItemTypeId = targetType.Id;
+        }
+
+        if (request.ClearParentCard)
+        {
+            card.ParentCardId = null;
+        }
+        else if (request.ParentCardId.HasValue && request.ParentCardId.Value != card.ParentCardId)
+        {
+            var desiredParentId = request.ParentCardId.Value;
+            if (desiredParentId == card.Id)
+            {
+                throw new DomainValidationException(
+                    "A work item cannot be its own parent.",
+                    "Invalid parent card"
+                );
+            }
+
+            var boardCardParents = await dbContext
+                .Cards.AsNoTracking()
+                .Where(c => c.BoardId == boardId && !c.IsArchived)
+                .Select(c => new { c.Id, c.ParentCardId })
+                .ToDictionaryAsync(c => c.Id, c => c.ParentCardId, cancellationToken);
+
+            if (!boardCardParents.ContainsKey(desiredParentId))
+            {
+                throw new DomainValidationException(
+                    $"Parent card '{desiredParentId}' was not found on this project.",
+                    "Invalid parent card"
+                );
+            }
+
+            Guid? cursor = desiredParentId;
+            var guard = 0;
+            while (cursor.HasValue && guard++ < 64)
+            {
+                if (cursor.Value == card.Id)
+                {
+                    throw new DomainValidationException(
+                        "Cannot set a circular parent work item hierarchy.",
+                        "Invalid parent card"
+                    );
+                }
+
+                cursor = boardCardParents.TryGetValue(cursor.Value, out var nextParent)
+                    ? nextParent
+                    : null;
+            }
+
+            card.ParentCardId = desiredParentId;
+        }
+
         if (request.LabelIds is not null)
         {
             var desiredLabels = await ValidateBoardLabelsAsync(
@@ -502,6 +643,8 @@ public sealed class CardService(
         var card =
             await dbContext
                 .Cards.Include(c => c.Column)
+                .Include(c => c.WorkItemType)
+                    .ThenInclude(t => t!.AllowedStatuses)
                 .Include(c => c.Labels)
                 .Include(c => c.Assignees)
                     .ThenInclude(a => a.User)
@@ -543,6 +686,17 @@ public sealed class CardService(
                     "Invalid target swimlane"
                 );
             }
+        }
+
+        if (
+            card.WorkItemType is { AllowedStatuses.Count: > 0 }
+            && !card.WorkItemType.AllowedStatuses.Any(s => s.StatusColumnId == targetColumn.Id)
+        )
+        {
+            throw new DomainValidationException(
+                $"Work item type '{card.WorkItemType.Name}' cannot move into status '{targetColumn.Title}'.",
+                "Workflow status not allowed"
+            );
         }
 
         if (
@@ -897,6 +1051,14 @@ public sealed class CardService(
             .UserNotifications.Where(n => n.CardId == cardId)
             .ToListAsync(cancellationToken);
         dbContext.UserNotifications.RemoveRange(notifications);
+
+        var childCards = await dbContext
+            .Cards.Where(c => c.ParentCardId == cardId)
+            .ToListAsync(cancellationToken);
+        foreach (var child in childCards)
+        {
+            child.ParentCardId = null;
+        }
 
         foreach (var checklist in card.Checklists)
         {
@@ -2003,6 +2165,16 @@ public sealed class CardService(
                     .ToListAsync(cancellationToken);
                 dbContext.UserNotifications.RemoveRange(notifications);
 
+                var bulkChildCards = await dbContext
+                    .Cards.Where(c =>
+                        c.ParentCardId.HasValue && distinctCardIds.Contains(c.ParentCardId.Value)
+                    )
+                    .ToListAsync(cancellationToken);
+                foreach (var child in bulkChildCards)
+                {
+                    child.ParentCardId = null;
+                }
+
                 foreach (var card in cards)
                 {
                     foreach (var checklist in card.Checklists)
@@ -2140,164 +2312,13 @@ public sealed class CardService(
         return distinct;
     }
 
-    private IQueryable<Card> LoadCardSummaryQuery(bool asNoTracking)
-    {
-        var query = asNoTracking ? dbContext.Cards.AsNoTracking() : dbContext.Cards;
-        return query
-            .Include(c => c.Labels)
-            .Include(c => c.Assignees)
-                .ThenInclude(a => a.User)
-            .Include(c => c.Checklists)
-                .ThenInclude(cl => cl.Items)
-            .Include(c => c.Comments)
-            .Include(c => c.Attachments)
-            .Include(c => c.CustomFieldValues)
-            .Include(c => c.TimeEntries)
-            .Include(c => c.OutgoingLinks)
-            .Include(c => c.IncomingLinks)
-                .ThenInclude(l => l.SourceCard)
-                    .ThenInclude(sc => sc.Column);
-    }
+    private IQueryable<Card> LoadCardSummaryQuery(bool asNoTracking) =>
+        KanbanAccessHelper.LoadCardSummaryQuery(dbContext, asNoTracking);
 
-    private IQueryable<Card> LoadCardDetailQuery(bool asNoTracking)
-    {
-        return LoadCardSummaryQuery(asNoTracking)
-            .Include(c => c.Checklists)
-                .ThenInclude(cl => cl.Items)
-                    .ThenInclude(i => i.Assignee)
-            .Include(c => c.Comments)
-                .ThenInclude(cm => cm.Author)
-            .Include(c => c.Activities)
-                .ThenInclude(a => a.ActorUser)
-            .Include(c => c.Attachments)
-                .ThenInclude(a => a.UploadedByUser)
-            .Include(c => c.TimeEntries)
-                .ThenInclude(t => t.User)
-            .Include(c => c.OutgoingLinks)
-                .ThenInclude(l => l.TargetCard)
-                    .ThenInclude(tc => tc.Column);
-    }
+    private IQueryable<Card> LoadCardDetailQuery(bool asNoTracking) =>
+        KanbanAccessHelper.LoadCardDetailQuery(dbContext, asNoTracking);
 
-    private static CardDetailDto MapCardDetail(Card card)
-    {
-        var checklists = card
-            .Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
-            .Select(MapChecklist)
-            .ToList();
-
-        var comments = card
-            .Comments.OrderBy(cm => cm.CreatedAt)
-            .Select(cm => new CardCommentDto(
-                cm.Id,
-                cm.CardId,
-                cm.AuthorId,
-                cm.Author.Username,
-                cm.BodyMarkdown,
-                cm.IsEdited,
-                cm.CreatedAt,
-                cm.ModifiedAt
-            ))
-            .ToList();
-
-        var activities = card
-            .Activities.OrderByDescending(a => a.OccurredAt)
-            .Select(a => new CardActivityDto(
-                a.Id,
-                a.BoardId,
-                a.CardId,
-                a.ActorUserId,
-                a.ActorUser.Username,
-                a.EventType,
-                a.FromColumnId,
-                a.ToColumnId,
-                a.FromStage,
-                a.ToStage,
-                a.Summary,
-                a.OccurredAt
-            ))
-            .ToList();
-
-        var attachments = card
-            .Attachments.OrderByDescending(a => a.CreatedAt)
-            .Select(a => new CardAttachmentDto(
-                a.Id,
-                a.CardId,
-                a.BoardId,
-                a.UploadedByUserId,
-                a.UploadedByUser?.Username ?? "Unknown",
-                a.OriginalFileName,
-                a.ContentType,
-                a.ByteSize,
-                a.IsImage,
-                !string.IsNullOrEmpty(a.ThumbnailStorageKey),
-                card.CoverAttachmentId == a.Id,
-                a.CreatedAt
-            ))
-            .ToList();
-
-        var links = KanbanAccessHelper.MapCardLinks(card);
-        var (isBlocked, activeBlockerCount) = KanbanAccessHelper.ComputeBlockedMetrics(card);
-        var customFieldValues = KanbanAccessHelper.MapCustomFieldValues(card);
-        var timeEntries = card
-            .TimeEntries.OrderByDescending(t => t.StartedAt)
-            .Select(t => new CardTimeEntryDto(
-                t.Id,
-                t.BoardId,
-                t.CardId,
-                t.UserId,
-                t.User?.Username ?? "Unknown",
-                t.StartedAt,
-                t.EndedAt,
-                t.EndedAt.HasValue
-                    ? Math.Max(0, t.DurationSeconds)
-                    : Math.Max(
-                        0,
-                        (int)Math.Round((DateTimeOffset.UtcNow - t.StartedAt).TotalSeconds)
-                    ),
-                t.Note,
-                t.IsManual,
-                t.CreatedAt
-            ))
-            .ToList();
-        var totalTrackedSeconds = KanbanAccessHelper.ComputeTotalTrackedSeconds(card);
-
-        return new CardDetailDto(
-            card.Id,
-            card.BoardId,
-            card.ColumnId,
-            card.SwimlaneId,
-            card.CardNumber,
-            card.CardKey,
-            card.Title,
-            card.DescriptionMarkdown,
-            card.Position,
-            card.Priority,
-            card.StartDate,
-            card.DueDate,
-            card.CompletedAt,
-            card.StoryPoints,
-            card.CoverColor,
-            card.CoverAttachmentId,
-            card.IsArchived,
-            card.ArchivedAt,
-            isBlocked,
-            activeBlockerCount,
-            card.Labels.Select(l => l.LabelId).ToList(),
-            card.Assignees.Select(a => new CardAssigneeDto(a.UserId, a.User?.Username ?? "Unknown"))
-                .OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase)
-                .ToList(),
-            checklists,
-            comments,
-            activities,
-            attachments,
-            links,
-            card.CreatedAt,
-            card.ModifiedAt,
-            customFieldValues,
-            timeEntries,
-            totalTrackedSeconds
-        );
-    }
+    private static CardDetailDto MapCardDetail(Card card) => KanbanAccessHelper.MapCardDetail(card);
 
     private static CardChecklistDto MapChecklist(CardChecklist checklist) =>
         new(

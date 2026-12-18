@@ -9,6 +9,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { debounceTime } from 'rxjs';
 import { APP_BRAND_ICON, APP_NAME } from '../../../app.branding';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 import {
   BoardBackgroundTypes,
   CardDensities,
@@ -111,7 +112,7 @@ export class PublicBoardComponent {
   });
 
   protected readonly orderedColumns = computed(() =>
-    [...(this.board()?.columns ?? [])].sort((a, b) => a.position.localeCompare(b.position)),
+    [...(this.board()?.columns ?? [])].sort((a, b) => compareOrdinal(a.position, b.position)),
   );
 
   protected readonly activeMobileColumn = computed(() => {
@@ -174,7 +175,7 @@ export class PublicBoardComponent {
   protected columnCards(columnId: string): readonly PublicCardSummaryDto[] {
     return (this.board()?.cards ?? [])
       .filter((c) => c.columnId === columnId)
-      .sort((a, b) => a.position.localeCompare(b.position));
+      .sort((a, b) => compareOrdinal(a.position, b.position));
   }
 
   protected cardLabels(card: PublicCardSummaryDto): PublicLabelDto[] {

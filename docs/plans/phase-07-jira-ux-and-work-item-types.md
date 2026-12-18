@@ -1,7 +1,7 @@
 # Phase 07: Jira-Inspired UI/UX Redesign, Work Item Types & Multi-Board Architecture
 
 > **Branch:** `feature/phase-07-jira-ux-and-work-item-types`
-> **Status:** `[~]` In Progress
+> **Status:** `[x]` Completed
 > **Target Execution:** Full-stack evolution across `Core/`, `Data/`, `API/`, Angular UI/UX redesign (`Client/`), live visual inspection, and full automated verification (Unit, Integration, Playwright E2E), merged `--no-ff` into `main` with local servers kept running on ports `5492` (API) & `4425` (Client).
 
 ---
@@ -22,11 +22,11 @@
 
 ## 2. Verification Checklist
 
-- [ ] Phase 07 branch & blueprint committed
-- [ ] Core models (`ProjectWorkflowModels`, `IProjectWorkflowService`) & extended `BoardDetailDto`/`Card*Dto` implemented
-- [ ] EF Core entities, SQL Server cascade-safe configurations, migration `AddWorkItemTypesAndProjectBoards`, `ProjectWorkflowService`, `CardService` enforcement, & `ProjectWorkflowsController` implemented
-- [ ] `ProjectWorkflowsAndTypesIntegrationTests` & existing backend suites passing (`Core.UnitTests`, `Infrastructure.UnitTests`, `API.IntegrationTests`)
-- [ ] Jira UI/UX redesign (`AppShellComponent`, `BoardsHubComponent`, `BoardWorkspaceComponent`, `CardDetailDrawerComponent`, `BoardListViewComponent`, `WorkItemTypesDialogComponent`, `ProjectBoardDialogComponent`) implemented & Angular lint/format/Vitest/build passing
-- [ ] Live visual inspection via browser on port `4425` (API `5492`) completed & polished
-- [ ] Full 5-suite verification (`CSharpier`, `dotnet build`, `Core.UnitTests`, `Infrastructure.UnitTests`, `API.IntegrationTests`, Client checks, full `Client.E2ETests` including `JiraWorkTypesAndBoardsE2ETests`) passing with 0 failures/0 skips
-- [ ] Blueprint marked `[x]` Completed, committed, merged `--no-ff` into `main`, and local dev servers kept running cleanly
+- [x] Phase 07 branch & blueprint committed
+- [x] Core models (`ProjectWorkflowModels`, `IProjectWorkflowService`) & extended `BoardDetailDto`/`Card*Dto` implemented
+- [x] EF Core entities, SQL Server cascade-safe configurations, migration `AddWorkItemTypesAndProjectBoards`, `ProjectWorkflowService`, `CardService` enforcement, & `ProjectWorkflowsController` implemented
+- [x] `ProjectWorkflowsAndTypesIntegrationTests` & existing backend suites passing (`Core.UnitTests`, `Infrastructure.UnitTests`, `API.IntegrationTests`)
+- [x] Jira UI/UX redesign (`AppShellComponent`, `BoardsHubComponent`, `BoardWorkspaceComponent`, `CardDetailDrawerComponent`, `BoardListViewComponent`, `WorkItemTypesDialogComponent`, `ProjectBoardDialogComponent`) implemented & Angular lint/format/Vitest/build passing
+- [x] Live visual inspection via browser on port `4425` (API `5492`) completed & polished
+- [x] Full 5-suite verification (`CSharpier`, `dotnet build`, `Core.UnitTests`, `Infrastructure.UnitTests`, `API.IntegrationTests`, Client checks, full `Client.E2ETests` including `JiraWorkTypesAndBoardsE2ETests`) passing with 0 failures/0 skips
+- [x] Blueprint marked `[x]` Completed, committed, merged `--no-ff` into `main`, and local dev servers kept running cleanly

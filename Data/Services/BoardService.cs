@@ -188,6 +188,8 @@ public sealed class BoardService(
             .Include(m => m.Board)
                 .ThenInclude(b => b.Columns)
             .Include(m => m.Board)
+                .ThenInclude(b => b.ProjectBoards)
+            .Include(m => m.Board)
                 .ThenInclude(b => b.Cards)
                     .ThenInclude(c => c.Column)
             .Where(m => m.UserId == userId && (includeArchived || !m.Board.IsArchived))
@@ -216,157 +218,19 @@ public sealed class BoardService(
             .ToList();
     }
 
-    public async Task<BoardDetailDto> GetBoardAsync(
+    public Task<BoardDetailDto> GetBoardAsync(
         Guid userId,
         Guid boardId,
         bool includeArchivedCards = false,
         CancellationToken cancellationToken = default
-    )
-    {
-        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+    ) =>
+        KanbanAccessHelper.LoadBoardDetailAsync(
             dbContext,
             userId,
             boardId,
-            BoardRole.Viewer,
-            asNoTracking: true,
+            includeArchivedCards,
             cancellationToken
         );
-
-        var board =
-            await dbContext
-                .Boards.AsNoTracking()
-                .Include(b => b.Members)
-                    .ThenInclude(m => m.User)
-                .Include(b => b.Columns)
-                .Include(b => b.Swimlanes)
-                .Include(b => b.Labels)
-                .Include(b => b.CustomFields)
-                .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
-            ?? throw new NotFoundException($"Board '{boardId}' was not found.");
-
-        var cardsQuery = dbContext
-            .Cards.AsNoTracking()
-            .Include(c => c.Labels)
-            .Include(c => c.Assignees)
-                .ThenInclude(a => a.User)
-            .Include(c => c.Checklists)
-                .ThenInclude(cl => cl.Items)
-            .Include(c => c.Comments)
-            .Include(c => c.Attachments)
-            .Include(c => c.CustomFieldValues)
-            .Include(c => c.TimeEntries)
-            .Include(c => c.OutgoingLinks)
-            .Include(c => c.IncomingLinks)
-                .ThenInclude(l => l.SourceCard)
-                    .ThenInclude(sc => sc.Column)
-            .Include(c => c.Column)
-            .Where(c => c.BoardId == boardId);
-
-        if (!includeArchivedCards)
-        {
-            cardsQuery = cardsQuery.Where(c => !c.IsArchived && !c.Column.IsArchived);
-        }
-
-        var cards = await cardsQuery.ToListAsync(cancellationToken);
-
-        var columns = board
-            .Columns.Where(c => !c.IsArchived)
-            .OrderBy(c => c.Position, StringComparer.Ordinal)
-            .Select(MapColumn)
-            .ToList();
-
-        var swimlanes = board
-            .Swimlanes.Where(s => !s.IsArchived)
-            .OrderBy(s => s.Position, StringComparer.Ordinal)
-            .Select(MapSwimlane)
-            .ToList();
-
-        var labels = board
-            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(MapLabel)
-            .ToList();
-
-        var members = board
-            .Members.OrderBy(m => m.Role)
-            .ThenBy(m => m.User.Username, StringComparer.OrdinalIgnoreCase)
-            .Select(m => new BoardMemberSummaryDto(
-                m.UserId,
-                m.User.Username,
-                m.Role,
-                m.IsFavorite,
-                m.FolderId
-            ))
-            .ToList();
-
-        var mappedCards = cards
-            .OrderBy(c => c.Position, StringComparer.Ordinal)
-            .Select(KanbanAccessHelper.MapCardSummary)
-            .ToList();
-
-        var customFields = board
-            .CustomFields.OrderBy(f => f.Position, StringComparer.Ordinal)
-            .Select(f => new BoardCustomFieldDto(
-                f.Id,
-                f.BoardId,
-                f.Name,
-                f.FieldType,
-                KanbanAccessHelper.DeserializeFieldOptions(f.OptionsJson),
-                f.ShowOnCardFace,
-                f.Position,
-                f.CreatedAt,
-                f.ModifiedAt
-            ))
-            .ToList();
-
-        var rawSavedViews = await dbContext
-            .SavedBoardViews.AsNoTracking()
-            .Include(v => v.CreatedByUser)
-            .Where(v => v.BoardId == boardId && (v.IsShared || v.CreatedByUserId == userId))
-            .ToListAsync(cancellationToken);
-
-        var savedViews = rawSavedViews
-            .OrderByDescending(v => v.IsShared)
-            .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(v => new SavedBoardViewDto(
-                v.Id,
-                v.BoardId,
-                v.CreatedByUserId,
-                v.CreatedByUser.Username,
-                v.Name,
-                v.ViewMode,
-                v.FilterJson,
-                v.IsShared,
-                v.CreatedAt,
-                v.ModifiedAt
-            ))
-            .ToList();
-
-        return new BoardDetailDto(
-            board.Id,
-            board.Title,
-            board.Description,
-            board.KeyPrefix,
-            board.Icon,
-            board.AccentColor,
-            board.BackgroundType,
-            board.BackgroundValue,
-            board.DefaultCardDensity,
-            membership.Role,
-            membership.IsFavorite,
-            membership.FolderId,
-            board.IsArchived,
-            board.ArchivedAt,
-            board.CreatedAt,
-            board.ModifiedAt,
-            members,
-            columns,
-            swimlanes,
-            labels,
-            mappedCards,
-            customFields,
-            savedViews
-        );
-    }
 
     public async Task<BoardDetailDto> CreateBoardAsync(
         Guid userId,
@@ -516,6 +380,22 @@ public sealed class BoardService(
 
             dbContext.BoardColumns.AddRange(defaultColumns);
             dbContext.BoardLabels.AddRange(defaultLabels);
+
+            dbContext.WorkItemTypes.AddRange(
+                ProjectWorkflowDefaultsHelper.BuildDefaultWorkItemTypes(board.Id)
+            );
+            dbContext.ProjectBoards.Add(
+                ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(board.Id, defaultColumns)
+            );
+        }
+        else
+        {
+            dbContext.WorkItemTypes.AddRange(
+                ProjectWorkflowDefaultsHelper.BuildDefaultWorkItemTypes(board.Id)
+            );
+            dbContext.ProjectBoards.Add(
+                ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(board.Id, [])
+            );
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -841,8 +721,45 @@ public sealed class BoardService(
             var cards = await dbContext
                 .Cards.Where(c => c.BoardId == boardId)
                 .ToListAsync(cancellationToken);
+            foreach (var c in cards)
+            {
+                c.ParentCardId = null;
+                c.WorkItemTypeId = null;
+            }
             dbContext.Cards.RemoveRange(cards);
         }
+
+        var subBoardColStatuses = await dbContext
+            .ProjectBoardColumnStatuses.Where(x =>
+                x.ProjectBoardColumn.ProjectBoard.BoardId == boardId
+            )
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardColumnStatuses.RemoveRange(subBoardColStatuses);
+
+        var subBoardCols = await dbContext
+            .ProjectBoardColumns.Where(x => x.ProjectBoard.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardColumns.RemoveRange(subBoardCols);
+
+        var subBoardTypes = await dbContext
+            .ProjectBoardWorkItemTypes.Where(x => x.ProjectBoard.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardWorkItemTypes.RemoveRange(subBoardTypes);
+
+        var subBoards = await dbContext
+            .ProjectBoards.Where(x => x.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoards.RemoveRange(subBoards);
+
+        var typeStatuses = await dbContext
+            .WorkItemTypeStatuses.Where(x => x.WorkItemType.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.WorkItemTypeStatuses.RemoveRange(typeStatuses);
+
+        var workTypes = await dbContext
+            .WorkItemTypes.Where(x => x.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.WorkItemTypes.RemoveRange(workTypes);
 
         var columns = await dbContext
             .BoardColumns.Where(c => c.BoardId == boardId)
@@ -938,6 +855,13 @@ public sealed class BoardService(
         dbContext.BoardColumns.Add(column);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await ProjectWorkflowDefaultsHelper.AppendStatusColumnToDefaultBoardAsync(
+            dbContext,
+            boardId,
+            column,
+            cancellationToken
+        );
+
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
             realtimeNotifier,
@@ -1001,6 +925,12 @@ public sealed class BoardService(
         column.IsCollapsed = request.IsCollapsed;
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        await ProjectWorkflowDefaultsHelper.SyncStatusColumnMetadataToDefaultBoardAsync(
+            dbContext,
+            column,
+            cancellationToken
+        );
 
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
@@ -1230,6 +1160,13 @@ public sealed class BoardService(
             }
             rule.IsEnabled = false;
         }
+
+        await ProjectWorkflowDefaultsHelper.RemoveStatusColumnLinksAsync(
+            dbContext,
+            boardId,
+            columnId,
+            cancellationToken
+        );
 
         dbContext.BoardColumns.Remove(column);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -1769,6 +1706,7 @@ public sealed class BoardService(
             .Boards.AsNoTracking()
             .Include(b => b.Members)
             .Include(b => b.Columns)
+            .Include(b => b.ProjectBoards)
             .Include(b => b.Cards)
                 .ThenInclude(c => c.Column)
             .FirstAsync(b => b.Id == boardId, cancellationToken);
@@ -1819,7 +1757,8 @@ public sealed class BoardService(
             activeCards.Count,
             overdueCount,
             columnCount,
-            board.ModifiedAt
+            board.ModifiedAt,
+            Math.Max(1, board.ProjectBoards.Count)
         );
     }
 

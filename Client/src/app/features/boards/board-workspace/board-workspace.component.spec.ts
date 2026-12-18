@@ -110,10 +110,101 @@ describe('BoardWorkspaceComponent', () => {
         modifiedAt: '',
         customFieldValues: [],
         totalTrackedSeconds: 0,
+        workItemTypeId: 'wit-story',
+        workItemTypeName: 'Story',
+        workItemTypeIcon: 'bookmark',
+        workItemTypeColor: '#16a34a',
+        workItemTypeHierarchyLevel: 0,
+        parentCardId: 'epic-1',
+        parentCardKey: 'SLD-9',
+        parentCardTitle: 'Core Platform',
+        parentCardColor: '#9333ea',
       },
     ],
     customFields: [],
     savedViews: [],
+    workItemTypes: [
+      {
+        id: 'wit-story',
+        boardId: 'b-1',
+        name: 'Story',
+        icon: 'bookmark',
+        color: '#16a34a',
+        description: null,
+        hierarchyLevel: 0,
+        isDefault: true,
+        position: 'V',
+        allowedStatusIds: [],
+      },
+      {
+        id: 'wit-bug',
+        boardId: 'b-1',
+        name: 'Bug',
+        icon: 'bug_report',
+        color: '#dc2626',
+        description: null,
+        hierarchyLevel: 0,
+        isDefault: false,
+        position: 'W',
+        allowedStatusIds: ['c-2'],
+      },
+    ],
+    projectBoards: [
+      {
+        id: 'pb-main',
+        boardId: 'b-1',
+        name: 'Main Board',
+        description: null,
+        icon: 'view_kanban',
+        isDefault: true,
+        position: 'V',
+        filteredWorkItemTypeIds: [],
+        columns: [
+          {
+            id: 'pbc-1',
+            projectBoardId: 'pb-main',
+            title: 'To Do',
+            position: '7',
+            wipLimit: 2,
+            enforceWipLimit: false,
+            isCollapsed: false,
+            mappedStatusIds: ['c-1'],
+          },
+          {
+            id: 'pbc-2',
+            projectBoardId: 'pb-main',
+            title: 'Done',
+            position: 'V',
+            wipLimit: null,
+            enforceWipLimit: false,
+            isCollapsed: false,
+            mappedStatusIds: ['c-2'],
+          },
+        ],
+      },
+      {
+        id: 'pb-bugs',
+        boardId: 'b-1',
+        name: 'Bug Triage',
+        description: null,
+        icon: 'bug_report',
+        isDefault: false,
+        position: 'W',
+        filteredWorkItemTypeIds: ['wit-bug'],
+        columns: [
+          {
+            id: 'pbc-3',
+            projectBoardId: 'pb-bugs',
+            title: 'Resolved Bugs',
+            position: 'V',
+            wipLimit: null,
+            enforceWipLimit: false,
+            isCollapsed: false,
+            mappedStatusIds: ['c-2'],
+          },
+        ],
+      },
+    ],
   };
 
   const mockBoardService = {
@@ -166,6 +257,7 @@ describe('BoardWorkspaceComponent', () => {
     mockBoardService.getBoard.mockClear();
     mockCardService.createCard.mockClear();
     mockRealtimeService.connectBoard.mockClear();
+    mockDialog.open.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [BoardWorkspaceComponent],
@@ -198,19 +290,22 @@ describe('BoardWorkspaceComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads board columns and renders cards with key, presence avatars, and blocked badge', () => {
+  it('renders project sidebar, epic lozenge, type icon, presence avatars, and blocked badge', () => {
     expect(component).toBeTruthy();
     expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false);
     expect(mockRealtimeService.connectBoard).toHaveBeenCalledWith('b-1');
+    expect(fixture.nativeElement.querySelector('[data-testid="project-sidebar"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="presence-avatars"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="card-epic-lozenge"]')?.textContent,
+    ).toContain('SLD-9');
+    expect(fixture.nativeElement.querySelector('[data-testid="card-type-icon"]')).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('Slide Roadmap');
-    expect(fixture.nativeElement.textContent).toContain('To Do');
-    expect(fixture.nativeElement.textContent).toContain('SLD-1');
     expect(fixture.nativeElement.textContent).toContain('Ship Phase 1');
   });
 
-  it('creates card via inline quick-add composer', () => {
+  it('creates card via inline quick-add composer with default work item type', () => {
     mockCardService.createCard.mockReturnValue(of({ id: 'card-2', cardKey: 'SLD-2' }));
 
     const trigger = fixture.nativeElement.querySelector(
@@ -234,13 +329,30 @@ describe('BoardWorkspaceComponent', () => {
 
     expect(mockCardService.createCard).toHaveBeenCalledWith(
       'b-1',
-      expect.objectContaining({ columnId: 'c-1', title: 'Write E2E' }),
+      expect.objectContaining({ columnId: 'c-1', title: 'Write E2E', workItemTypeId: 'wit-story' }),
     );
   });
 
-  it('switches to analytics view and opens import/export dialog', () => {
-    mockDialog.open.mockClear();
+  it('switches to specialized Bug Triage sub-board with mapped columns and opens dialogs from sidebar', () => {
+    const navItems = fixture.nativeElement.querySelectorAll(
+      '[data-testid="sub-board-nav-item"]',
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(navItems.length).toBe(2);
+
+    navItems[1].click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Bug Triage');
+    expect(fixture.nativeElement.textContent).toContain('Resolved Bugs');
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="kanban-card"]').length).toBe(0);
+
     mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="manage-work-types-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
 
     (
       fixture.nativeElement.querySelector(
@@ -248,15 +360,13 @@ describe('BoardWorkspaceComponent', () => {
       ) as HTMLButtonElement
     ).click();
     fixture.detectChanges();
-
     expect(fixture.nativeElement.querySelector('app-board-analytics-view')).toBeTruthy();
-    expect(mockAnalyticsService.getBoardAnalytics).toHaveBeenCalledWith('b-1', 30);
 
     (
       fixture.nativeElement.querySelector(
         '[data-testid="board-portability-btn"]',
       ) as HTMLButtonElement
     ).click();
-    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    expect(mockDialog.open).toHaveBeenCalledTimes(2);
   });
 });

@@ -62,6 +62,8 @@ export interface BoardFilterPreset {
   readonly priority?: CardPriority | null;
   readonly labelId?: string | null;
   readonly assigneeId?: string | null;
+  readonly workTypeId?: string | null;
+  readonly parentCardId?: string | null;
   readonly dueState?: 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
-  readonly groupBy?: 'none' | 'custom' | 'priority' | 'assignee' | 'label';
+  readonly groupBy?: 'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
 }

@@ -63,6 +63,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(drawer).Not.ToBeVisibleAsync();
 
         // Switch Density to Detailed -> card face shows Customer: Northwind
+        await Page.GetByTestId("board-more-menu-btn").ClickAsync();
         await Page.GetByTestId("density-btn").ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Detailed" }).ClickAsync();
         await Expect(

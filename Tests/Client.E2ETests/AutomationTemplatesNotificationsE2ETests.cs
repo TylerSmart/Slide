@@ -12,6 +12,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
     {
         await RegisterAndLoginAsync();
 
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
         await Page.GetByTestId("new-from-template-btn").ClickAsync();
         var picker = Page.Locator("app-board-template-picker-dialog");
         await Expect(picker).ToBeVisibleAsync();
@@ -29,6 +30,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             .ToBeVisibleAsync();
 
         // Save board as custom template
+        await Page.GetByTestId("board-more-menu-btn").ClickAsync();
         await Page.GetByTestId("save-board-template-btn").ClickAsync();
         await Expect(
                 Page.Locator("mat-snack-bar-container, .mdc-snackbar")
@@ -38,7 +40,8 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
 
         // Return to hub and confirm custom template is listed in picker
         await Page.Locator("a[routerLink='/boards']").First.ClickAsync();
-        await Expect(Page.GetByTestId("new-from-template-btn")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("hub-more-menu-btn")).ToBeVisibleAsync();
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
         await Page.GetByTestId("new-from-template-btn").ClickAsync();
         await Expect(picker).ToBeVisibleAsync();
         await Expect(picker).ToContainTextAsync("My Weekly Sprint Template");

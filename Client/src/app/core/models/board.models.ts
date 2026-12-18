@@ -153,6 +153,7 @@ export interface BoardSummaryDto {
   readonly activeCardCount: number;
   readonly overdueCardCount: number;
   readonly columnCount: number;
+  readonly subBoardCount?: number;
   readonly updatedAt: string;
 }
 
@@ -265,6 +266,87 @@ export interface BoardDetailDto {
   readonly cards: readonly CardSummaryDto[];
   readonly customFields: readonly BoardCustomFieldDto[];
   readonly savedViews: readonly SavedBoardViewDto[];
+  readonly workItemTypes?: readonly WorkItemTypeDto[];
+  readonly projectBoards?: readonly ProjectBoardDto[];
+}
+
+export interface WorkItemTypeDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly name: string;
+  readonly icon: string;
+  readonly color: string;
+  readonly description: string | null;
+  readonly hierarchyLevel: number;
+  readonly isDefault: boolean;
+  readonly position: string;
+  readonly allowedStatusIds: readonly string[];
+}
+
+export interface CreateWorkItemTypeRequest {
+  readonly name: string;
+  readonly icon?: string | null;
+  readonly color?: string | null;
+  readonly description?: string | null;
+  readonly hierarchyLevel?: number;
+  readonly allowedStatusIds?: readonly string[] | null;
+}
+
+export interface UpdateWorkItemTypeRequest {
+  readonly name: string;
+  readonly icon?: string | null;
+  readonly color?: string | null;
+  readonly description?: string | null;
+  readonly hierarchyLevel?: number;
+  readonly isDefault?: boolean;
+  readonly allowedStatusIds?: readonly string[] | null;
+}
+
+export interface ProjectBoardColumnDto {
+  readonly id: string;
+  readonly projectBoardId: string;
+  readonly title: string;
+  readonly position: string;
+  readonly wipLimit: number | null;
+  readonly enforceWipLimit: boolean;
+  readonly isCollapsed: boolean;
+  readonly mappedStatusIds: readonly string[];
+}
+
+export interface ProjectBoardColumnInput {
+  readonly title: string;
+  readonly mappedStatusIds: readonly string[];
+  readonly wipLimit?: number | null;
+  readonly enforceWipLimit?: boolean;
+  readonly isCollapsed?: boolean;
+}
+
+export interface ProjectBoardDto {
+  readonly id: string;
+  readonly boardId: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly icon: string;
+  readonly isDefault: boolean;
+  readonly position: string;
+  readonly filteredWorkItemTypeIds: readonly string[];
+  readonly columns: readonly ProjectBoardColumnDto[];
+}
+
+export interface CreateProjectBoardRequest {
+  readonly name: string;
+  readonly description?: string | null;
+  readonly icon?: string | null;
+  readonly filteredWorkItemTypeIds?: readonly string[] | null;
+  readonly columns?: readonly ProjectBoardColumnInput[] | null;
+}
+
+export interface UpdateProjectBoardRequest {
+  readonly name: string;
+  readonly description?: string | null;
+  readonly icon?: string | null;
+  readonly filteredWorkItemTypeIds?: readonly string[] | null;
+  readonly columns?: readonly ProjectBoardColumnInput[] | null;
 }
 
 export interface FocusCardPreviewDto {

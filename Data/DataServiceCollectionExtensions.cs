@@ -71,6 +71,7 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IPushNotificationService, PushNotificationService>();
         services.TryAddSingleton<IBoardRealtimeNotifier, NullBoardRealtimeNotifier>();
         services.AddScoped<IBoardService, BoardService>();
+        services.AddScoped<IProjectWorkflowService, ProjectWorkflowService>();
         services.AddScoped<IBoardSharingService, BoardSharingService>();
         services.AddScoped<ICardService, CardService>();
         services.AddScoped<ICardCollaborationService, CardCollaborationService>();
