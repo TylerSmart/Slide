@@ -68,6 +68,7 @@ import { formatDurationSeconds } from '../../../core/services/time-tracking/time
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
   CARD_RECURRENCE_OPTIONS,
+  COLUMN_LOAD_MORE_BATCH_SIZE,
   formatRecurrenceCadence,
   formatRequeueCountdown,
   resolveBoardFeatures,
@@ -184,6 +185,34 @@ const DENSITY_TO_PARAM: Record<CardDensity, 'compact' | 'comfortable' | 'detaile
   2: 'detailed',
 };
 
+const BACKLOG_PREF_STORAGE_PREFIX = 'slide.board.showBacklog.';
+
+function readStoredBacklogPreference(boardId: string | null | undefined): boolean {
+  if (!boardId || typeof localStorage === 'undefined') {
+    return true;
+  }
+  try {
+    return localStorage.getItem(`${BACKLOG_PREF_STORAGE_PREFIX}${boardId}`) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeStoredBacklogPreference(boardId: string, show: boolean): void {
+  if (!boardId || typeof localStorage === 'undefined') {
+    return;
+  }
+  try {
+    if (show) {
+      localStorage.removeItem(`${BACKLOG_PREF_STORAGE_PREFIX}${boardId}`);
+    } else {
+      localStorage.setItem(`${BACKLOG_PREF_STORAGE_PREFIX}${boardId}`, '0');
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
 interface DropTargetData {
   readonly boardColumnId: string;
   readonly swimlaneId: string | null;
@@ -281,6 +310,8 @@ export class BoardWorkspaceComponent implements OnInit {
   private isHydratingFromRoute = false;
   private hasExplicitGroupParam = false;
   private hasExplicitDensityParam = false;
+  private hasExplicitBacklogParam = false;
+  private loadingFullBoard = false;
   private pendingQuerySignature: string | null = null;
   private prevNavKey = 'board|';
 
@@ -294,8 +325,13 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly sidebarCollapsed = signal(false);
   protected readonly mobileSidebarOpen = signal(false);
   protected readonly mobileFiltersOpen = signal(false);
+  protected readonly showBacklogColumn = signal(true);
   protected readonly activeSubBoardId = signal<string | null>(null);
   protected readonly draggingCard = signal<CardSummaryDto | null>(null);
+  protected readonly boardCardsCapped = signal(false);
+  protected readonly loadedFullBoardId = signal<string | null>(null);
+  protected readonly maxExpandedStageLimit = signal<number | null>(null);
+  protected readonly loadingMoreColumnIds = signal<ReadonlySet<string>>(new Set());
 
   protected readonly viewMode = signal<BoardViewMode>('board');
   protected readonly searchQuery = signal('');
@@ -465,12 +501,38 @@ export class BoardWorkspaceComponent implements OnInit {
     );
   });
 
-  protected readonly visibleBoardColumns = computed<readonly ProjectBoardColumnDto[]>(() => {
+  protected readonly allSubBoardColumns = computed<readonly ProjectBoardColumnDto[]>(() => {
     const sb = this.activeSubBoard();
     if (!sb) {
       return [];
     }
     return [...sb.columns].sort((a, b) => compareOrdinal(a.position, b.position));
+  });
+
+  protected readonly backlogBoardColumns = computed<readonly ProjectBoardColumnDto[]>(() =>
+    this.allSubBoardColumns().filter((col) => this.isBacklogBoardColumn(col)),
+  );
+
+  protected readonly hasToggleableBacklogColumn = computed(() => {
+    const allCols = this.allSubBoardColumns();
+    const backlogCols = this.backlogBoardColumns();
+    return backlogCols.length > 0 && backlogCols.length < allCols.length;
+  });
+
+  protected readonly backlogTotalCardCount = computed(() =>
+    this.backlogBoardColumns().reduce((sum, col) => sum + this.boardColumnActiveCount(col), 0),
+  );
+
+  protected readonly visibleBoardColumns = computed<readonly ProjectBoardColumnDto[]>(() => {
+    const all = this.allSubBoardColumns();
+    if (
+      this.viewMode() === 'board' &&
+      this.hasToggleableBacklogColumn() &&
+      !this.showBacklogColumn()
+    ) {
+      return all.filter((col) => !this.isBacklogBoardColumn(col));
+    }
+    return all;
   });
 
   protected readonly boardPermittedWorkTypes = computed<readonly WorkItemTypeDto[]>(() => {
@@ -799,7 +861,10 @@ export class BoardWorkspaceComponent implements OnInit {
   });
 
   constructor() {
-    this.hydrateStateFromQueryParams(this.route.snapshot?.queryParamMap);
+    this.hydrateStateFromQueryParams(
+      this.route.snapshot?.queryParamMap,
+      this.route.snapshot?.paramMap?.get('boardId') ?? null,
+    );
     this.prevNavKey = this.currentNavKey();
 
     effect(() => {
@@ -812,9 +877,14 @@ export class BoardWorkspaceComponent implements OnInit {
 
         if (boardId && boardId !== this.loadedBoardId) {
           this.pendingQuerySignature = null;
+          this.loadedFullBoardId.set(null);
+          this.boardCardsCapped.set(false);
+          this.maxExpandedStageLimit.set(null);
+          this.loadingMoreColumnIds.set(new Set());
+          this.loadingFullBoard = false;
           this.cardLoadSeq++;
           this.activeCard.set(null);
-          this.hydrateStateFromQueryParams(qMap);
+          this.hydrateStateFromQueryParams(qMap, boardId);
           this.prevNavKey = this.currentNavKey();
           this.loadedBoardId = boardId;
           this.loadedCardKey = cardKey;
@@ -842,7 +912,7 @@ export class BoardWorkspaceComponent implements OnInit {
             }
           } else if (incomingSig !== serializeQueryParams(this.buildUrlQueryParams())) {
             const wasShowingArchive = this.showArchivePanel();
-            this.hydrateStateFromQueryParams(qMap);
+            this.hydrateStateFromQueryParams(qMap, boardId);
             this.prevNavKey = this.currentNavKey();
             if (!wasShowingArchive && this.showArchivePanel() && this.board()) {
               this.loadArchivedCards(boardId);
@@ -850,6 +920,27 @@ export class BoardWorkspaceComponent implements OnInit {
           }
         }
       });
+    });
+
+    effect(() => {
+      const current = this.board();
+      const capped = this.boardCardsCapped();
+      const view = this.viewMode();
+      const hasFilters = this.hasActiveFilters();
+      const grp = this.groupBy();
+      const subBoardTypeCount = this.activeSubBoard()?.filteredWorkItemTypeIds.length ?? 0;
+
+      if (
+        !current ||
+        !capped ||
+        this.loadingFullBoard ||
+        (view === 'board' && !hasFilters && grp === 'none' && subBoardTypeCount === 0)
+      ) {
+        return;
+      }
+
+      this.loadingFullBoard = true;
+      untracked(() => this.loadBoard(current.id, this.loadedCardKey, true, true));
     });
 
     effect(() => {
@@ -912,15 +1003,25 @@ export class BoardWorkspaceComponent implements OnInit {
     boardId: string,
     cardKeyToOpen: string | null = this.loadedCardKey,
     silent = false,
+    forceFull = false,
   ): void {
     if (!silent) {
       this.loading.set(true);
     }
     this.errorMessage.set(null);
 
-    this.boardService.getBoard(boardId, false).subscribe({
+    const useCap = !forceFull && this.shouldRequestCappedBoard(boardId);
+    const stageOverride = useCap ? this.maxExpandedStageLimit() : null;
+
+    this.boardService.getBoard(boardId, false, useCap, stageOverride).subscribe({
       next: (detail) => {
+        this.loadingFullBoard = false;
         this.board.set(detail);
+        const anyCapped = this.hasAnyCappedColumns(detail);
+        this.boardCardsCapped.set(anyCapped);
+        if (!useCap || !anyCapped) {
+          this.loadedFullBoardId.set(boardId);
+        }
         const features = resolveBoardFeatures(detail);
         const activeMode = this.viewMode();
         if (
@@ -958,12 +1059,41 @@ export class BoardWorkspaceComponent implements OnInit {
         }
       },
       error: (err) => {
+        this.loadingFullBoard = false;
         this.loading.set(false);
         if (!silent) {
           this.errorMessage.set(apiErrorMessage(err, 'Unable to load project.'));
         }
       },
     });
+  }
+
+  private shouldRequestCappedBoard(boardId: string): boolean {
+    if (this.loadedFullBoardId() === boardId) {
+      return false;
+    }
+    if (this.viewMode() !== 'board' || this.hasActiveFilters() || this.groupBy() !== 'none') {
+      return false;
+    }
+    const current = this.board();
+    if (current?.id === boardId) {
+      return (this.activeSubBoard()?.filteredWorkItemTypeIds.length ?? 0) === 0;
+    }
+    return !this.activeSubBoardId();
+  }
+
+  private hasAnyCappedColumns(detail: BoardDetailDto): boolean {
+    const counts = detail.columnCardCounts;
+    if (!counts) {
+      return false;
+    }
+    const loadedByCol = new Map<string, number>();
+    for (const card of detail.cards) {
+      if (!card.isArchived) {
+        loadedByCol.set(card.columnId, (loadedByCol.get(card.columnId) ?? 0) + 1);
+      }
+    }
+    return Object.entries(counts).some(([colId, total]) => (loadedByCol.get(colId) ?? 0) < total);
   }
 
   protected selectSubBoard(subBoard: ProjectBoardDto): void {
@@ -1080,6 +1210,144 @@ export class BoardWorkspaceComponent implements OnInit {
     }
   }
 
+  protected toggleBacklogColumn(): void {
+    const next = !this.showBacklogColumn();
+    this.hasExplicitBacklogParam = !next;
+    this.showBacklogColumn.set(next);
+    const boardId = this.board()?.id ?? this.loadedBoardId;
+    if (boardId) {
+      writeStoredBacklogPreference(boardId, next);
+    }
+    const visibleCols = this.visibleBoardColumns();
+    if (
+      visibleCols.length > 0 &&
+      (!this.mobileActiveColumnId() ||
+        !visibleCols.some((c) => c.id === this.mobileActiveColumnId()))
+    ) {
+      this.mobileActiveColumnId.set(visibleCols[0].id);
+    }
+  }
+
+  protected isBacklogBoardColumn(col: ProjectBoardColumnDto): boolean {
+    if (col.mappedStatusIds.length === 0) {
+      return false;
+    }
+    const lookup = this.statusColumnLookup();
+    return col.mappedStatusIds.every((id) => lookup.get(id)?.stage === ColumnStages.Backlog);
+  }
+
+  protected columnLoadedCardCount(boardCol: ProjectBoardColumnDto): number {
+    const mappedSet = new Set(boardCol.mappedStatusIds);
+    const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    const scopeSet = scopeIds.length > 0 ? new Set(scopeIds) : null;
+
+    return (this.board()?.cards ?? []).filter(
+      (c) =>
+        !c.isArchived &&
+        mappedSet.has(c.columnId) &&
+        (!scopeSet || (c.workItemTypeId && scopeSet.has(c.workItemTypeId))),
+    ).length;
+  }
+
+  protected columnRemainingCardCount(boardCol: ProjectBoardColumnDto): number {
+    if (
+      this.hasActiveFilters() ||
+      (this.activeSubBoard()?.filteredWorkItemTypeIds.length ?? 0) > 0
+    ) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      this.boardColumnActiveCount(boardCol) - this.columnLoadedCardCount(boardCol),
+    );
+  }
+
+  protected nextColumnBatchCount(boardCol: ProjectBoardColumnDto): number {
+    return Math.min(COLUMN_LOAD_MORE_BATCH_SIZE, this.columnRemainingCardCount(boardCol));
+  }
+
+  protected isColumnLoadingMore(boardColId: string): boolean {
+    return this.loadingMoreColumnIds().has(boardColId);
+  }
+
+  protected loadMoreCardsForColumn(boardCol: ProjectBoardColumnDto): void {
+    const current = this.board();
+    if (
+      !current ||
+      boardCol.mappedStatusIds.length === 0 ||
+      this.isColumnLoadingMore(boardCol.id)
+    ) {
+      return;
+    }
+
+    const skip = this.columnLoadedCardCount(boardCol);
+    this.loadingMoreColumnIds.update((set) => new Set(set).add(boardCol.id));
+
+    this.cardService
+      .listColumnCardsPage(current.id, boardCol.mappedStatusIds, skip, COLUMN_LOAD_MORE_BATCH_SIZE)
+      .subscribe({
+        next: (page) => {
+          let nextCardsSnapshot: CardSummaryDto[] = [];
+          this.board.update((b) => {
+            if (!b) {
+              return b;
+            }
+            const mergedMap = new Map<string, CardSummaryDto>();
+            for (const existing of b.cards) {
+              mergedMap.set(existing.id, existing);
+            }
+            for (const incoming of page.cards) {
+              mergedMap.set(incoming.id, incoming);
+            }
+            const mergedCards = Array.from(mergedMap.values()).sort((a, bCard) =>
+              compareOrdinal(a.position, bCard.position),
+            );
+            nextCardsSnapshot = mergedCards;
+
+            const nextCounts = b.columnCardCounts ? { ...b.columnCardCounts } : null;
+            if (nextCounts && boardCol.mappedStatusIds.length === 1) {
+              nextCounts[boardCol.mappedStatusIds[0]] = page.totalCount;
+            }
+
+            return {
+              ...b,
+              cards: mergedCards,
+              ...(nextCounts ? { columnCardCounts: nextCounts } : {}),
+            };
+          });
+
+          const loadedNow = skip + page.cards.length;
+          this.maxExpandedStageLimit.update((prev) => Math.max(prev ?? 0, loadedNow));
+
+          const latest = this.board();
+          if (latest) {
+            const anyRemaining = this.hasAnyCappedColumns(latest);
+            this.boardCardsCapped.set(anyRemaining);
+            if (!anyRemaining) {
+              this.loadedFullBoardId.set(latest.id);
+            }
+            this.loadCoverThumbnails({ ...latest, cards: nextCardsSnapshot });
+          }
+
+          this.loadingMoreColumnIds.update((set) => {
+            const next = new Set(set);
+            next.delete(boardCol.id);
+            return next;
+          });
+        },
+        error: (err) => {
+          this.loadingMoreColumnIds.update((set) => {
+            const next = new Set(set);
+            next.delete(boardCol.id);
+            return next;
+          });
+          this.snackBar.open(apiErrorMessage(err, 'Unable to load more cards.'), 'Close', {
+            duration: 3500,
+          });
+        },
+      });
+  }
+
   protected toggleMobileFilters(): void {
     this.mobileFiltersOpen.update((open) => !open);
   }
@@ -1164,11 +1432,20 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected boardColumnActiveCount(boardCol: ProjectBoardColumnDto): number {
-    const mappedSet = new Set(boardCol.mappedStatusIds);
+    const current = this.board();
     const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    if (scopeIds.length === 0 && current?.columnCardCounts) {
+      let sum = 0;
+      for (const sid of boardCol.mappedStatusIds) {
+        sum += current.columnCardCounts[sid] ?? 0;
+      }
+      return sum;
+    }
+
+    const mappedSet = new Set(boardCol.mappedStatusIds);
     const scopeSet = scopeIds.length > 0 ? new Set(scopeIds) : null;
 
-    return (this.board()?.cards ?? []).filter(
+    return (current?.cards ?? []).filter(
       (c) =>
         !c.isArchived &&
         mappedSet.has(c.columnId) &&
@@ -1373,6 +1650,9 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        this.loadedFullBoardId.set(null);
+        this.maxExpandedStageLimit.set(null);
+        this.boardCardsCapped.set(false);
         this.loadBoard(current.id);
       }
     });
@@ -1420,6 +1700,9 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        this.loadedFullBoardId.set(null);
+        this.maxExpandedStageLimit.set(null);
+        this.boardCardsCapped.set(false);
         this.loadBoard(current.id);
       }
     });
@@ -1567,6 +1850,9 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        this.loadedFullBoardId.set(null);
+        this.maxExpandedStageLimit.set(null);
+        this.boardCardsCapped.set(false);
         this.loadBoard(current.id);
       }
     });
@@ -2537,25 +2823,34 @@ export class BoardWorkspaceComponent implements OnInit {
   ): void {
     const mode = this.groupBy();
     if (prevColId !== targetStatusId || prevLaneId !== targetSwimlaneId) {
-      this.board.update((b) =>
-        b
-          ? {
-              ...b,
-              cards: b.cards.map((c) =>
-                c.id === card.id
-                  ? {
-                      ...c,
-                      columnId: targetStatusId,
-                      swimlaneId: targetSwimlaneId,
-                      columnEnteredAt:
-                        prevColId !== targetStatusId ? new Date().toISOString() : c.columnEnteredAt,
-                      resolution: resolutionResult ? resolutionResult.resolution : c.resolution,
-                    }
-                  : c,
-              ),
-            }
-          : b,
-      );
+      this.board.update((b) => {
+        if (!b) {
+          return b;
+        }
+        let nextCounts = b.columnCardCounts;
+        if (nextCounts && prevColId !== targetStatusId) {
+          const updatedCounts = { ...nextCounts };
+          updatedCounts[prevColId] = Math.max(0, (updatedCounts[prevColId] ?? 1) - 1);
+          updatedCounts[targetStatusId] = (updatedCounts[targetStatusId] ?? 0) + 1;
+          nextCounts = updatedCounts;
+        }
+        return {
+          ...b,
+          ...(nextCounts ? { columnCardCounts: nextCounts } : {}),
+          cards: b.cards.map((c) =>
+            c.id === card.id
+              ? {
+                  ...c,
+                  columnId: targetStatusId,
+                  swimlaneId: targetSwimlaneId,
+                  columnEnteredAt:
+                    prevColId !== targetStatusId ? new Date().toISOString() : c.columnEnteredAt,
+                  resolution: resolutionResult ? resolutionResult.resolution : c.resolution,
+                }
+              : c,
+          ),
+        };
+      });
     }
 
     const move$ = this.cardService.moveCard(current.id, card.id, {
@@ -3000,11 +3295,26 @@ export class BoardWorkspaceComponent implements OnInit {
     return `${this.viewMode()}|${subBoardKey}`;
   }
 
-  private hydrateStateFromQueryParams(qMap: ParamMap | null | undefined): void {
+  private hydrateStateFromQueryParams(
+    qMap: ParamMap | null | undefined,
+    boardId: string | null = this.loadedBoardId,
+  ): void {
     this.isHydratingFromRoute = true;
     try {
       this.viewMode.set(readEnumParam(qMap, 'view', VIEW_MODES, 'board'));
       this.activeSubBoardId.set(qMap?.get('board') || null);
+      if (qMap?.has('backlog')) {
+        this.hasExplicitBacklogParam = true;
+        const rawBacklog = qMap.get('backlog');
+        const visible = rawBacklog !== '0' && rawBacklog !== 'false';
+        this.showBacklogColumn.set(visible);
+        if (boardId) {
+          writeStoredBacklogPreference(boardId, visible);
+        }
+      } else {
+        this.hasExplicitBacklogParam = false;
+        this.showBacklogColumn.set(readStoredBacklogPreference(boardId));
+      }
       this.searchQuery.set(qMap?.get('q') ?? '');
       this.filterWorkTypeId.set(qMap?.get('type') || null);
       this.filterPriority.set(readIntParam(qMap, 'priority', PRIORITY_PARAM_VALUES));
@@ -3067,6 +3377,13 @@ export class BoardWorkspaceComponent implements OnInit {
       }
     } else if (chosenSubBoardId) {
       params['board'] = chosenSubBoardId;
+    }
+
+    if (
+      !this.showBacklogColumn() &&
+      (this.hasToggleableBacklogColumn() || this.hasExplicitBacklogParam)
+    ) {
+      params['backlog'] = '0';
     }
 
     const query = this.searchQuery().trim();

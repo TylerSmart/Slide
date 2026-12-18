@@ -213,6 +213,14 @@ public sealed record UpdateCardRequest(
     bool UpdateResolution = false
 );
 
+public sealed record ColumnCardsPageDto(
+    IReadOnlyList<CardSummaryDto> Cards,
+    int TotalCount,
+    int Skip,
+    int Take,
+    bool HasMore
+);
+
 public sealed record MoveCardRequest(
     [Required] Guid TargetColumnId,
     Guid? TargetSwimlaneId = null,

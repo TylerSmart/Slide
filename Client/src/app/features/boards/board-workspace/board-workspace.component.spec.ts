@@ -224,6 +224,7 @@ describe('BoardWorkspaceComponent', () => {
     requeueCard: vi.fn(),
     getCardByKey: vi.fn(),
     listArchivedCards: vi.fn().mockReturnValue(of([])),
+    listColumnCardsPage: vi.fn(),
   };
   const mockDialog = { open: vi.fn() };
   const mockSnackBar = { open: vi.fn().mockReturnValue({ onAction: () => EMPTY }) };
@@ -262,10 +263,12 @@ describe('BoardWorkspaceComponent', () => {
   };
 
   beforeEach(async () => {
+    localStorage.removeItem('slide.board.showBacklog.b-1');
     paramMap$.next(convertToParamMap({ boardId: 'b-1' }));
     queryParamMap$.next(convertToParamMap({}));
     mockBoardService.getBoard.mockClear();
     mockBoardService.getBoard.mockReturnValue(of(mockBoard));
+    mockCardService.listColumnCardsPage.mockClear();
     mockCardService.createCard.mockClear();
     mockCardService.getCard.mockClear();
     mockCardService.updateCard.mockClear();
@@ -315,7 +318,7 @@ describe('BoardWorkspaceComponent', () => {
 
   it('renders project sidebar, epic lozenge, type icon, presence avatars, and blocked badge', () => {
     expect(component).toBeTruthy();
-    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false);
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false, true, null);
     expect(mockRealtimeService.connectBoard).toHaveBeenCalledWith('b-1');
     expect(fixture.nativeElement.querySelector('[data-testid="project-sidebar"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="presence-avatars"]')).toBeTruthy();
@@ -591,7 +594,7 @@ describe('BoardWorkspaceComponent', () => {
       workItemTypeId: 'wit-story',
       parentCardId: 'card-1',
     });
-    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false);
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false, false, null);
 
     mockCardService.getCard.mockReturnValue(
       of({
@@ -862,5 +865,139 @@ describe('BoardWorkspaceComponent', () => {
       'c-1',
       expect.objectContaining({ isCollapsed: false }),
     );
+  });
+
+  it('toggles Backlog column visibility in Board view, remembers in localStorage, and syncs ?backlog=0', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const backlogCol = {
+      id: 'c-backlog',
+      boardId: 'b-1',
+      title: 'Backlog',
+      position: '1',
+      color: '#64748b',
+      icon: null,
+      wipLimit: null,
+      enforceWipLimit: false,
+      stage: ColumnStages.Backlog,
+      isCollapsed: false,
+      isArchived: false,
+      archivedAt: null,
+    };
+    const backlogBoard: BoardDetailDto = {
+      ...mockBoard,
+      columns: [backlogCol, ...mockBoard.columns],
+      projectBoards: [],
+      columnCardCounts: { 'c-backlog': 6, 'c-1': 1, 'c-2': 0 },
+    };
+    mockBoardService.getBoard.mockReturnValue(of(backlogBoard));
+    component['board'].set(backlogBoard);
+    fixture.detectChanges();
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-backlog-col-btn"]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]').length).toBe(3);
+
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    expect(component['showBacklogColumn']()).toBe(false);
+    expect(localStorage.getItem('slide.board.showBacklog.b-1')).toBe('0');
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]').length).toBe(2);
+    expect(toggleBtn.textContent).toContain('Backlog (6)');
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({ backlog: '0' }),
+      }),
+    );
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(component['showBacklogColumn']()).toBe(true);
+    expect(localStorage.getItem('slide.board.showBacklog.b-1')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]').length).toBe(3);
+  });
+
+  it('paginates capped columns with Load more and auto-fetches full board when switching to List view', () => {
+    const pagedBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      columnCardCounts: { 'c-1': 1, 'c-2': 3 },
+      cards: [
+        mockBoard.cards[0],
+        {
+          ...mockBoard.cards[0],
+          id: 'done-1',
+          cardNumber: 2,
+          cardKey: 'SLD-2',
+          columnId: 'c-2',
+          title: 'Done 1',
+          position: '1',
+        },
+      ],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(pagedBoard));
+    component['board'].set(pagedBoard);
+    component['boardCardsCapped'].set(true);
+    fixture.detectChanges();
+
+    const summary = fixture.nativeElement.querySelector(
+      '[data-testid="column-loaded-summary"]',
+    ) as HTMLElement;
+    const loadMoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="column-load-more-btn"]',
+    ) as HTMLButtonElement;
+    expect(summary.textContent?.trim()).toBe('Showing 1 of 3');
+    expect(loadMoreBtn.textContent?.trim()).toBe('Load 2 more');
+
+    mockCardService.listColumnCardsPage.mockReturnValue(
+      of({
+        cards: [
+          {
+            ...mockBoard.cards[0],
+            id: 'done-2',
+            cardNumber: 3,
+            cardKey: 'SLD-3',
+            columnId: 'c-2',
+            title: 'Done 2',
+            position: '2',
+          },
+          {
+            ...mockBoard.cards[0],
+            id: 'done-3',
+            cardNumber: 4,
+            cardKey: 'SLD-4',
+            columnId: 'c-2',
+            title: 'Done 3',
+            position: '3',
+          },
+        ],
+        totalCount: 3,
+        skip: 1,
+        take: 20,
+        hasMore: false,
+      }),
+    );
+
+    loadMoreBtn.click();
+    fixture.detectChanges();
+
+    expect(mockCardService.listColumnCardsPage).toHaveBeenCalledWith('b-1', ['c-2'], 1, 20);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="column-load-more-footer"]'),
+    ).toBeNull();
+    expect(component['board']()?.cards.filter((c) => c.columnId === 'c-2').length).toBe(3);
+
+    // Switching to List view while boardCardsCapped is true forces uncapped getBoard load
+    component['boardCardsCapped'].set(true);
+    component['loadedFullBoardId'].set(null);
+    mockBoardService.getBoard.mockClear();
+    component['selectViewMode']('list');
+    fixture.detectChanges();
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false, false, null);
   });
 });

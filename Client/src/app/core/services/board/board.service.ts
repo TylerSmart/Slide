@@ -38,8 +38,19 @@ export class BoardService {
     return this.http.get<BoardSummaryDto[]>(apiUrl('/boards'), { params });
   }
 
-  getBoard(boardId: string, includeArchivedCards = false): Observable<BoardDetailDto> {
-    const params = new HttpParams().set('includeArchivedCards', String(includeArchivedCards));
+  getBoard(
+    boardId: string,
+    includeArchivedCards = false,
+    applyStageCardLimit = false,
+    stageCardLimit?: number | null,
+  ): Observable<BoardDetailDto> {
+    let params = new HttpParams().set('includeArchivedCards', String(includeArchivedCards));
+    if (applyStageCardLimit) {
+      params = params.set('applyStageCardLimit', 'true');
+      if (stageCardLimit !== undefined && stageCardLimit !== null) {
+        params = params.set('stageCardLimit', String(stageCardLimit));
+      }
+    }
     return this.http.get<BoardDetailDto>(apiUrl(`/boards/${boardId}`), { params });
   }
 

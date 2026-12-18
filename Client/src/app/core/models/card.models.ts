@@ -325,6 +325,14 @@ export interface UpdateCardRequest {
   readonly updateResolution?: boolean;
 }
 
+export interface ColumnCardsPageDto {
+  readonly cards: readonly CardSummaryDto[];
+  readonly totalCount: number;
+  readonly skip: number;
+  readonly take: number;
+  readonly hasMore: boolean;
+}
+
 export interface MoveCardRequest {
   readonly targetColumnId: string;
   readonly targetSwimlaneId?: string | null;

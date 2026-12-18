@@ -47,6 +47,31 @@ public sealed class CardsController(ICardService cardService) : KanbanController
             Ok(await cardService.ListArchivedCardsAsync(userId, boardId, cancellationToken))
         );
 
+    [HttpGet]
+    [ProducesResponseType(typeof(ColumnCardsPageDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ListColumnCards(
+        Guid boardId,
+        [FromQuery] Guid[] columnIds,
+        [FromQuery] int skip = 0,
+        [FromQuery] int take = 20,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await cardService.ListColumnCardsPageAsync(
+                    userId,
+                    boardId,
+                    columnIds,
+                    skip,
+                    take,
+                    cancellationToken
+                )
+            )
+        );
+
     [HttpPost]
     [ProducesResponseType(typeof(CardDetailDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

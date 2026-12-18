@@ -207,4 +207,23 @@ public sealed class CardRecurrenceHelperTests
             roundTripped.ResolutionOptions.ToArray()
         );
     }
+
+    [TestMethod]
+    public void BoardFeatureSettings_InitialColumnCardLimitNormalizesAndSerializes()
+    {
+        Assert.AreEqual(15, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(null));
+        Assert.AreEqual(0, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(0));
+        Assert.AreEqual(0, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(-5));
+        Assert.AreEqual(1, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(1));
+        Assert.AreEqual(500, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(999));
+        Assert.AreEqual(25, BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(25));
+
+        var custom = BoardFeatureSettingsDto.FullDefault with { InitialColumnCardLimit = 5 };
+        var json = BoardFeatureSettingsSerializer.Serialize(custom);
+        var roundTripped = BoardFeatureSettingsSerializer.Deserialize(json);
+        Assert.AreEqual(5, roundTripped.InitialColumnCardLimit);
+
+        var legacy = BoardFeatureSettingsSerializer.Deserialize("{\"priority\":true}");
+        Assert.AreEqual(15, legacy.InitialColumnCardLimit);
+    }
 }

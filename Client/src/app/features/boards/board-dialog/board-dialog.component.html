@@ -255,6 +255,25 @@
             </div>
           </div>
         }
+
+        <div class="column-limit-row">
+          <mat-form-field
+            appearance="outline"
+            class="grow-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>Backlog &amp; Done initial card limit</mat-label>
+            <mat-select
+              [value]="currentInitialColumnLimit()"
+              (selectionChange)="setInitialColumnLimit($event.value)"
+              data-testid="initial-column-card-limit-select"
+            >
+              @for (opt of initialColumnLimitOptions; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
       </section>
     </mat-dialog-content>
 

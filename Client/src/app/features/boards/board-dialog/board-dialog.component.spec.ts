@@ -185,11 +185,41 @@ describe('BoardDialogComponent', () => {
         title: 'Bug Board',
         featureSettings: expect.objectContaining({
           promptForResolutionOnDone: true,
+          initialColumnCardLimit: 15,
           resolutionOptions: expect.arrayContaining([
             'Completed',
             'Duplicate',
             'Fixed in Upstream',
           ]),
+        }),
+      }),
+    );
+  });
+
+  it('submits updated initialColumnCardLimit from Project Settings selector', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-lim' }));
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="initial-column-card-limit-select"]'),
+    ).toBeTruthy();
+
+    component['setInitialColumnLimit'](5);
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'High Volume Board';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'High Volume Board',
+        featureSettings: expect.objectContaining({
+          initialColumnCardLimit: 5,
         }),
       }),
     );

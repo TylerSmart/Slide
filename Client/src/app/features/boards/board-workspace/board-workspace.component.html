@@ -810,6 +810,25 @@
             </mat-menu>
 
             <div class="filter-bar-right">
+              @if (viewMode() === 'board' && hasToggleableBacklogColumn()) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="toolbar-chip-btn compact-btn"
+                  [class.active-view-btn]="showBacklogColumn()"
+                  (click)="toggleBacklogColumn()"
+                  [matTooltip]="showBacklogColumn() ? 'Hide Backlog column' : 'Show Backlog column'"
+                  data-testid="toggle-backlog-col-btn"
+                >
+                  <mat-icon>inbox</mat-icon>
+                  <span>
+                    {{
+                      showBacklogColumn() ? 'Backlog' : 'Backlog (' + backlogTotalCardCount() + ')'
+                    }}
+                  </span>
+                </button>
+              }
+
               <button
                 mat-stroked-button
                 type="button"
@@ -1352,6 +1371,29 @@
                         </article>
                       }
                     </div>
+
+                    @if (columnRemainingCardCount(col) > 0) {
+                      <div class="column-load-more-footer" data-testid="column-load-more-footer">
+                        <span class="column-loaded-summary" data-testid="column-loaded-summary">
+                          Showing {{ columnLoadedCardCount(col) }} of
+                          {{ boardColumnActiveCount(col) }}
+                        </span>
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          class="compact-btn column-load-more-btn"
+                          [disabled]="isColumnLoadingMore(col.id)"
+                          (click)="loadMoreCardsForColumn(col)"
+                          data-testid="column-load-more-btn"
+                        >
+                          {{
+                            isColumnLoadingMore(col.id)
+                              ? 'Loading...'
+                              : 'Load ' + nextColumnBatchCount(col) + ' more'
+                          }}
+                        </button>
+                      </div>
+                    }
 
                     @if (canEdit()) {
                       <div class="quick-add-area">

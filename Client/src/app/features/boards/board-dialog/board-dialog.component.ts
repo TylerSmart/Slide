@@ -29,14 +29,19 @@ import {
 import { BoardService } from '../../../core/services/board/board.service';
 import {
   DEFAULT_BOARD_FEATURES,
+  DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   DEFAULT_RESOLUTION_OPTIONS,
+  INITIAL_COLUMN_CARD_LIMIT_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
   resolveBoardFeatures,
   resolveResolutionOptions,
 } from '../../../core/utils/board-features';
 
-type BooleanBoardFeatureKey = Exclude<keyof BoardFeatureSettingsDto, 'resolutionOptions'>;
+type BooleanBoardFeatureKey = Exclude<
+  keyof BoardFeatureSettingsDto,
+  'resolutionOptions' | 'initialColumnCardLimit'
+>;
 
 export interface BoardDialogData {
   readonly board?: BoardSummaryDto | BoardDetailDto | null;
@@ -100,6 +105,7 @@ export class BoardDialogComponent {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly newResolutionOption = signal('');
+  protected readonly initialColumnLimitOptions = INITIAL_COLUMN_CARD_LIMIT_OPTIONS;
 
   protected readonly backgroundTypes: readonly { value: BoardBackgroundType; label: string }[] = [
     { value: BoardBackgroundTypes.Default, label: 'Default Material Surface' },
@@ -180,6 +186,17 @@ export class BoardDialogComponent {
     this.featureSettings.update((current) => ({
       ...current,
       [key]: checked,
+    }));
+  }
+
+  protected currentInitialColumnLimit(): number {
+    return this.featureSettings().initialColumnCardLimit ?? DEFAULT_INITIAL_COLUMN_CARD_LIMIT;
+  }
+
+  protected setInitialColumnLimit(limit: number): void {
+    this.featureSettings.update((current) => ({
+      ...current,
+      initialColumnCardLimit: limit,
     }));
   }
 
