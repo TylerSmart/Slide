@@ -1,4 +1,13 @@
-import { Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  computed,
+  effect,
+  inject,
+  input,
+  model,
+  signal,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -41,8 +50,8 @@ export class BoardAnalyticsViewComponent {
 
   readonly boardId = input.required<string>();
 
-  protected readonly windowDays = signal<number>(30);
-  protected readonly weightMode = signal<AnalyticsWeightMode>('cards');
+  readonly windowDays = model<number>(30);
+  readonly weightMode = model<AnalyticsWeightMode>('cards');
   protected readonly loading = signal<boolean>(true);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly analytics = signal<BoardFlowAnalyticsDto | null>(null);

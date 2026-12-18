@@ -1,8 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { ActivatedRoute, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, of } from 'rxjs';
 import {
   BoardBackgroundTypes,
   BoardHubSummaryDto,
@@ -16,6 +16,8 @@ import { BoardsHubComponent } from './boards-hub.component';
 describe('BoardsHubComponent', () => {
   let fixture: ComponentFixture<BoardsHubComponent>;
   let component: BoardsHubComponent;
+  const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
+  const data$ = new BehaviorSubject<{ mode: string }>({ mode: 'work' });
 
   const mockHub: BoardHubSummaryDto = {
     folders: [
@@ -78,7 +80,10 @@ describe('BoardsHubComponent', () => {
   const mockSnackBar = { open: vi.fn() };
 
   beforeEach(async () => {
+    queryParamMap$.next(convertToParamMap({}));
+    data$.next({ mode: 'work' });
     mockBoardService.getHub.mockClear();
+    mockBoardService.listBoards.mockClear();
     mockBoardService.updatePreferences.mockClear();
 
     await TestBed.configureTestingModule({
@@ -87,7 +92,16 @@ describe('BoardsHubComponent', () => {
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: { snapshot: { data: { mode: 'work' } } },
+          useValue: {
+            data: data$.asObservable(),
+            queryParamMap: queryParamMap$.asObservable(),
+            get snapshot() {
+              return {
+                data: data$.value,
+                queryParamMap: queryParamMap$.value,
+              };
+            },
+          },
         },
         { provide: BoardService, useValue: mockBoardService },
         { provide: WorkspaceQueryService, useValue: mockWorkspaceQuery },
@@ -153,5 +167,22 @@ describe('BoardsHubComponent', () => {
     (document.querySelector('[data-testid="import-json-board-btn"]') as HTMLButtonElement).click();
 
     expect(mockDialog.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('hydrates Projects tab, archived filter, and search query from URL queryParamMap', () => {
+    queryParamMap$.next(
+      convertToParamMap({
+        tab: 'projects',
+        filter: 'archived',
+        q: 'NAS',
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(mockBoardService.listBoards).toHaveBeenCalledWith(true);
+    const input = fixture.nativeElement.querySelector(
+      '[data-testid="board-search-input"]',
+    ) as HTMLInputElement;
+    expect(input.value).toBe('NAS');
   });
 });

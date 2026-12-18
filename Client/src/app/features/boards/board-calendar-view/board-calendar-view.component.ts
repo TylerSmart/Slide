@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, model, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import {
@@ -28,6 +28,29 @@ function toLocalIsoDate(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function parseLocalIsoDate(iso: string): Date | null {
+  const trimmed = iso.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return null;
+  }
+  const [y, m, d] = trimmed.split('-').map((n) => Number(n));
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) {
+    return null;
+  }
+  return dt;
+}
+
+function isSameCalendarWeek(a: Date, b: Date): boolean {
+  const startA = new Date(a.getFullYear(), a.getMonth(), a.getDate() - a.getDay());
+  const startB = new Date(b.getFullYear(), b.getMonth(), b.getDate() - b.getDay());
+  return (
+    startA.getFullYear() === startB.getFullYear() &&
+    startA.getMonth() === startB.getMonth() &&
+    startA.getDate() === startB.getDate()
+  );
 }
 
 function parseIsoDayMiddayUtc(isoDay: string): Date {
@@ -66,8 +89,11 @@ export class BoardCalendarViewComponent {
     dueDate: string;
   }>();
 
-  protected readonly mode = signal<CalendarMode>('month');
-  protected readonly cursorDate = signal<Date>(new Date());
+  readonly mode = model<CalendarMode>('month');
+  readonly dateIso = model<string>('');
+  protected readonly cursorDate = computed<Date>(
+    () => parseLocalIsoDate(this.dateIso()) ?? new Date(),
+  );
   protected readonly weekdays = WEEKDAY_HEADERS;
 
   private readonly todayIso = toLocalIsoDate(new Date());
@@ -149,17 +175,20 @@ export class BoardCalendarViewComponent {
 
   protected navigate(direction: -1 | 1): void {
     const cur = this.cursorDate();
+    const now = new Date();
     if (this.mode() === 'month') {
-      this.cursorDate.set(new Date(cur.getFullYear(), cur.getMonth() + direction, 1));
+      const next = new Date(cur.getFullYear(), cur.getMonth() + direction, 1);
+      const isCurrentMonth =
+        next.getFullYear() === now.getFullYear() && next.getMonth() === now.getMonth();
+      this.dateIso.set(isCurrentMonth ? '' : toLocalIsoDate(next));
     } else {
-      this.cursorDate.set(
-        new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + direction * 7),
-      );
+      const next = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + direction * 7);
+      this.dateIso.set(isSameCalendarWeek(next, now) ? '' : toLocalIsoDate(next));
     }
   }
 
   protected goToToday(): void {
-    this.cursorDate.set(new Date());
+    this.dateIso.set('');
   }
 
   protected onDropOnDay(event: CdkDragDrop<string>): void {

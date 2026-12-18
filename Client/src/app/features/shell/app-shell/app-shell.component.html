@@ -23,7 +23,12 @@
         mat-button
         routerLink="/boards"
         routerLinkActive="active-nav-link"
-        [routerLinkActiveOptions]="{ exact: true }"
+        [routerLinkActiveOptions]="{
+          paths: 'exact',
+          queryParams: 'ignored',
+          fragment: 'ignored',
+          matrixParams: 'ignored',
+        }"
         class="nav-link"
         data-testid="nav-your-work-link"
       >
