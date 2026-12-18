@@ -69,59 +69,15 @@
 }
 
 .jira-tabs-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.9rem;
+  display: block;
   min-width: 0;
   max-width: 100%;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
-  overflow-x: auto;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
 }
 
-.jira-tab {
-  position: relative;
+.tab-label-inner {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.65rem 0.25rem 0.75rem;
-  border: none;
-  background: transparent;
-  color: var(--mat-sys-on-surface-variant);
-  font: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.15s ease;
-
-  &::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -1px;
-    height: 2.5px;
-    border-radius: 2px 2px 0 0;
-    background: transparent;
-    transition: background-color 0.15s ease;
-  }
-
-  &:hover {
-    color: var(--mat-sys-on-surface);
-  }
-
-  &.active {
-    color: var(--mat-sys-primary);
-
-    &::after {
-      background: var(--mat-sys-primary);
-    }
-  }
 }
 
 .tab-count {
@@ -136,6 +92,11 @@
   color: var(--mat-sys-on-surface-variant);
   font-size: 0.74rem;
   font-weight: 700;
+}
+
+.jira-tabs-bar .mdc-tab--active .tab-count {
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
 }
 
 .work-workbench,
@@ -257,25 +218,6 @@
 .filter-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.filter-pill {
-  padding: 0.42rem 0.85rem;
-  border-radius: 999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface);
-  font-size: 0.84rem;
-  font-weight: 550;
-  cursor: pointer;
-
-  &.active {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
-    border-color: var(--mat-sys-primary);
-    font-weight: 650;
-  }
 }
 
 .hub-section {

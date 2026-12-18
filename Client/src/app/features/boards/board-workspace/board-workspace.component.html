@@ -95,6 +95,7 @@
             <div class="sidebar-subboard-row">
               <button
                 type="button"
+                matRipple
                 class="sidebar-nav-btn"
                 [class.active]="activeSubBoard()?.id === sb.id && viewMode() === 'board'"
                 (click)="selectSubBoard(sb)"
@@ -136,6 +137,7 @@
         <div class="sidebar-nav-list">
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'board'"
             (click)="selectViewMode('board')"
@@ -149,6 +151,7 @@
           </button>
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'list'"
             (click)="selectViewMode('list')"
@@ -162,6 +165,7 @@
           </button>
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'calendar'"
             (click)="selectViewMode('calendar')"
@@ -175,6 +179,7 @@
           </button>
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'analytics'"
             (click)="selectViewMode('analytics')"
@@ -196,6 +201,7 @@
         <div class="sidebar-nav-list">
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             (click)="openWorkItemTypesDialog()"
             matTooltip="Work Types & Workflows"
@@ -209,6 +215,7 @@
           @if (isOwner()) {
             <button
               type="button"
+              matRipple
               class="sidebar-nav-btn"
               (click)="openCustomFieldManager()"
               matTooltip="Custom Fields"
@@ -222,6 +229,7 @@
           }
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             (click)="openLabelManager()"
             matTooltip="Labels"
@@ -234,6 +242,7 @@
           </button>
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             (click)="openAutomations()"
             matTooltip="Automations & Templates"
@@ -246,6 +255,7 @@
           </button>
           <button
             type="button"
+            matRipple
             class="sidebar-nav-btn"
             (click)="openPortability()"
             matTooltip="Import & Export"
@@ -259,6 +269,7 @@
           @if (isOwner()) {
             <button
               type="button"
+              matRipple
               class="sidebar-nav-btn"
               (click)="openBoardSettings()"
               matTooltip="Project Settings"
@@ -561,8 +572,9 @@
               </span>
             </button>
             <button
+              mat-button
               type="button"
-              class="mobile-active-filters-clear"
+              class="mobile-active-filters-clear compact-btn"
               (click)="resetAllFiltersAndGrouping()"
             >
               Clear
@@ -576,9 +588,14 @@
           role="toolbar"
           aria-label="Filter board items"
         >
-          <div class="compact-search-box">
-            <mat-icon aria-hidden="true">search</mat-icon>
+          <mat-form-field
+            appearance="outline"
+            class="board-search-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-icon matPrefix aria-hidden="true">search</mat-icon>
             <input
+              matInput
               type="search"
               [value]="searchQuery()"
               (input)="searchQuery.set($any($event.target).value)"
@@ -586,7 +603,19 @@
               aria-label="Filter cards"
               data-testid="card-filter-input"
             />
-          </div>
+            @if (searchQuery()) {
+              <button
+                mat-icon-button
+                matSuffix
+                type="button"
+                class="compact-icon-btn"
+                (click)="searchQuery.set('')"
+                aria-label="Clear search"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </mat-form-field>
 
           <div class="filter-quick-chips">
             @if (b.members.length > 0) {
@@ -594,6 +623,7 @@
                 @for (member of b.members; track member.userId) {
                   <button
                     type="button"
+                    matRipple
                     class="assignee-filter-avatar"
                     [class.active]="filterAssigneeId() === member.userId"
                     [attr.aria-label]="'Filter by ' + member.username"
@@ -607,21 +637,28 @@
             }
 
             @if (boardPermittedWorkTypes().length > 1) {
-              <div class="type-filter-pills" role="group" aria-label="Filter by work item type">
+              <mat-chip-listbox
+                class="type-filter-pills compact-mat-chips"
+                aria-label="Filter by work item type"
+                [hideSingleSelectionIndicator]="true"
+                [value]="filterWorkTypeId()"
+                (change)="filterWorkTypeId.set($event.value ?? null)"
+              >
                 @for (wit of boardPermittedWorkTypes(); track wit.id) {
-                  <button
-                    type="button"
-                    class="type-filter-pill"
-                    [class.active]="filterWorkTypeId() === wit.id"
+                  <mat-chip-option
+                    [value]="wit.id"
                     [style.--wit-color]="wit.color"
-                    (click)="toggleWorkTypeFilter(wit.id)"
                     data-testid="type-filter-pill"
                   >
-                    <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
-                    <span>{{ wit.name }}</span>
-                  </button>
+                    <span class="chip-type-content">
+                      <mat-icon class="chip-type-icon" [style.color]="wit.color" aria-hidden="true">
+                        {{ wit.icon }}
+                      </mat-icon>
+                      <span>{{ wit.name }}</span>
+                    </span>
+                  </mat-chip-option>
                 }
-              </div>
+              </mat-chip-listbox>
             }
           </div>
 
@@ -794,9 +831,22 @@
                 </button>
               }
 
+              @if (hasActiveFilters()) {
+                <button
+                  mat-button
+                  type="button"
+                  class="mobile-filter-clear-btn compact-btn"
+                  (click)="resetAllFiltersAndGrouping()"
+                  data-testid="mobile-filter-clear-btn"
+                >
+                  Clear
+                </button>
+              }
+
               <button
+                matButton="tonal"
                 type="button"
-                class="mobile-filter-done-btn"
+                class="mobile-filter-done-btn compact-btn"
                 (click)="mobileFiltersOpen.set(false)"
                 data-testid="mobile-filter-close-btn"
               >
@@ -1056,225 +1106,261 @@
           <app-board-analytics-view [boardId]="b.id" />
         } @else if (groupBy() === 'none') {
           @if (visibleBoardColumns().length > 0) {
-            <div class="mobile-column-tabs" role="tablist" aria-label="Board columns">
+            <nav
+              mat-tab-nav-bar
+              [tabPanel]="mobileColumnsPanel"
+              mat-stretch-tabs="false"
+              [disablePagination]="true"
+              class="mobile-column-tabs compact-mat-tabs"
+              aria-label="Board columns"
+            >
               @for (col of visibleBoardColumns(); track col.id) {
                 <button
                   type="button"
-                  role="tab"
+                  mat-tab-link
                   class="mobile-column-tab"
-                  [class.active]="activeMobileColumn()?.id === col.id"
-                  [attr.aria-selected]="activeMobileColumn()?.id === col.id"
+                  [active]="activeMobileColumn()?.id === col.id"
                   (click)="mobileActiveColumnId.set(col.id)"
                 >
-                  <span>{{ col.title }}</span>
-                  <span class="tab-count">
-                    {{
-                      hasActiveFilters()
-                        ? getBoardColumnCards(col).length
-                        : boardColumnActiveCount(col)
-                    }}
+                  <span class="tab-label-inner">
+                    <span>{{ col.title }}</span>
+                    <span class="tab-count">
+                      {{
+                        hasActiveFilters()
+                          ? getBoardColumnCards(col).length
+                          : boardColumnActiveCount(col)
+                      }}
+                    </span>
                   </span>
                 </button>
               }
-            </div>
+            </nav>
           }
 
-          <div class="columns-scroller" cdkDropListGroup>
-            @for (col of visibleBoardColumns(); track col.id) {
-              @if (col.isCollapsed && getUnderlyingStatusColumn(col); as statusCol) {
-                <section
-                  class="kanban-column is-collapsed"
-                  [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
-                  [attr.data-column-id]="col.id"
-                >
-                  <button
-                    type="button"
-                    class="collapsed-rail-btn"
-                    (click)="toggleColumnCollapse(statusCol)"
-                    [attr.aria-label]="'Expand column ' + col.title"
+          <mat-tab-nav-panel #mobileColumnsPanel>
+            <div class="columns-scroller" cdkDropListGroup>
+              @for (col of visibleBoardColumns(); track col.id) {
+                @if (col.isCollapsed && getUnderlyingStatusColumn(col); as statusCol) {
+                  <section
+                    class="kanban-column is-collapsed"
+                    [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
+                    [attr.data-column-id]="col.id"
                   >
-                    <mat-icon>unfold_more</mat-icon>
-                    <span class="rail-count">{{ boardColumnActiveCount(col) }}</span>
-                    <span class="rail-title">{{ col.title }}</span>
-                  </button>
-                </section>
-              } @else {
-                <section
-                  class="kanban-column"
-                  [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
-                  [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
-                  [attr.data-column-id]="col.id"
-                  data-testid="kanban-column"
-                >
-                  <header class="column-header">
-                    <div class="column-title-block">
-                      <div class="column-title-wrap">
-                        <h2 class="column-title">{{ col.title }}</h2>
-                        <span
-                          class="wip-badge"
-                          [class.over-wip]="isBoardColumnOverWip(col)"
-                          [attr.title]="
-                            col.enforceWipLimit ? 'Strict WIP limit enforced' : 'Work item count'
-                          "
-                        >
-                          {{ boardColumnActiveCount(col) }}
-                          @if (col.wipLimit !== null) {
-                            / {{ col.wipLimit }}
-                          }
-                          @if (col.enforceWipLimit) {
-                            <mat-icon class="wip-lock-icon" aria-hidden="true">lock</mat-icon>
-                          }
-                        </span>
-                      </div>
-                      @if (!activeSubBoard()?.isDefault || col.mappedStatusIds.length > 1) {
-                        <span class="mapped-statuses-sub">
-                          {{ boardColumnStatusTitles(col) }}
-                        </span>
-                      }
-                    </div>
-
-                    @if (canEdit()) {
-                      <div class="column-actions">
-                        @if (
-                          isSingleStatusDefaultColumn(col) && getUnderlyingStatusColumn(col);
-                          as statusCol
-                        ) {
-                          <button
-                            mat-icon-button
-                            type="button"
-                            class="compact-icon-btn column-collapse-btn"
-                            (click)="toggleColumnCollapse(statusCol)"
-                            [attr.aria-label]="'Collapse column ' + col.title"
+                    <button
+                      type="button"
+                      matRipple
+                      class="collapsed-rail-btn"
+                      (click)="toggleColumnCollapse(statusCol)"
+                      [attr.aria-label]="'Expand column ' + col.title"
+                    >
+                      <mat-icon>unfold_more</mat-icon>
+                      <span class="rail-count">{{ boardColumnActiveCount(col) }}</span>
+                      <span class="rail-title">{{ col.title }}</span>
+                    </button>
+                  </section>
+                } @else {
+                  <section
+                    class="kanban-column"
+                    [class.mobile-hidden]="activeMobileColumn()?.id !== col.id"
+                    [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
+                    [attr.data-column-id]="col.id"
+                    data-testid="kanban-column"
+                  >
+                    <header class="column-header">
+                      <div class="column-title-block">
+                        <div class="column-title-wrap">
+                          <h2 class="column-title">{{ col.title }}</h2>
+                          <span
+                            class="wip-badge"
+                            [class.over-wip]="isBoardColumnOverWip(col)"
+                            [attr.title]="
+                              col.enforceWipLimit ? 'Strict WIP limit enforced' : 'Work item count'
+                            "
                           >
-                            <mat-icon>chevron_left</mat-icon>
-                          </button>
+                            {{ boardColumnActiveCount(col) }}
+                            @if (col.wipLimit !== null) {
+                              / {{ col.wipLimit }}
+                            }
+                            @if (col.enforceWipLimit) {
+                              <mat-icon class="wip-lock-icon" aria-hidden="true">lock</mat-icon>
+                            }
+                          </span>
+                        </div>
+                        @if (!activeSubBoard()?.isDefault || col.mappedStatusIds.length > 1) {
+                          <span class="mapped-statuses-sub">
+                            {{ boardColumnStatusTitles(col) }}
+                          </span>
                         }
-                        <button
-                          mat-icon-button
-                          type="button"
-                          class="compact-icon-btn"
-                          [matMenuTriggerFor]="colMenu"
-                          [attr.aria-label]="'Options for column ' + col.title"
-                        >
-                          <mat-icon>more_horiz</mat-icon>
-                        </button>
-                        <mat-menu #colMenu="matMenu">
-                          <button mat-menu-item (click)="openEditBoardColumn(col)">
-                            <mat-icon>edit</mat-icon>
-                            <span>Edit Column</span>
-                          </button>
-                          @if (!activeSubBoard()?.id?.startsWith('virtual-main-')) {
-                            <button mat-menu-item (click)="openConfigureSubBoard()">
-                              <mat-icon>view_column</mat-icon>
-                              <span>Configure Board Mapping...</span>
-                            </button>
-                          }
+                      </div>
+
+                      @if (canEdit()) {
+                        <div class="column-actions">
                           @if (
                             isSingleStatusDefaultColumn(col) && getUnderlyingStatusColumn(col);
                             as statusCol
                           ) {
-                            <button mat-menu-item (click)="shiftColumn(statusCol, -1)">
-                              <mat-icon>arrow_back</mat-icon>
-                              <span>Move Left</span>
-                            </button>
-                            <button mat-menu-item (click)="shiftColumn(statusCol, 1)">
-                              <mat-icon>arrow_forward</mat-icon>
-                              <span>Move Right</span>
-                            </button>
-                            <button mat-menu-item (click)="archiveColumn(statusCol)">
-                              <mat-icon>archive</mat-icon>
-                              <span>Archive Status</span>
-                            </button>
-                            <button mat-menu-item (click)="deleteColumn(statusCol)">
-                              <mat-icon>delete_forever</mat-icon>
-                              <span>Delete Status</span>
-                            </button>
-                          }
-                        </mat-menu>
-                      </div>
-                    }
-                  </header>
-
-                  <div
-                    class="card-drop-zone"
-                    cdkDropList
-                    [cdkDropListData]="dropTarget(col.id)"
-                    (cdkDropListDropped)="onCardDrop($event)"
-                  >
-                    @for (card of getBoardColumnCards(col); track card.id) {
-                      <ng-container
-                        [ngTemplateOutlet]="kanbanCardTpl"
-                        [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
-                      />
-                    }
-                  </div>
-
-                  @if (canEdit()) {
-                    <div class="quick-add-area">
-                      @if (quickAddTargetKey() === quickAddKey(col.id)) {
-                        <div class="quick-add-form">
-                          @if (quickAddTypesForColumn(col).length > 0) {
-                            <select
-                              class="quick-add-type-select"
-                              [value]="quickAddWorkTypeId() ?? ''"
-                              (change)="quickAddWorkTypeId.set($any($event.target).value || null)"
-                              aria-label="Work item type"
-                              data-testid="quick-add-type-select"
-                            >
-                              @for (wit of quickAddTypesForColumn(col); track wit.id) {
-                                <option [value]="wit.id">{{ wit.name }}</option>
-                              }
-                            </select>
-                          }
-                          <mat-form-field
-                            appearance="outline"
-                            class="quick-add-field"
-                            subscriptSizing="dynamic"
-                          >
-                            <mat-label>What needs to be done?</mat-label>
-                            <input
-                              matInput
-                              [value]="quickAddTitle()"
-                              (input)="quickAddTitle.set($any($event.target).value)"
-                              (keydown.enter)="$event.preventDefault(); submitQuickAdd(col)"
-                              (keydown.escape)="cancelQuickAdd()"
-                              data-testid="quick-add-input"
-                            />
-                          </mat-form-field>
-                          <div class="quick-add-buttons">
                             <button
-                              mat-flat-button
-                              color="primary"
+                              mat-icon-button
                               type="button"
-                              [disabled]="!quickAddTitle().trim() || quickAddBusy()"
-                              (click)="submitQuickAdd(col)"
-                              data-testid="quick-add-submit-btn"
+                              class="compact-icon-btn column-collapse-btn"
+                              (click)="toggleColumnCollapse(statusCol)"
+                              [attr.aria-label]="'Collapse column ' + col.title"
                             >
-                              Create
+                              <mat-icon>chevron_left</mat-icon>
                             </button>
-                            <button mat-button type="button" (click)="cancelQuickAdd()">
-                              Cancel
+                          }
+                          <button
+                            mat-icon-button
+                            type="button"
+                            class="compact-icon-btn"
+                            [matMenuTriggerFor]="colMenu"
+                            [attr.aria-label]="'Options for column ' + col.title"
+                          >
+                            <mat-icon>more_horiz</mat-icon>
+                          </button>
+                          <mat-menu #colMenu="matMenu">
+                            <button mat-menu-item (click)="openEditBoardColumn(col)">
+                              <mat-icon>edit</mat-icon>
+                              <span>Edit Column</span>
                             </button>
-                          </div>
+                            @if (!activeSubBoard()?.id?.startsWith('virtual-main-')) {
+                              <button mat-menu-item (click)="openConfigureSubBoard()">
+                                <mat-icon>view_column</mat-icon>
+                                <span>Configure Board Mapping...</span>
+                              </button>
+                            }
+                            @if (
+                              isSingleStatusDefaultColumn(col) && getUnderlyingStatusColumn(col);
+                              as statusCol
+                            ) {
+                              <button mat-menu-item (click)="shiftColumn(statusCol, -1)">
+                                <mat-icon>arrow_back</mat-icon>
+                                <span>Move Left</span>
+                              </button>
+                              <button mat-menu-item (click)="shiftColumn(statusCol, 1)">
+                                <mat-icon>arrow_forward</mat-icon>
+                                <span>Move Right</span>
+                              </button>
+                              <button mat-menu-item (click)="archiveColumn(statusCol)">
+                                <mat-icon>archive</mat-icon>
+                                <span>Archive Status</span>
+                              </button>
+                              <button mat-menu-item (click)="deleteColumn(statusCol)">
+                                <mat-icon>delete_forever</mat-icon>
+                                <span>Delete Status</span>
+                              </button>
+                            }
+                          </mat-menu>
                         </div>
-                      } @else {
-                        <button
-                          mat-button
-                          type="button"
-                          class="quick-add-trigger compact-btn"
-                          (click)="openQuickAdd(col)"
-                          data-testid="quick-add-trigger"
-                        >
-                          <mat-icon>add</mat-icon>
-                          <span>Create issue</span>
-                        </button>
+                      }
+                    </header>
+
+                    <div
+                      class="card-drop-zone"
+                      cdkDropList
+                      [cdkDropListData]="dropTarget(col.id)"
+                      (cdkDropListDropped)="onCardDrop($event)"
+                    >
+                      @for (card of getBoardColumnCards(col); track card.id) {
+                        <ng-container
+                          [ngTemplateOutlet]="kanbanCardTpl"
+                          [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
+                        />
                       }
                     </div>
-                  }
-                </section>
+
+                    @if (canEdit()) {
+                      <div class="quick-add-area">
+                        @if (quickAddTargetKey() === quickAddKey(col.id)) {
+                          <div class="quick-add-form">
+                            @if (quickAddTypesForColumn(col).length > 0) {
+                              <mat-form-field
+                                appearance="outline"
+                                class="quick-add-type-field compact-mat-field"
+                                subscriptSizing="dynamic"
+                              >
+                                <mat-select
+                                  [value]="quickAddWorkTypeId() ?? ''"
+                                  (selectionChange)="quickAddWorkTypeId.set($event.value || null)"
+                                  aria-label="Work item type"
+                                  data-testid="quick-add-type-select"
+                                >
+                                  @if (selectedQuickAddWorkType(col); as selectedWit) {
+                                    <mat-select-trigger>
+                                      <span class="mat-select-type-option">
+                                        <mat-icon
+                                          [style.color]="selectedWit.color"
+                                          aria-hidden="true"
+                                        >
+                                          {{ selectedWit.icon }}
+                                        </mat-icon>
+                                        <span>{{ selectedWit.name }}</span>
+                                      </span>
+                                    </mat-select-trigger>
+                                  }
+                                  @for (wit of quickAddTypesForColumn(col); track wit.id) {
+                                    <mat-option [value]="wit.id">
+                                      <span class="mat-select-type-option">
+                                        <mat-icon [style.color]="wit.color" aria-hidden="true">
+                                          {{ wit.icon }}
+                                        </mat-icon>
+                                        <span>{{ wit.name }}</span>
+                                      </span>
+                                    </mat-option>
+                                  }
+                                </mat-select>
+                              </mat-form-field>
+                            }
+                            <mat-form-field
+                              appearance="outline"
+                              class="quick-add-field"
+                              subscriptSizing="dynamic"
+                            >
+                              <mat-label>What needs to be done?</mat-label>
+                              <input
+                                matInput
+                                [value]="quickAddTitle()"
+                                (input)="quickAddTitle.set($any($event.target).value)"
+                                (keydown.enter)="$event.preventDefault(); submitQuickAdd(col)"
+                                (keydown.escape)="cancelQuickAdd()"
+                                data-testid="quick-add-input"
+                              />
+                            </mat-form-field>
+                            <div class="quick-add-buttons">
+                              <button
+                                mat-flat-button
+                                color="primary"
+                                type="button"
+                                [disabled]="!quickAddTitle().trim() || quickAddBusy()"
+                                (click)="submitQuickAdd(col)"
+                                data-testid="quick-add-submit-btn"
+                              >
+                                Create
+                              </button>
+                              <button mat-button type="button" (click)="cancelQuickAdd()">
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        } @else {
+                          <button
+                            mat-button
+                            type="button"
+                            class="quick-add-trigger compact-btn"
+                            (click)="openQuickAdd(col)"
+                            data-testid="quick-add-trigger"
+                          >
+                            <mat-icon>add</mat-icon>
+                            <span>Create issue</span>
+                          </button>
+                        }
+                      </div>
+                    }
+                  </section>
+                }
               }
-            }
-          </div>
+            </div>
+          </mat-tab-nav-panel>
         } @else {
           <div class="swimlane-matrix" cdkDropListGroup>
             @for (row of swimlaneRows(); track row.id) {
@@ -1342,6 +1428,44 @@
                       @if (canEdit()) {
                         @if (quickAddTargetKey() === quickAddKey(col.id, row.id)) {
                           <div class="quick-add-form">
+                            @if (quickAddTypesForColumn(col).length > 0) {
+                              <mat-form-field
+                                appearance="outline"
+                                class="quick-add-type-field compact-mat-field"
+                                subscriptSizing="dynamic"
+                              >
+                                <mat-select
+                                  [value]="quickAddWorkTypeId() ?? ''"
+                                  (selectionChange)="quickAddWorkTypeId.set($event.value || null)"
+                                  aria-label="Work item type"
+                                  data-testid="quick-add-type-select"
+                                >
+                                  @if (selectedQuickAddWorkType(col); as selectedWit) {
+                                    <mat-select-trigger>
+                                      <span class="mat-select-type-option">
+                                        <mat-icon
+                                          [style.color]="selectedWit.color"
+                                          aria-hidden="true"
+                                        >
+                                          {{ selectedWit.icon }}
+                                        </mat-icon>
+                                        <span>{{ selectedWit.name }}</span>
+                                      </span>
+                                    </mat-select-trigger>
+                                  }
+                                  @for (wit of quickAddTypesForColumn(col); track wit.id) {
+                                    <mat-option [value]="wit.id">
+                                      <span class="mat-select-type-option">
+                                        <mat-icon [style.color]="wit.color" aria-hidden="true">
+                                          {{ wit.icon }}
+                                        </mat-icon>
+                                        <span>{{ wit.name }}</span>
+                                      </span>
+                                    </mat-option>
+                                  }
+                                </mat-select>
+                              </mat-form-field>
+                            }
                             <mat-form-field
                               appearance="outline"
                               class="quick-add-field"

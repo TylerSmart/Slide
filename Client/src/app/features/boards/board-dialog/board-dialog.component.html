@@ -71,8 +71,9 @@
         <div class="icon-grid">
           @for (icon of iconOptions; track icon) {
             <button
+              mat-icon-button
               type="button"
-              class="icon-choice"
+              class="compact-icon-btn icon-choice"
               [class.selected]="form.controls.icon.value === icon"
               [attr.aria-label]="'Icon ' + icon"
               [attr.aria-pressed]="form.controls.icon.value === icon"
@@ -90,6 +91,7 @@
           @for (color of accentOptions; track color) {
             <button
               type="button"
+              matRipple
               class="color-swatch"
               [style.background-color]="color"
               [class.selected]="form.controls.accentColor.value === color"

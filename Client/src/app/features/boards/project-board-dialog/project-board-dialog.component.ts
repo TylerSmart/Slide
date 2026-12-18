@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatChipsModule } from '@angular/material/chips';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -55,6 +56,7 @@ const SUB_BOARD_ICONS = [
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
+    MatChipsModule,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
@@ -96,16 +98,20 @@ export class ProjectBoardDialogComponent {
     return this.selectedTypeIds().has(typeId);
   }
 
-  protected toggleType(typeId: string): void {
+  protected setTypeSelected(typeId: string, selected: boolean): void {
     this.selectedTypeIds.update((prev) => {
       const next = new Set(prev);
-      if (next.has(typeId)) {
-        next.delete(typeId);
-      } else {
+      if (selected) {
         next.add(typeId);
+      } else {
+        next.delete(typeId);
       }
       return next;
     });
+  }
+
+  protected toggleType(typeId: string): void {
+    this.setTypeSelected(typeId, !this.selectedTypeIds().has(typeId));
   }
 
   protected clearTypeFilter(): void {

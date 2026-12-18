@@ -383,8 +383,8 @@ describe('BoardWorkspaceComponent', () => {
 
     const typePill = fixture.nativeElement.querySelector(
       '[data-testid="type-filter-pill"]',
-    ) as HTMLButtonElement;
-    typePill.click();
+    ) as HTMLElement;
+    (typePill.querySelector('button') ?? typePill).click();
     fixture.detectChanges();
     expect(toggleBtn.querySelector('.mobile-filter-count')?.textContent?.trim()).toBe('1');
 

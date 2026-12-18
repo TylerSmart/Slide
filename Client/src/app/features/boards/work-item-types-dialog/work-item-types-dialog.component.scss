@@ -8,27 +8,12 @@
   gap: 0.85rem;
 }
 
-.wit-tabs {
-  display: flex;
-  gap: 1rem;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
+.wit-tab-group {
+  display: block;
 }
 
-.wit-tab {
-  position: relative;
-  padding: 0.5rem 0.2rem 0.65rem;
-  border: none;
-  background: transparent;
-  color: var(--mat-sys-on-surface-variant);
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 600;
-  cursor: pointer;
-
-  &.active {
-    color: var(--mat-sys-primary);
-    border-bottom: 2px solid var(--mat-sys-primary);
-  }
+.wit-tab-panel-body {
+  padding-top: 0.85rem;
 }
 
 .wit-grid {
@@ -190,15 +175,10 @@
 }
 
 .icon-choice {
-  width: 34px;
-  height: 34px;
-  border-radius: 0.5rem;
+  --compact-btn-size: 34px;
   border: 1px solid var(--mat-sys-outline-variant);
   background: var(--mat-sys-surface-container-low);
   color: var(--mat-sys-on-surface);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
 
   &.selected {
     background: var(--mat-sys-primary-container);

@@ -1,29 +1,37 @@
 <div class="palette-shell" data-testid="command-palette-dialog">
   @if (!quickCreateOpen()) {
     <div class="palette-search-bar">
-      <mat-icon aria-hidden="true">search</mat-icon>
-      <input
-        #searchInput
-        type="text"
-        class="palette-input"
-        [value]="query()"
-        (input)="onSearchInput($any($event.target).value)"
-        (keydown)="onKeyDown($event)"
-        placeholder="Search boards, cards, comments, custom fields..."
-        aria-label="Global command palette search"
-        data-testid="command-palette-input"
-      />
-      @if (loading()) {
-        <mat-spinner diameter="20"></mat-spinner>
-      }
-      <button
-        mat-icon-button
-        type="button"
-        (click)="dialogRef.close()"
-        aria-label="Close command palette"
+      <mat-form-field
+        appearance="outline"
+        class="palette-search-field compact-mat-field"
+        subscriptSizing="dynamic"
       >
-        <mat-icon>close</mat-icon>
-      </button>
+        <mat-icon matPrefix aria-hidden="true">search</mat-icon>
+        <input
+          #searchInput
+          matInput
+          type="text"
+          [value]="query()"
+          (input)="onSearchInput($any($event.target).value)"
+          (keydown)="onKeyDown($event)"
+          placeholder="Search boards, cards, comments, custom fields..."
+          aria-label="Global command palette search"
+          data-testid="command-palette-input"
+        />
+        @if (loading()) {
+          <mat-spinner matSuffix diameter="18"></mat-spinner>
+        }
+        <button
+          mat-icon-button
+          matSuffix
+          type="button"
+          class="compact-icon-btn"
+          (click)="dialogRef.close()"
+          aria-label="Close command palette"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </mat-form-field>
     </div>
 
     <mat-dialog-content class="palette-results">
@@ -31,6 +39,7 @@
         @if (entry.kind === 'action') {
           <button
             type="button"
+            matRipple
             class="palette-row"
             [class.is-active]="selectedIndex() === idx"
             (click)="activateEntry(entry)"
@@ -46,6 +55,7 @@
         } @else if (entry.kind === 'board') {
           <button
             type="button"
+            matRipple
             class="palette-row"
             [class.is-active]="selectedIndex() === idx"
             (click)="activateEntry(entry)"
@@ -65,6 +75,7 @@
         } @else {
           <button
             type="button"
+            matRipple
             class="palette-row"
             [class.is-active]="selectedIndex() === idx"
             (click)="activateEntry(entry)"
@@ -106,32 +117,41 @@
         </button>
       </div>
 
-      <label class="qc-label">
-        <span>Board</span>
-        <select
-          class="qc-select"
+      <mat-form-field
+        appearance="outline"
+        floatLabel="always"
+        subscriptSizing="dynamic"
+        class="qc-field"
+      >
+        <mat-label>Board</mat-label>
+        <mat-select
           [value]="selectedBoardId()"
-          (change)="selectedBoardId.set($any($event.target).value)"
+          (selectionChange)="selectedBoardId.set($event.value)"
           data-testid="palette-qc-board"
         >
           @for (b of quickBoards(); track b.id) {
-            <option [value]="b.id" [selected]="b.id === selectedBoardId()">{{ b.title }}</option>
+            <mat-option [value]="b.id">{{ b.title }}</mat-option>
           }
-        </select>
-      </label>
+        </mat-select>
+      </mat-form-field>
 
-      <label class="qc-label">
-        <span>Card title</span>
+      <mat-form-field
+        appearance="outline"
+        floatLabel="always"
+        subscriptSizing="dynamic"
+        class="qc-field"
+      >
+        <mat-label>Card title</mat-label>
         <input
+          matInput
           type="text"
-          class="qc-input"
           [value]="quickCardTitle()"
           (input)="quickCardTitle.set($any($event.target).value)"
           (keydown.enter)="$event.preventDefault(); submitQuickCreate()"
           placeholder="What needs to be done?"
           data-testid="palette-qc-title"
         />
-      </label>
+      </mat-form-field>
 
       <div class="qc-actions">
         <button mat-button type="button" (click)="quickCreateOpen.set(false)">Cancel</button>

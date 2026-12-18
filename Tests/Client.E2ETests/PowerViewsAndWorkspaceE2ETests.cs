@@ -82,16 +82,25 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(row).ToContainTextAsync("Northwind");
         await Expect(row).ToContainTextAsync("Prod");
 
-        await row.GetByTestId("list-priority-select").SelectOptionAsync("4"); // Urgent
-        await Expect(row.GetByTestId("list-priority-select")).ToHaveValueAsync("4");
+        await row.GetByTestId("list-priority-select").ClickAsync();
+        var urgentOption = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Urgent" }
+        ).First;
+        await Expect(urgentOption).ToBeVisibleAsync();
+        await urgentOption.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        await Expect(row.GetByTestId("list-priority-select")).ToContainTextAsync("Urgent");
 
-        var doneValue = await row.Locator(
-                "select[data-testid='list-col-select'] option",
-                new() { HasText = "Done" }
-            )
-            .GetAttributeAsync("value");
-        Assert.IsNotNull(doneValue);
-        await row.GetByTestId("list-col-select").SelectOptionAsync(doneValue);
+        await row.GetByTestId("list-col-select").ClickAsync();
+        var doneOption = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Done" }
+        ).First;
+        await Expect(doneOption).ToBeVisibleAsync();
+        await doneOption.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        await Expect(row.GetByTestId("list-col-select")).ToContainTextAsync("Done");
 
         // Reload page and confirm inline list edits persisted
         await Page.ReloadAsync();
@@ -99,8 +108,8 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         var reloadedRow = Page.GetByTestId("board-list-view")
             .GetByTestId("list-view-row")
             .Filter(new() { HasText = "Configure SSO" });
-        await Expect(reloadedRow.GetByTestId("list-priority-select")).ToHaveValueAsync("4");
-        await Expect(reloadedRow.GetByTestId("list-col-select")).ToHaveValueAsync(doneValue);
+        await Expect(reloadedRow.GetByTestId("list-priority-select")).ToContainTextAsync("Urgent");
+        await Expect(reloadedRow.GetByTestId("list-col-select")).ToContainTextAsync("Done");
     }
 
     [TestMethod]

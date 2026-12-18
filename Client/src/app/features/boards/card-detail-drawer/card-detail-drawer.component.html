@@ -38,6 +38,7 @@
       <span class="card-key-pill">{{ card().cardKey }}</span>
       @if (card().parentCardKey) {
         <button
+          mat-stroked-button
           type="button"
           class="drawer-epic-crumb"
           [style.--epic-color]="card().parentCardColor || '#9333ea'"
@@ -204,6 +205,8 @@
           @for (color of coverColors; track color) {
             <button
               type="button"
+              matRipple
+              [matRippleDisabled]="!canEdit()"
               class="color-swatch"
               [style.background-color]="color"
               [class.selected]="form.controls.coverColor.value === color"
@@ -227,41 +230,51 @@
       @if (board().labels.length > 0) {
         <section class="chip-section">
           <span class="section-label">Labels</span>
-          <div class="chip-list">
+          <mat-chip-listbox
+            class="chip-list compact-mat-chips"
+            multiple
+            [disabled]="!canEdit()"
+            aria-label="Card labels"
+          >
             @for (label of board().labels; track label.id) {
-              <button
-                type="button"
-                class="toggle-chip"
-                [class.active]="selectedLabelIds().includes(label.id)"
-                [style.--chip-color]="label.color"
-                [disabled]="!canEdit()"
-                (click)="toggleLabel(label.id)"
+              <mat-chip-option
+                [selected]="selectedLabelIds().includes(label.id)"
+                [style.--mdc-chip-elevated-selected-container-color]="
+                  'color-mix(in srgb, ' + label.color + ' 18%, var(--mat-sys-surface))'
+                "
+                (selectionChange)="setLabelSelected(label.id, $event.selected)"
               >
-                <span class="chip-dot" [style.background-color]="label.color"></span>
-                <span>{{ label.name }}</span>
-              </button>
+                <span class="chip-type-content">
+                  <span class="chip-dot" [style.background-color]="label.color"></span>
+                  <span>{{ label.name }}</span>
+                </span>
+              </mat-chip-option>
             }
-          </div>
+          </mat-chip-listbox>
         </section>
       }
 
       @if (board().members.length > 0) {
         <section class="chip-section">
           <span class="section-label">Assignees</span>
-          <div class="chip-list">
+          <mat-chip-listbox
+            class="chip-list compact-mat-chips"
+            multiple
+            [disabled]="!canEdit()"
+            aria-label="Card assignees"
+          >
             @for (member of board().members; track member.userId) {
-              <button
-                type="button"
-                class="toggle-chip"
-                [class.active]="selectedAssigneeIds().includes(member.userId)"
-                [disabled]="!canEdit()"
-                (click)="toggleAssignee(member.userId)"
+              <mat-chip-option
+                [selected]="selectedAssigneeIds().includes(member.userId)"
+                (selectionChange)="setAssigneeSelected(member.userId, $event.selected)"
               >
-                <mat-icon class="chip-icon">person</mat-icon>
-                <span>{{ member.username }}</span>
-              </button>
+                <span class="chip-type-content">
+                  <mat-icon class="chip-icon" aria-hidden="true">person</mat-icon>
+                  <span>{{ member.username }}</span>
+                </span>
+              </mat-chip-option>
             }
-          </div>
+          </mat-chip-listbox>
         </section>
       }
 

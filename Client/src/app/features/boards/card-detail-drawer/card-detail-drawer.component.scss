@@ -154,27 +154,7 @@
 .chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
-}
-
-.toggle-chip {
-  display: inline-flex;
-  align-items: center;
   gap: 0.35rem;
-  padding: 0.3rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface);
-  font-size: 0.82rem;
-  cursor: pointer;
-
-  &.active {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
-    border-color: var(--mat-sys-primary);
-    font-weight: 600;
-  }
 }
 
 .chip-dot {
@@ -638,27 +618,29 @@
 }
 
 .drawer-epic-crumb {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  --mat-button-outlined-container-height: 28px;
+  --mat-button-outlined-horizontal-padding: 8px;
+  --mat-button-outlined-outline-color: color-mix(
+    in srgb,
+    var(--epic-color, #9333ea) 35%,
+    transparent
+  );
+  --mat-button-outlined-label-text-size: 0.74rem;
+  --mat-button-outlined-label-text-weight: 650;
+  --mat-button-outlined-label-text-color: var(--mat-sys-on-surface);
+  --mat-button-outlined-container-shape: 0.4rem;
   max-width: 190px;
-  padding: 0.2rem 0.5rem;
-  border-radius: 0.4rem;
-  border: 1px solid color-mix(in srgb, var(--epic-color, #9333ea) 35%, transparent);
   background: color-mix(in srgb, var(--epic-color, #9333ea) 12%, transparent);
-  color: var(--mat-sys-on-surface);
-  font: inherit;
-  font-size: 0.74rem;
-  font-weight: 650;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
 
   mat-icon {
     font-size: 14px;
     width: 14px;
     height: 14px;
+    margin-right: 0.2rem;
     color: var(--epic-color, #9333ea);
   }
 }

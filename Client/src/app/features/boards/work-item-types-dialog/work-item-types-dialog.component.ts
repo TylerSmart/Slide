@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatRippleModule } from '@angular/material/core';
 import {
   MAT_DIALOG_DATA,
   MatDialogActions,
@@ -13,6 +14,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTabsModule } from '@angular/material/tabs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardColumnDto,
@@ -64,7 +66,9 @@ const WORK_TYPE_COLORS = [
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatRippleModule,
     MatSelectModule,
+    MatTabsModule,
   ],
   templateUrl: './work-item-types-dialog.component.html',
   styleUrl: './work-item-types-dialog.component.scss',
@@ -106,7 +110,7 @@ export class WorkItemTypesDialogComponent {
     name: ['', [Validators.required, Validators.maxLength(80)]],
     icon: ['check_box'],
     color: ['#2563eb'],
-    hierarchyLevel: [0],
+    hierarchyLevel: [{ value: 0, disabled: !this.canManage }],
     isDefault: [false],
     description: ['', [Validators.maxLength(500)]],
   });

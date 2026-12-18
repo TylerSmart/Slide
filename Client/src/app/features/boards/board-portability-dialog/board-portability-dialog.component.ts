@@ -103,6 +103,7 @@ export class BoardPortabilityDialogComponent {
   protected readonly busy = signal(false);
   protected readonly mutated = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly selectedCsvFileName = signal<string | null>(null);
   protected readonly csvText = signal('');
   protected readonly csvHeaders = computed(() => extractCsvHeaders(this.csvText()));
   protected readonly importResult = signal<CsvImportResultDto | null>(null);
@@ -164,6 +165,7 @@ export class BoardPortabilityDialogComponent {
       return;
     }
 
+    this.selectedCsvFileName.set(file.name);
     void file.text().then((text) => {
       this.onCsvInput(text);
     });
