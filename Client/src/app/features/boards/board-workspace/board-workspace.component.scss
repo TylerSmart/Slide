@@ -45,11 +45,47 @@
     flex-basis 0.16s ease;
 }
 
-.jira-workspace-shell.sidebar-collapsed .project-sidebar {
-  width: 60px;
-  flex-basis: 60px;
-  padding-inline: 0.45rem;
-  align-items: center;
+.jira-workspace-shell.sidebar-collapsed {
+  .project-sidebar {
+    width: 60px;
+    flex-basis: 60px;
+    padding-inline: 0.45rem;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  .sidebar-project-head {
+    flex-direction: column-reverse;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: 100%;
+  }
+
+  .sidebar-identity {
+    justify-content: center;
+  }
+
+  .sidebar-section,
+  .sidebar-nav-list,
+  .sidebar-subboard-row {
+    width: 100%;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sidebar-section-head {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .sidebar-nav-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+  }
 }
 
 .sidebar-project-head {
