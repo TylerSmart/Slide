@@ -99,14 +99,31 @@ describe('CardService', () => {
     await expect(commentPromise).resolves.toEqual({});
   });
 
-  it('fetches paginated column cards via GET /api/boards/{boardId}/cards', async () => {
-    const pagePromise = firstValueFrom(service.listColumnCardsPage('b-1', ['c-1', 'c-2'], 15, 20));
+  it('fetches paginated column cards with sort params and applies sort order', async () => {
+    const pagePromise = firstValueFrom(
+      service.listColumnCardsPage('b-1', ['c-1', 'c-2'], 15, 20, 'createdAt', 'desc'),
+    );
     const req = httpMock.expectOne(
-      '/api/boards/b-1/cards?skip=15&take=20&columnIds=c-1&columnIds=c-2',
+      '/api/boards/b-1/cards?skip=15&take=20&columnIds=c-1&columnIds=c-2&sortBy=createdAt&sortDir=desc',
     );
     expect(req.request.method).toBe('GET');
     const mockPage = { cards: [], totalCount: 30, skip: 15, take: 20, hasMore: false };
     req.flush(mockPage);
     await expect(pagePromise).resolves.toEqual(mockPage);
+
+    const applyPromise = firstValueFrom(
+      service.applyBoardSortOrder('b-1', { sortField: 'title', sortDirection: 'asc' }),
+    );
+    const applyReq = httpMock.expectOne('/api/boards/b-1/cards/apply-sort');
+    expect(applyReq.request.method).toBe('POST');
+    expect(applyReq.request.body).toEqual({ sortField: 'title', sortDirection: 'asc' });
+    const result = {
+      updatedCardCount: 6,
+      updatedColumnCount: 2,
+      sortField: 'title',
+      sortDirection: 'asc',
+    };
+    applyReq.flush(result);
+    await expect(applyPromise).resolves.toEqual(result);
   });
 });

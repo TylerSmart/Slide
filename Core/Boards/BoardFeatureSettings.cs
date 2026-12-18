@@ -24,11 +24,32 @@ public sealed record BoardFeatureSettingsDto(
     bool AnalyticsView = true,
     bool PromptForResolutionOnDone = false,
     IReadOnlyList<string>? ResolutionOptions = null,
-    int? InitialColumnCardLimit = BoardFeatureSettingsDto.DefaultInitialColumnCardLimit
+    int? InitialColumnCardLimit = BoardFeatureSettingsDto.DefaultInitialColumnCardLimit,
+    string? DefaultCardSortField = null,
+    string? DefaultCardSortDirection = null
 )
 {
     public const int DefaultInitialColumnCardLimit = 15;
     public const int ColumnLoadMoreBatchSize = 20;
+
+    public static (string? Field, string? Direction) NormalizeDefaultCardSort(
+        string? field,
+        string? direction
+    )
+    {
+        if (string.IsNullOrWhiteSpace(field))
+        {
+            return (null, null);
+        }
+
+        var normalizedField = BoardCardSort.NormalizeField(field);
+        if (normalizedField == BoardCardSort.Manual)
+        {
+            return (null, null);
+        }
+
+        return (normalizedField, BoardCardSort.NormalizeDirection(normalizedField, direction));
+    }
 
     public static int NormalizeInitialColumnCardLimit(int? limit)
     {
@@ -111,7 +132,9 @@ public sealed record BoardFeatureSettingsDto(
             AnalyticsView: false,
             PromptForResolutionOnDone: false,
             ResolutionOptions: null,
-            InitialColumnCardLimit: DefaultInitialColumnCardLimit
+            InitialColumnCardLimit: DefaultInitialColumnCardLimit,
+            DefaultCardSortField: null,
+            DefaultCardSortDirection: null
         );
 }
 
@@ -126,6 +149,12 @@ public static class BoardFeatureSettingsSerializer
             return null;
         }
 
+        var (defaultSortField, defaultSortDirection) =
+            BoardFeatureSettingsDto.NormalizeDefaultCardSort(
+                settings.DefaultCardSortField,
+                settings.DefaultCardSortDirection
+            );
+
         var sanitized = settings with
         {
             ResolutionOptions = settings.ResolutionOptions is not null
@@ -134,6 +163,8 @@ public static class BoardFeatureSettingsSerializer
             InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
                 settings.InitialColumnCardLimit
             ),
+            DefaultCardSortField = defaultSortField,
+            DefaultCardSortDirection = defaultSortDirection,
         };
 
         return JsonSerializer.Serialize(sanitized, JsonOptions);
@@ -152,6 +183,12 @@ public static class BoardFeatureSettingsSerializer
                 JsonSerializer.Deserialize<BoardFeatureSettingsDto>(json, JsonOptions)
                 ?? BoardFeatureSettingsDto.FullDefault;
 
+            var (defaultSortField, defaultSortDirection) =
+                BoardFeatureSettingsDto.NormalizeDefaultCardSort(
+                    parsed.DefaultCardSortField,
+                    parsed.DefaultCardSortDirection
+                );
+
             return parsed with
             {
                 ResolutionOptions = parsed.ResolutionOptions is not null
@@ -160,6 +197,8 @@ public static class BoardFeatureSettingsSerializer
                 InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
                     parsed.InitialColumnCardLimit
                 ),
+                DefaultCardSortField = defaultSortField,
+                DefaultCardSortDirection = defaultSortDirection,
             };
         }
         catch (JsonException)

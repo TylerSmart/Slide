@@ -274,6 +274,43 @@
             </mat-select>
           </mat-form-field>
         </div>
+
+        <div class="default-sort-row">
+          <mat-form-field
+            appearance="outline"
+            class="grow-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>Default board card sort</mat-label>
+            <mat-select
+              [value]="currentDefaultSortField()"
+              (selectionChange)="setDefaultSortField($event.value)"
+              data-testid="default-card-sort-field-select"
+            >
+              @for (opt of defaultSortOptions(); track opt.field) {
+                <mat-option [value]="opt.field">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (currentDefaultSortField() !== 'manual') {
+            <mat-form-field
+              appearance="outline"
+              class="grow-field compact-mat-field"
+              subscriptSizing="dynamic"
+            >
+              <mat-label>Default sort direction</mat-label>
+              <mat-select
+                [value]="currentDefaultSortDirection()"
+                (selectionChange)="setDefaultSortDirection($event.value)"
+                data-testid="default-card-sort-direction-select"
+              >
+                <mat-option value="asc">{{ currentDefaultSortOption().ascLabel }}</mat-option>
+                <mat-option value="desc">{{ currentDefaultSortOption().descLabel }}</mat-option>
+              </mat-select>
+            </mat-form-field>
+          }
+        </div>
       </section>
     </mat-dialog-content>
 

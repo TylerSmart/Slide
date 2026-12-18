@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -19,6 +19,8 @@ import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardBackgroundType,
   BoardBackgroundTypes,
+  BoardCardSortDirection,
+  BoardCardSortField,
   BoardDetailDto,
   BoardFeatureSettingsDto,
   BoardFolderDto,
@@ -37,10 +39,21 @@ import {
   resolveBoardFeatures,
   resolveResolutionOptions,
 } from '../../../core/utils/board-features';
+import {
+  BOARD_CARD_SORT_OPTIONS,
+  BoardCardSortOption,
+  defaultBoardSortDirection,
+  getBoardSortOption,
+  normalizeBoardSortDirection,
+  normalizeBoardSortField,
+} from '../../../core/utils/board-sort';
 
 type BooleanBoardFeatureKey = Exclude<
   keyof BoardFeatureSettingsDto,
-  'resolutionOptions' | 'initialColumnCardLimit'
+  | 'resolutionOptions'
+  | 'initialColumnCardLimit'
+  | 'defaultCardSortField'
+  | 'defaultCardSortDirection'
 >;
 
 export interface BoardDialogData {
@@ -182,10 +195,69 @@ export class BoardDialogComponent {
     }
   }
 
+  protected readonly defaultSortOptions = computed<readonly BoardCardSortOption[]>(() => {
+    const settings = this.featureSettings();
+    return BOARD_CARD_SORT_OPTIONS.filter((opt) => !opt.featureFlag || settings[opt.featureFlag]);
+  });
+
   protected toggleFeature(key: BooleanBoardFeatureKey, checked: boolean): void {
+    this.featureSettings.update((current) => {
+      const updated: BoardFeatureSettingsDto = {
+        ...current,
+        [key]: checked,
+      };
+      if (!checked) {
+        const activeField = normalizeBoardSortField(updated.defaultCardSortField);
+        const activeOption = getBoardSortOption(activeField);
+        if (activeOption.featureFlag === key) {
+          return {
+            ...updated,
+            defaultCardSortField: null,
+            defaultCardSortDirection: null,
+          };
+        }
+      }
+      return updated;
+    });
+  }
+
+  protected currentDefaultSortField(): BoardCardSortField {
+    return normalizeBoardSortField(this.featureSettings().defaultCardSortField);
+  }
+
+  protected currentDefaultSortOption(): BoardCardSortOption {
+    return getBoardSortOption(this.currentDefaultSortField());
+  }
+
+  protected currentDefaultSortDirection(): BoardCardSortDirection {
+    const field = this.currentDefaultSortField();
+    return normalizeBoardSortDirection(field, this.featureSettings().defaultCardSortDirection);
+  }
+
+  protected setDefaultSortField(field: BoardCardSortField): void {
+    if (field === 'manual') {
+      this.featureSettings.update((current) => ({
+        ...current,
+        defaultCardSortField: null,
+        defaultCardSortDirection: null,
+      }));
+      return;
+    }
     this.featureSettings.update((current) => ({
       ...current,
-      [key]: checked,
+      defaultCardSortField: field,
+      defaultCardSortDirection: defaultBoardSortDirection(field),
+    }));
+  }
+
+  protected setDefaultSortDirection(direction: BoardCardSortDirection): void {
+    const field = this.currentDefaultSortField();
+    if (field === 'manual') {
+      return;
+    }
+    this.featureSettings.update((current) => ({
+      ...current,
+      defaultCardSortDirection: normalizeBoardSortDirection(field, direction),
     }));
   }
 

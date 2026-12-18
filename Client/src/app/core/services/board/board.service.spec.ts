@@ -111,10 +111,10 @@ describe('BoardService', () => {
     await expect(deletePromise).resolves.toBeNull();
   });
 
-  it('passes stage card limit query params to GET /api/boards/{boardId} when requested', async () => {
-    const promise = firstValueFrom(service.getBoard('b-1', false, true, 10));
+  it('passes stage card limit and sort query params to GET /api/boards/{boardId} when requested', async () => {
+    const promise = firstValueFrom(service.getBoard('b-1', false, true, 10, 'dueDate', 'asc'));
     const req = httpMock.expectOne(
-      '/api/boards/b-1?includeArchivedCards=false&applyStageCardLimit=true&stageCardLimit=10',
+      '/api/boards/b-1?includeArchivedCards=false&applyStageCardLimit=true&stageCardLimit=10&sortBy=dueDate&sortDir=asc',
     );
     expect(req.request.method).toBe('GET');
     req.flush(mockBoardDetail);

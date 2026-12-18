@@ -667,6 +667,23 @@ internal static partial class KanbanAccessHelper
         return MapCardDetail(card);
     }
 
+    public static CardSortKey ToCardSortKey(Card card) =>
+        new(
+            card.Id,
+            card.ColumnId,
+            card.SwimlaneId,
+            card.Position,
+            card.CardNumber,
+            card.Title,
+            card.Priority,
+            card.DueDate,
+            card.StoryPoints,
+            card.CreatedAt,
+            card.ModifiedAt,
+            card.ColumnEnteredAt,
+            card.IsArchived
+        );
+
     public static Task<BoardDetailDto> LoadBoardDetailAsync(
         AppDbContext dbContext,
         Guid userId,
@@ -681,6 +698,29 @@ internal static partial class KanbanAccessHelper
             includeArchivedCards,
             applyStageCardLimit: false,
             stageCardLimitOverride: null,
+            sortBy: null,
+            sortDir: null,
+            cancellationToken
+        );
+
+    public static Task<BoardDetailDto> LoadBoardDetailAsync(
+        AppDbContext dbContext,
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards,
+        bool applyStageCardLimit,
+        int? stageCardLimitOverride = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        LoadBoardDetailAsync(
+            dbContext,
+            userId,
+            boardId,
+            includeArchivedCards,
+            applyStageCardLimit,
+            stageCardLimitOverride,
+            sortBy: null,
+            sortDir: null,
             cancellationToken
         );
 
@@ -690,7 +730,9 @@ internal static partial class KanbanAccessHelper
         Guid boardId,
         bool includeArchivedCards,
         bool applyStageCardLimit,
-        int? stageCardLimitOverride = null,
+        int? stageCardLimitOverride,
+        string? sortBy,
+        string? sortDir,
         CancellationToken cancellationToken = default
     )
     {
@@ -730,6 +772,15 @@ internal static partial class KanbanAccessHelper
             ?? throw new NotFoundException($"Board '{boardId}' was not found.");
 
         var featureSettings = BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson);
+        var rawSortField = !string.IsNullOrWhiteSpace(sortBy)
+            ? sortBy
+            : featureSettings.DefaultCardSortField;
+        var rawSortDir = !string.IsNullOrWhiteSpace(sortBy)
+            ? sortDir
+            : featureSettings.DefaultCardSortDirection;
+        var effectiveSortField = BoardCardSort.NormalizeField(rawSortField);
+        var effectiveSortDir = BoardCardSort.NormalizeDirection(effectiveSortField, rawSortDir);
+
         var activeColumns = board
             .Columns.Where(c => !c.IsArchived)
             .OrderBy(c => c.Position, StringComparer.Ordinal)
@@ -744,15 +795,42 @@ internal static partial class KanbanAccessHelper
             );
         }
 
-        var projectedCards = await projectedCardsQuery
+        var rawProjectedCards = await projectedCardsQuery
             .Select(c => new
             {
                 c.Id,
                 c.ColumnId,
+                c.SwimlaneId,
                 c.Position,
+                c.CardNumber,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.StoryPoints,
+                c.CreatedAt,
+                c.ModifiedAt,
+                c.ColumnEnteredAt,
                 c.IsArchived,
             })
             .ToListAsync(cancellationToken);
+
+        var projectedCards = rawProjectedCards
+            .Select(c => new CardSortKey(
+                c.Id,
+                c.ColumnId,
+                c.SwimlaneId,
+                c.Position,
+                c.CardNumber,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.StoryPoints,
+                c.CreatedAt,
+                c.ModifiedAt,
+                c.ColumnEnteredAt,
+                c.IsArchived
+            ))
+            .ToList();
 
         var columnCardCounts = activeColumns.ToDictionary(col => col.Id, _ => 0);
         foreach (var item in projectedCards)
@@ -793,9 +871,13 @@ internal static partial class KanbanAccessHelper
                     continue;
                 }
 
-                var activeInGroup = group
-                    .Where(c => !c.IsArchived)
-                    .OrderBy(c => c.Position, StringComparer.Ordinal)
+                var activeInGroup = BoardCardSort
+                    .OrderCards(
+                        group.Where(c => !c.IsArchived),
+                        c => c,
+                        effectiveSortField,
+                        effectiveSortDir
+                    )
                     .Take(effectiveLimit)
                     .Select(c => c.Id);
                 selectedCardIds.AddRange(activeInGroup);
@@ -863,8 +945,8 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
-        var mappedCards = cards
-            .OrderBy(c => c.Position, StringComparer.Ordinal)
+        var mappedCards = BoardCardSort
+            .OrderCards(cards, ToCardSortKey, effectiveSortField, effectiveSortDir)
             .Select(MapCardSummary)
             .ToList();
 

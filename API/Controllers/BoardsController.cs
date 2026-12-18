@@ -33,6 +33,8 @@ public sealed class BoardsController(IBoardService boardService) : KanbanControl
         [FromQuery] bool includeArchivedCards = false,
         [FromQuery] bool applyStageCardLimit = false,
         [FromQuery] int? stageCardLimit = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortDir = null,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
@@ -43,6 +45,8 @@ public sealed class BoardsController(IBoardService boardService) : KanbanControl
                     includeArchivedCards,
                     applyStageCardLimit,
                     stageCardLimit,
+                    sortBy,
+                    sortDir,
                     cancellationToken
                 )
             )

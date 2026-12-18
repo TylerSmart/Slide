@@ -221,6 +221,19 @@ public sealed record ColumnCardsPageDto(
     bool HasMore
 );
 
+public sealed record ApplyBoardSortOrderRequest(
+    [Required, MaxLength(32)] string SortField,
+    [MaxLength(8)] string? SortDirection = null,
+    IReadOnlyList<Guid>? ColumnIds = null
+);
+
+public sealed record ApplyBoardSortOrderResultDto(
+    int UpdatedCardCount,
+    int UpdatedColumnCount,
+    string SortField,
+    string SortDirection
+);
+
 public sealed record MoveCardRequest(
     [Required] Guid TargetColumnId,
     Guid? TargetSwimlaneId = null,

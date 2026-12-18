@@ -333,6 +333,19 @@ export interface ColumnCardsPageDto {
   readonly hasMore: boolean;
 }
 
+export interface ApplyBoardSortOrderRequest {
+  readonly sortField: string;
+  readonly sortDirection?: string | null;
+  readonly columnIds?: readonly string[] | null;
+}
+
+export interface ApplyBoardSortOrderResultDto {
+  readonly updatedCardCount: number;
+  readonly updatedColumnCount: number;
+  readonly sortField: string;
+  readonly sortDirection: string;
+}
+
 export interface MoveCardRequest {
   readonly targetColumnId: string;
   readonly targetSwimlaneId?: string | null;

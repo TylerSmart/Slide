@@ -2,7 +2,10 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
+import { BoardCardSortDirection, BoardCardSortField } from '../../models/board.models';
 import {
+  ApplyBoardSortOrderRequest,
+  ApplyBoardSortOrderResultDto,
   BulkCardActionRequest,
   BulkCardActionResultDto,
   CardChecklistDto,
@@ -45,12 +48,30 @@ export class CardService {
     columnIds: readonly string[],
     skip = 0,
     take = 20,
+    sortBy?: BoardCardSortField | null,
+    sortDir?: BoardCardSortDirection | null,
   ): Observable<ColumnCardsPageDto> {
     let params = new HttpParams().set('skip', String(skip)).set('take', String(take));
     for (const columnId of columnIds) {
       params = params.append('columnIds', columnId);
     }
+    if (sortBy) {
+      params = params.set('sortBy', sortBy);
+      if (sortDir) {
+        params = params.set('sortDir', sortDir);
+      }
+    }
     return this.http.get<ColumnCardsPageDto>(apiUrl(`/boards/${boardId}/cards`), { params });
+  }
+
+  applyBoardSortOrder(
+    boardId: string,
+    request: ApplyBoardSortOrderRequest,
+  ): Observable<ApplyBoardSortOrderResultDto> {
+    return this.http.post<ApplyBoardSortOrderResultDto>(
+      apiUrl(`/boards/${boardId}/cards/apply-sort`),
+      request,
+    );
   }
 
   createCard(boardId: string, request: CreateCardRequest): Observable<CardDetailDto> {

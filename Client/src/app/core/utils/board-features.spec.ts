@@ -111,4 +111,26 @@ describe('board-features utilities', () => {
       }),
     ).toBe(5);
   });
+
+  it('resolveBoardFeatures normalizes defaultCardSortField and defaultCardSortDirection', () => {
+    const manual = resolveBoardFeatures({
+      featureSettings: {
+        ...DEFAULT_BOARD_FEATURES,
+        defaultCardSortField: 'manual',
+        defaultCardSortDirection: 'desc',
+      },
+    });
+    expect(manual.defaultCardSortField).toBeNull();
+    expect(manual.defaultCardSortDirection).toBeNull();
+
+    const due = resolveBoardFeatures({
+      featureSettings: {
+        ...DEFAULT_BOARD_FEATURES,
+        defaultCardSortField: 'dueDate',
+        defaultCardSortDirection: null,
+      },
+    });
+    expect(due.defaultCardSortField).toBe('dueDate');
+    expect(due.defaultCardSortDirection).toBe('asc');
+  });
 });

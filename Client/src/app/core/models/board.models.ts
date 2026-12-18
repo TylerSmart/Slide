@@ -89,6 +89,19 @@ export const CardRecurrenceModes = {
   FixedSchedule: 1 as CardRecurrenceMode,
 } as const;
 
+export type BoardCardSortField =
+  | 'manual'
+  | 'createdAt'
+  | 'dueDate'
+  | 'modifiedAt'
+  | 'priority'
+  | 'title'
+  | 'cardKey'
+  | 'inColumn'
+  | 'storyPoints';
+
+export type BoardCardSortDirection = 'asc' | 'desc';
+
 export interface BoardFeatureSettingsDto {
   readonly priority: boolean;
   readonly storyPoints: boolean;
@@ -112,6 +125,8 @@ export interface BoardFeatureSettingsDto {
   readonly promptForResolutionOnDone?: boolean;
   readonly resolutionOptions?: readonly string[] | null;
   readonly initialColumnCardLimit?: number | null;
+  readonly defaultCardSortField?: BoardCardSortField | null;
+  readonly defaultCardSortDirection?: BoardCardSortDirection | null;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;

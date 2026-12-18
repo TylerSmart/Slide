@@ -98,12 +98,33 @@ public sealed class CardService(
             .ToList();
     }
 
-    public async Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
+    public Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
         Guid userId,
         Guid boardId,
         IReadOnlyList<Guid> columnIds,
         int skip = 0,
         int take = 20,
+        CancellationToken cancellationToken = default
+    ) =>
+        ListColumnCardsPageAsync(
+            userId,
+            boardId,
+            columnIds,
+            skip,
+            take,
+            sortBy: null,
+            sortDir: null,
+            cancellationToken
+        );
+
+    public async Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
+        Guid userId,
+        Guid boardId,
+        IReadOnlyList<Guid> columnIds,
+        int skip,
+        int take,
+        string? sortBy,
+        string? sortDir,
         CancellationToken cancellationToken = default
     )
     {
@@ -140,17 +161,52 @@ public sealed class CardService(
         var normalizedSkip = Math.Max(0, skip);
         var normalizedTake = Math.Clamp(take, 1, 200);
 
-        var orderedMeta = (
-            await dbContext
-                .Cards.AsNoTracking()
-                .Where(c =>
-                    c.BoardId == boardId && !c.IsArchived && distinctColIds.Contains(c.ColumnId)
-                )
-                .Select(c => new { c.Id, c.Position })
-                .ToListAsync(cancellationToken)
-        )
-            .OrderBy(c => c.Position, StringComparer.Ordinal)
-            .ToList();
+        var rawMeta = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c =>
+                c.BoardId == boardId && !c.IsArchived && distinctColIds.Contains(c.ColumnId)
+            )
+            .Select(c => new
+            {
+                c.Id,
+                c.ColumnId,
+                c.SwimlaneId,
+                c.Position,
+                c.CardNumber,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.StoryPoints,
+                c.CreatedAt,
+                c.ModifiedAt,
+                c.ColumnEnteredAt,
+                c.IsArchived,
+            })
+            .ToListAsync(cancellationToken);
+
+        var normField = BoardCardSort.NormalizeField(sortBy);
+        var normDir = BoardCardSort.NormalizeDirection(normField, sortDir);
+
+        var orderedMeta = BoardCardSort.OrderCards(
+            rawMeta,
+            c => new CardSortKey(
+                c.Id,
+                c.ColumnId,
+                c.SwimlaneId,
+                c.Position,
+                c.CardNumber,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.StoryPoints,
+                c.CreatedAt,
+                c.ModifiedAt,
+                c.ColumnEnteredAt,
+                c.IsArchived
+            ),
+            normField,
+            normDir
+        );
 
         var totalCount = orderedMeta.Count;
         var pageIds = orderedMeta
@@ -159,17 +215,17 @@ public sealed class CardService(
             .Select(c => c.Id)
             .ToList();
 
-        var pageCards =
+        var loadedCards =
             pageIds.Count == 0
                 ? []
-                : (
-                    await LoadCardSummaryQuery(asNoTracking: true)
-                        .Where(c => pageIds.Contains(c.Id))
-                        .ToListAsync(cancellationToken)
-                )
-                    .OrderBy(c => c.Position, StringComparer.Ordinal)
-                    .Select(KanbanAccessHelper.MapCardSummary)
-                    .ToList();
+                : await LoadCardSummaryQuery(asNoTracking: true)
+                    .Where(c => pageIds.Contains(c.Id))
+                    .ToListAsync(cancellationToken);
+
+        var pageCards = BoardCardSort
+            .OrderCards(loadedCards, KanbanAccessHelper.ToCardSortKey, normField, normDir)
+            .Select(KanbanAccessHelper.MapCardSummary)
+            .ToList();
 
         var hasMore = normalizedSkip + pageCards.Count < totalCount;
         return new ColumnCardsPageDto(
@@ -178,6 +234,124 @@ public sealed class CardService(
             normalizedSkip,
             normalizedTake,
             hasMore
+        );
+    }
+
+    public async Task<ApplyBoardSortOrderResultDto> ApplyBoardSortOrderAsync(
+        Guid userId,
+        Guid boardId,
+        ApplyBoardSortOrderRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var normField = BoardCardSort.NormalizeField(request.SortField);
+        var normDir = BoardCardSort.NormalizeDirection(normField, request.SortDirection);
+        if (normField == BoardCardSort.Manual)
+        {
+            throw new DomainValidationException(
+                "Select a sort field other than manual to apply as manual order.",
+                "Invalid sort field"
+            );
+        }
+
+        List<Guid> targetColIds;
+        if (request.ColumnIds is { Count: > 0 })
+        {
+            targetColIds = request.ColumnIds.Where(id => id != Guid.Empty).Distinct().ToList();
+            if (targetColIds.Count == 0)
+            {
+                throw new DomainValidationException(
+                    "At least one column ID must be provided.",
+                    "Invalid column filter"
+                );
+            }
+
+            var validCount = await dbContext.BoardColumns.CountAsync(
+                c => c.BoardId == boardId && !c.IsArchived && targetColIds.Contains(c.Id),
+                cancellationToken
+            );
+            if (validCount != targetColIds.Count)
+            {
+                throw new DomainValidationException(
+                    "One or more columns were not found on this board.",
+                    "Invalid column filter"
+                );
+            }
+        }
+        else
+        {
+            targetColIds = await dbContext
+                .BoardColumns.AsNoTracking()
+                .Where(c => c.BoardId == boardId && !c.IsArchived)
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+        }
+
+        var cards =
+            targetColIds.Count == 0
+                ? []
+                : await dbContext
+                    .Cards.Where(c =>
+                        c.BoardId == boardId && !c.IsArchived && targetColIds.Contains(c.ColumnId)
+                    )
+                    .ToListAsync(cancellationToken);
+
+        var updatedCardCount = 0;
+        var updatedColumnIds = new HashSet<Guid>();
+
+        foreach (var group in cards.GroupBy(c => (c.ColumnId, c.SwimlaneId)))
+        {
+            var sorted = BoardCardSort.OrderCards(
+                group,
+                KanbanAccessHelper.ToCardSortKey,
+                normField,
+                normDir
+            );
+            if (sorted.Count == 0)
+            {
+                continue;
+            }
+
+            var keys = FractionalIndex.GenerateNKeysBetween(null, null, sorted.Count);
+            for (var i = 0; i < sorted.Count; i++)
+            {
+                sorted[i].Position = keys[i];
+            }
+
+            updatedCardCount += sorted.Count;
+            updatedColumnIds.Add(group.Key.ColumnId);
+        }
+
+        if (updatedCardCount > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await KanbanAccessHelper.NotifyBoardEventAsync(
+                dbContext,
+                realtimeNotifier,
+                boardId,
+                BoardRealtimeEvents.BoardUpdated,
+                boardId,
+                userId,
+                includePublicShare: true,
+                detail: $"Sorted by {normField} ({normDir})",
+                cancellationToken
+            );
+        }
+
+        return new ApplyBoardSortOrderResultDto(
+            updatedCardCount,
+            updatedColumnIds.Count,
+            normField,
+            normDir
         );
     }
 

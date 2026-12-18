@@ -810,6 +810,86 @@
             </mat-menu>
 
             <div class="filter-bar-right">
+              @if (viewMode() === 'board') {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="toolbar-chip-btn compact-btn"
+                  [class.active-view-btn]="isBoardSorted()"
+                  [matMenuTriggerFor]="boardSortMenu"
+                  [matTooltip]="
+                    isBoardSorted()
+                      ? 'Sorted by ' +
+                        activeBoardSortOption().label +
+                        ' (' +
+                        activeBoardSortDirectionLabel() +
+                        ')'
+                      : 'Sort cards in columns'
+                  "
+                  data-testid="board-sort-btn"
+                >
+                  <mat-icon>
+                    {{
+                      isBoardSorted()
+                        ? boardSortDirection() === 'asc'
+                          ? 'arrow_upward'
+                          : 'arrow_downward'
+                        : 'swap_vert'
+                    }}
+                  </mat-icon>
+                  <span>{{ isBoardSorted() ? activeBoardSortOption().shortLabel : 'Sort' }}</span>
+                </button>
+                <mat-menu #boardSortMenu="matMenu" class="board-sort-menu">
+                  @for (opt of availableBoardSortOptions(); track opt.field) {
+                    <button
+                      mat-menu-item
+                      type="button"
+                      [class.is-selected-sort]="boardSortField() === opt.field"
+                      (click)="selectBoardSort(opt.field)"
+                      [attr.data-testid]="'board-sort-option-' + opt.field"
+                    >
+                      <mat-icon>{{ opt.icon }}</mat-icon>
+                      <span class="board-sort-option-row">
+                        <span class="board-sort-option-label">{{ opt.label }}</span>
+                        @if (boardSortField() === opt.field) {
+                          <span class="board-sort-option-meta">
+                            {{
+                              opt.field === 'manual' ? 'Active' : activeBoardSortDirectionLabel()
+                            }}
+                          </span>
+                        }
+                      </span>
+                    </button>
+                  }
+                  @if (isBoardSorted()) {
+                    <div class="board-sort-menu-divider" role="separator"></div>
+                    <button
+                      mat-menu-item
+                      type="button"
+                      (click)="toggleBoardSortDirection()"
+                      data-testid="board-sort-toggle-dir-btn"
+                    >
+                      <mat-icon>
+                        {{ boardSortDirection() === 'asc' ? 'arrow_upward' : 'arrow_downward' }}
+                      </mat-icon>
+                      <span>{{ activeBoardSortDirectionLabel() }} (Flip)</span>
+                    </button>
+                    @if (canEdit()) {
+                      <button
+                        mat-menu-item
+                        type="button"
+                        [disabled]="applyingBoardSort()"
+                        (click)="applyBoardSortAsManualOrder()"
+                        data-testid="board-sort-apply-manual-btn"
+                      >
+                        <mat-icon>playlist_add_check</mat-icon>
+                        <span>Apply as manual order</span>
+                      </button>
+                    }
+                  }
+                </mat-menu>
+              }
+
               @if (viewMode() === 'board' && hasToggleableBacklogColumn()) {
                 <button
                   mat-stroked-button
@@ -1348,6 +1428,7 @@
                       class="card-drop-zone"
                       cdkDropList
                       [cdkDropListData]="dropTarget(col.id)"
+                      [cdkDropListSortingDisabled]="isBoardSorted()"
                       (cdkDropListDropped)="onCardDrop($event)"
                     >
                       @for (card of getBoardColumnCards(col); track card.id) {
@@ -1544,6 +1625,7 @@
                         class="card-drop-zone"
                         cdkDropList
                         [cdkDropListData]="dropTarget(col.id, row.swimlaneId, row.dynamicValue)"
+                        [cdkDropListSortingDisabled]="isBoardSorted()"
                         (cdkDropListDropped)="onCardDrop($event)"
                       >
                         @for (card of getBoardColumnCards(col, row); track card.id) {
