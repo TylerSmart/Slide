@@ -170,7 +170,7 @@
 }
 
 .mobile-focus-btn {
-  display: none;
+  display: none !important;
 }
 
 .user-name {
@@ -335,16 +335,19 @@
   }
 
   .mobile-focus-btn {
-    display: inline-flex;
+    display: inline-flex !important;
   }
 }
 
 @media (max-width: 480px) {
   .top-actions button[mat-icon-button],
   .top-actions a[mat-icon-button] {
+    --mat-icon-button-state-layer-size: 36px;
     --mdc-icon-button-state-layer-size: 36px;
     width: 36px;
     height: 36px;
-    padding: 6px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
   }
 }

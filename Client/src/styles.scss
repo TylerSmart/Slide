@@ -15,6 +15,8 @@
   border-radius: 50% !important;
   aspect-ratio: 1 / 1;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
   justify-content: center;
   gap: 0 !important;
 
@@ -306,48 +308,50 @@ mat-icon,
   }
 }
 
-.mat-mdc-icon-button.mat-mdc-button-base:not(.compact-icon-btn) {
+.mat-mdc-icon-button.mat-mdc-button-base {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  padding: 0;
+  border-radius: 50%;
+  aspect-ratio: 1 / 1;
+  line-height: 1;
+
+  &[hidden] {
+    display: none;
+  }
+
+  > .mat-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    margin: 0;
+  }
+
+  > svg,
+  > img {
+    display: block;
+    flex-shrink: 0;
+  }
+}
+
+.mat-mdc-icon-button.mat-mdc-button-base:not(.compact-icon-btn) {
   width: 44px;
   height: 44px;
   min-width: 44px;
   min-height: 44px;
-  padding: 0;
-  border-radius: 50%;
-  aspect-ratio: 1 / 1;
-  line-height: 1;
-
-  > .mat-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-  }
+  --mat-icon-button-state-layer-size: 44px;
 }
 
 .mat-mdc-icon-button.mat-mdc-button-base.compact-icon-btn {
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
   min-width: var(--compact-btn-size, 32px);
   min-height: var(--compact-btn-size, 32px);
   width: var(--compact-btn-size, 32px);
   height: var(--compact-btn-size, 32px);
-  padding: 0;
-  border-radius: 50%;
-  aspect-ratio: 1 / 1;
-  line-height: 1;
   --mat-icon-button-state-layer-size: var(--compact-btn-size, 32px);
   --mat-icon-button-touch-target-display: none;
-
-  > .mat-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    line-height: 1;
-  }
 
   .mat-mdc-button-touch-target {
     width: 100%;
