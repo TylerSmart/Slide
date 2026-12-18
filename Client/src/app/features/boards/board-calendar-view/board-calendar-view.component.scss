@@ -137,7 +137,11 @@
   background: var(--mat-sys-surface-container-low);
   color: var(--mat-sys-on-surface);
   font-size: 0.75rem;
-  cursor: grab;
+  cursor: default;
+
+  &.cdk-drag:not(.cdk-drag-disabled) {
+    cursor: grab;
+  }
 
   &.is-overdue {
     border-left-color: var(--mat-sys-error);

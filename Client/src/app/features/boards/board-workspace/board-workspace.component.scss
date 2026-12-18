@@ -661,12 +661,13 @@
   background: var(--mat-sys-surface);
   border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 80%, transparent);
   box-shadow: var(--mat-sys-level1);
-  cursor: grab;
+  cursor: default;
   transition:
     box-shadow 0.12s ease,
     border-color 0.12s ease;
 
-  &.cdk-drag {
+  &.cdk-drag:not(.cdk-drag-disabled) {
+    cursor: grab;
     user-select: none;
   }
 
@@ -686,6 +687,7 @@
   }
 
   &.cdk-drag-preview {
+    cursor: grabbing;
     box-shadow: var(--mat-sys-level4);
   }
 
