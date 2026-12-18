@@ -65,6 +65,7 @@ import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
 
 const COVER_COLORS = ['#2563eb', '#0ea5e9', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
 const DRAWER_EXPANDED_STORAGE_KEY = 'slide.cardDetail.expanded';
@@ -127,6 +128,7 @@ interface CustomFieldDraft {
     MatRippleModule,
     MatSelectModule,
     MatTooltipModule,
+    MarkdownEditorComponent,
   ],
   host: {
     '(document:keydown.escape)': 'onEscapeKey($event)',
@@ -162,7 +164,6 @@ export class CardDetailDrawerComponent {
   protected readonly isExpanded = signal<boolean>(readStoredExpandedPreference());
   protected readonly viewOnlyOverride = signal(false);
   protected readonly isEditMode = computed(() => this.canEdit() && !this.viewOnlyOverride());
-  protected readonly previewDescription = signal(false);
   protected readonly saving = signal(false);
   protected readonly busySubAction = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -302,10 +303,6 @@ export class CardDetailDrawerComponent {
     storyPoints: ['' as string | number | null],
     coverColor: [''],
   });
-
-  protected readonly descriptionPreviewHtml = computed(() =>
-    renderMarkdownPreview(this.form.controls.descriptionMarkdown.value),
-  );
 
   protected readonly viewDescriptionHtml = computed(() =>
     renderMarkdownPreview(this.card().descriptionMarkdown ?? ''),
@@ -496,7 +493,6 @@ export class CardDetailDrawerComponent {
       if (current.id !== this.lastCardId) {
         this.lastCardId = current.id;
         this.viewOnlyOverride.set(false);
-        this.previewDescription.set(false);
         this.newChildTitle.set('');
         this.newChildWorkItemTypeId.set(this.pickDefaultChildWorkTypeId(current));
       }

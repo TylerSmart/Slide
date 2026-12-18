@@ -1,0 +1,293 @@
+<div class="md-editor" [class.is-compact]="compact()" [class.is-disabled]="isDisabled()">
+  @if (label()) {
+    <div class="md-editor-label-row">
+      <span class="md-editor-label">{{ label() }}</span>
+      @if (submitHint()) {
+        <span class="md-editor-hint">{{ submitHint() }}</span>
+      }
+    </div>
+  }
+
+  <div class="md-toolbar" role="toolbar" [attr.aria-label]="(label() || 'Text') + ' formatting'">
+    <div class="md-toolbar-buttons">
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Bold (Ctrl+B)"
+        aria-label="Bold"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('bold')"
+        data-testid="md-tool-bold"
+      >
+        <mat-icon>format_bold</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Italic (Ctrl+I)"
+        aria-label="Italic"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('italic')"
+        data-testid="md-tool-italic"
+      >
+        <mat-icon>format_italic</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Strikethrough (Ctrl+Shift+X)"
+        aria-label="Strikethrough"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('strike')"
+        data-testid="md-tool-strike"
+      >
+        <mat-icon>format_strikethrough</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Inline code (Ctrl+E)"
+        aria-label="Inline code"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('code')"
+        data-testid="md-tool-code"
+      >
+        <mat-icon>code</mat-icon>
+      </button>
+
+      <span class="md-toolbar-divider" aria-hidden="true"></span>
+
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Heading"
+        aria-label="Heading"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('heading')"
+        data-testid="md-tool-heading"
+      >
+        <mat-icon>title</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Quote"
+        aria-label="Blockquote"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('quote')"
+        data-testid="md-tool-quote"
+      >
+        <mat-icon>format_quote</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Code block"
+        aria-label="Code block"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('codeBlock')"
+        data-testid="md-tool-code-block"
+      >
+        <mat-icon>data_object</mat-icon>
+      </button>
+
+      <span class="md-toolbar-divider" aria-hidden="true"></span>
+
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Bulleted list"
+        aria-label="Bulleted list"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('bulletList')"
+        data-testid="md-tool-bullet-list"
+      >
+        <mat-icon>format_list_bulleted</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Numbered list"
+        aria-label="Numbered list"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('orderedList')"
+        data-testid="md-tool-ordered-list"
+      >
+        <mat-icon>format_list_numbered</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Checklist"
+        aria-label="Checklist"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('checklist')"
+        data-testid="md-tool-checklist"
+      >
+        <mat-icon>checklist</mat-icon>
+      </button>
+
+      <span class="md-toolbar-divider" aria-hidden="true"></span>
+
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Insert link (Ctrl+K)"
+        aria-label="Insert link"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('link')"
+        data-testid="md-tool-link"
+      >
+        <mat-icon>link</mat-icon>
+      </button>
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn md-tool-btn"
+        [disabled]="isDisabled() || mode() === 'preview'"
+        matTooltip="Horizontal divider"
+        aria-label="Horizontal divider"
+        (mousedown)="$event.preventDefault()"
+        (click)="applyAction('divider')"
+        data-testid="md-tool-divider"
+      >
+        <mat-icon>horizontal_rule</mat-icon>
+      </button>
+    </div>
+
+    <mat-button-toggle-group
+      class="md-mode-group"
+      [value]="mode()"
+      [disabled]="isDisabled()"
+      hideSingleSelectionIndicator="true"
+      (change)="setMode($event.value)"
+      [attr.aria-label]="(label() || 'Text') + ' editor mode'"
+    >
+      <mat-button-toggle value="rich" data-testid="md-mode-rich">Rich</mat-button-toggle>
+      <mat-button-toggle value="markdown" data-testid="md-mode-markdown"
+        >Markdown</mat-button-toggle
+      >
+      <mat-button-toggle value="preview" data-testid="md-mode-preview">Preview</mat-button-toggle>
+    </mat-button-toggle-group>
+  </div>
+
+  @if (linkBarOpen()) {
+    <div class="md-link-bar" data-testid="md-link-bar">
+      <input
+        type="text"
+        class="md-link-input"
+        [value]="linkTextDraft()"
+        (input)="linkTextDraft.set($any($event.target).value)"
+        (keydown)="onLinkBarKeydown($event)"
+        placeholder="Link text (optional)"
+        aria-label="Link text"
+        data-testid="md-link-text-input"
+      />
+      <input
+        #linkUrlInput
+        type="url"
+        class="md-link-input md-link-url"
+        [value]="linkUrlDraft()"
+        (input)="linkUrlDraft.set($any($event.target).value); linkError.set(null)"
+        (keydown)="onLinkBarKeydown($event)"
+        placeholder="https://example.com"
+        aria-label="Link URL"
+        data-testid="md-link-url-input"
+      />
+      <div class="md-link-bar-actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          class="md-link-confirm-btn"
+          (keydown.escape)="onLinkBarKeydown($event)"
+          (click)="confirmInsertLink()"
+          data-testid="md-link-insert-btn"
+        >
+          Insert
+        </button>
+        <button
+          mat-button
+          type="button"
+          (keydown.escape)="onLinkBarKeydown($event)"
+          (click)="closeLinkBar(true)"
+          data-testid="md-link-cancel-btn"
+        >
+          Cancel
+        </button>
+      </div>
+      @if (linkError()) {
+        <span class="md-link-error" data-testid="md-link-error">{{ linkError() }}</span>
+      }
+    </div>
+  }
+
+  <div class="md-surface-wrap">
+    @if (mode() === 'rich') {
+      <div
+        #richSurface
+        class="md-rich-surface markdown-preview"
+        [attr.contenteditable]="isDisabled() ? 'false' : 'true'"
+        [attr.tabindex]="isDisabled() ? -1 : 0"
+        role="textbox"
+        aria-multiline="true"
+        [attr.aria-label]="label() || placeholder()"
+        [attr.data-placeholder]="placeholder()"
+        [attr.data-testid]="inputTestId() || 'md-rich-surface'"
+        [style.min-height]="minHeightPx()"
+        (input)="onRichInput()"
+        (click)="onRichClick($event)"
+        (paste)="onRichPaste($event)"
+        (keydown)="onEditorKeydown($event)"
+        (blur)="onEditorBlur()"
+      ></div>
+    } @else if (mode() === 'markdown') {
+      <textarea
+        #markdownTextarea
+        class="md-markdown-textarea"
+        [rows]="minRows()"
+        [attr.maxlength]="maxLength()"
+        [disabled]="isDisabled()"
+        [value]="value()"
+        [placeholder]="placeholder()"
+        [attr.aria-label]="(label() || placeholder()) + ' (Markdown)'"
+        [attr.data-testid]="inputTestId() || 'md-markdown-textarea'"
+        [style.min-height]="minHeightPx()"
+        (input)="onMarkdownInput($any($event.target).value)"
+        (keydown)="onEditorKeydown($event)"
+        (blur)="onEditorBlur()"
+      ></textarea>
+    } @else {
+      <div
+        class="md-preview-surface markdown-preview"
+        [style.min-height]="minHeightPx()"
+        [innerHTML]="
+          previewHtml() || '<p class=&quot;md-preview-empty&quot;>Nothing to preview yet.</p>'
+        "
+        data-testid="md-preview-surface"
+      ></div>
+    }
+  </div>
+</div>
