@@ -110,16 +110,28 @@
       <section class="columns-section">
         <div class="section-head">
           <span class="field-label">Columns &amp; Mapped Workflow Statuses</span>
-          <button
-            mat-stroked-button
-            type="button"
-            class="compact-btn"
-            (click)="addColumn()"
-            data-testid="sub-board-add-col-btn"
-          >
-            <mat-icon>add</mat-icon>
-            <span>Add Column</span>
-          </button>
+          <div class="section-actions">
+            <button
+              mat-button
+              type="button"
+              class="compact-btn"
+              (click)="syncColumnsToAllowedStatuses()"
+              data-testid="sub-board-sync-statuses-btn"
+            >
+              <mat-icon>sync</mat-icon>
+              <span>Match Allowed Statuses</span>
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="addColumn()"
+              data-testid="sub-board-add-col-btn"
+            >
+              <mat-icon>add</mat-icon>
+              <span>Add Column</span>
+            </button>
+          </div>
         </div>
 
         <div class="columns-builder-list">

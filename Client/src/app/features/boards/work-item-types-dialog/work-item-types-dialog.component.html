@@ -119,9 +119,9 @@
                 <mat-form-field appearance="outline" class="hierarchy-field">
                   <mat-label>Hierarchy</mat-label>
                   <mat-select formControlName="hierarchyLevel" data-testid="wit-hierarchy-select">
-                    <mat-option [value]="0">Standard (Story / Task / Bug)</mat-option>
-                    <mat-option [value]="1">Epic (Parent Container)</mat-option>
-                    <mat-option [value]="2">Portfolio / Initiative (level 2)</mat-option>
+                    <mat-option [value]="0">Level 0 — Task / Sub-item (leaf)</mat-option>
+                    <mat-option [value]="1">Level 1 — Parent / Story / Epic</mat-option>
+                    <mat-option [value]="2">Level 2 — Top-level / Epic / Portfolio</mat-option>
                   </mat-select>
                 </mat-form-field>
               </div>
@@ -241,14 +241,122 @@
             </p>
 
             <div class="statuses-list">
-              @for (status of statuses(); track status.id) {
-                <div class="status-row">
-                  <span
-                    class="status-dot"
-                    [style.background-color]="status.color || '#2563eb'"
-                  ></span>
-                  <span class="status-title">{{ status.title }}</span>
-                  <span class="stage-pill">{{ stageLabel(status.stage) }}</span>
+              @for (status of statuses(); track status.id; let idx = $index) {
+                <div
+                  class="status-row"
+                  data-testid="wit-status-row"
+                  [attr.data-status-title]="status.title"
+                >
+                  @if (editingStatusId() === status.id) {
+                    <mat-form-field
+                      appearance="outline"
+                      class="grow-field compact-mat-field"
+                      subscriptSizing="dynamic"
+                    >
+                      <mat-label>Status title</mat-label>
+                      <input
+                        matInput
+                        [value]="editStatusTitle()"
+                        (input)="editStatusTitle.set($any($event.target).value)"
+                        (keydown.enter)="$event.preventDefault(); saveEditStatus(status)"
+                        data-testid="wit-edit-status-title-input"
+                      />
+                    </mat-form-field>
+                    <mat-form-field
+                      appearance="outline"
+                      class="stage-field compact-mat-field"
+                      subscriptSizing="dynamic"
+                    >
+                      <mat-label>Category</mat-label>
+                      <mat-select
+                        [value]="editStatusStage()"
+                        (selectionChange)="editStatusStage.set($event.value)"
+                      >
+                        @for (stage of stageOptions; track stage.value) {
+                          <mat-option [value]="stage.value">{{ stage.label }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="button"
+                      class="compact-btn"
+                      [disabled]="savingStatus() || !editStatusTitle().trim()"
+                      (click)="saveEditStatus(status)"
+                      data-testid="wit-save-status-btn"
+                    >
+                      Save
+                    </button>
+                    <button
+                      mat-button
+                      type="button"
+                      class="compact-btn"
+                      [disabled]="savingStatus()"
+                      (click)="cancelEditStatus()"
+                    >
+                      Cancel
+                    </button>
+                  } @else {
+                    <span
+                      class="status-dot"
+                      [style.background-color]="status.color || '#2563eb'"
+                    ></span>
+                    <span class="status-title">{{ status.title }}</span>
+                    <span class="stage-pill">{{ stageLabel(status.stage) }}</span>
+                    @if (canManage) {
+                      <div class="status-row-actions">
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn"
+                          [disabled]="savingStatus() || idx === 0"
+                          (click)="moveWorkflowStatus(idx, -1)"
+                          [attr.aria-label]="'Move ' + status.title + ' up'"
+                          matTooltip="Move up"
+                          data-testid="wit-status-up-btn"
+                        >
+                          <mat-icon>arrow_upward</mat-icon>
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn"
+                          [disabled]="savingStatus() || idx === statuses().length - 1"
+                          (click)="moveWorkflowStatus(idx, 1)"
+                          [attr.aria-label]="'Move ' + status.title + ' down'"
+                          matTooltip="Move down"
+                          data-testid="wit-status-down-btn"
+                        >
+                          <mat-icon>arrow_downward</mat-icon>
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn"
+                          [disabled]="savingStatus()"
+                          (click)="startEditStatus(status)"
+                          [attr.aria-label]="'Edit ' + status.title"
+                          matTooltip="Rename or change category"
+                          data-testid="wit-status-edit-btn"
+                        >
+                          <mat-icon>edit</mat-icon>
+                        </button>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          class="compact-icon-btn"
+                          [disabled]="savingStatus() || statuses().length <= 1"
+                          (click)="archiveWorkflowStatus(status)"
+                          [attr.aria-label]="'Archive ' + status.title"
+                          matTooltip="Archive status"
+                          data-testid="wit-status-archive-btn"
+                        >
+                          <mat-icon>archive</mat-icon>
+                        </button>
+                      </div>
+                    }
+                  }
                 </div>
               }
             </div>

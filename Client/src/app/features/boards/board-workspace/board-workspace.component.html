@@ -932,6 +932,12 @@
               @for (col of orderedColumns(); track col.id) {
                 <button
                   mat-menu-item
+                  [disabled]="!canBulkMoveToColumn(col.id)"
+                  [matTooltip]="
+                    canBulkMoveToColumn(col.id)
+                      ? ''
+                      : 'Not allowed for all selected work item types'
+                  "
                   (click)="runBulkMove(col.id)"
                   [attr.data-testid]="'bulk-move-col-' + col.title"
                 >

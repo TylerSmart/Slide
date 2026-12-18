@@ -115,4 +115,60 @@ describe('ProjectBoardDialogComponent', () => {
     );
     expect(mockDialogRef.close).toHaveBeenCalledWith({ board: created });
   });
+
+  it('auto-matches columns to allowed statuses when scoping a new board to a restricted type', async () => {
+    await TestBed.resetTestingModule()
+      .configureTestingModule({
+        imports: [ProjectBoardDialogComponent],
+        providers: [
+          { provide: MatDialogRef, useValue: mockDialogRef },
+          {
+            provide: MAT_DIALOG_DATA,
+            useValue: {
+              boardId: 'b-1',
+              statuses: [
+                ...statuses,
+                { ...statuses[0], id: 'c-2', title: 'To Do', position: 'W' },
+                { ...statuses[0], id: 'c-3', title: 'Done', position: 'X' },
+              ],
+              workItemTypes: [
+                {
+                  id: 'wit-epic',
+                  boardId: 'b-1',
+                  name: 'Epic',
+                  icon: 'bolt',
+                  color: '#9333ea',
+                  description: null,
+                  hierarchyLevel: 2,
+                  isDefault: false,
+                  position: '7',
+                  allowedStatusIds: ['c-1', 'c-3'],
+                },
+                types[0],
+              ],
+            },
+          },
+          { provide: ProjectWorkflowService, useValue: mockWorkflowService },
+        ],
+      })
+      .compileComponents();
+
+    const scopedFixture = TestBed.createComponent(ProjectBoardDialogComponent);
+    scopedFixture.detectChanges();
+
+    expect(
+      scopedFixture.nativeElement.querySelectorAll('[data-testid="sub-board-column-row"]').length,
+    ).toBe(3);
+
+    const epicChip = scopedFixture.nativeElement.querySelector(
+      '[data-testid="sub-board-type-chip"][data-type-name="Epic"]',
+    ) as HTMLElement;
+    (epicChip.querySelector<HTMLButtonElement>('button') ?? epicChip).click();
+    scopedFixture.detectChanges();
+
+    const colTitles = Array.from(
+      scopedFixture.nativeElement.querySelectorAll('[data-testid="sub-board-col-title-input"]'),
+    ).map((el) => (el as HTMLInputElement).value);
+    expect(colTitles).toEqual(['Backlog', 'Done']);
+  });
 });

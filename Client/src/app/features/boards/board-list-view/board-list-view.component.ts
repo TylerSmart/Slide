@@ -21,11 +21,13 @@ import { MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
+  BoardColumnDto,
   BoardCustomFieldDto,
   BoardDetailDto,
   CardPriorities,
   CardPriority,
   CustomFieldTypes,
+  WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
@@ -106,9 +108,19 @@ export class BoardListViewComponent {
     { value: CardPriorities.Urgent, label: 'Urgent' },
   ];
 
-  protected readonly orderedColumns = computed(() =>
-    [...this.board().columns].sort((a, b) => compareOrdinal(a.position, b.position)),
+  protected readonly orderedColumns = computed<readonly BoardColumnDto[]>(() =>
+    [...this.board().columns]
+      .filter((c) => !c.isArchived)
+      .sort((a, b) => compareOrdinal(a.position, b.position)),
   );
+
+  protected readonly workItemTypeLookup = computed(() => {
+    const map = new Map<string, WorkItemTypeDto>();
+    for (const wit of this.board().workItemTypes ?? []) {
+      map.set(wit.id, wit);
+    }
+    return map;
+  });
 
   protected readonly columnOrderMap = computed(() => {
     const map = new Map<string, { title: string; index: number }>();
@@ -268,7 +280,18 @@ export class BoardListViewComponent {
   }
 
   protected columnTitle(columnId: string): string {
-    return this.columnOrderMap().get(columnId)?.title ?? 'Unknown';
+    return this.board().columns.find((c) => c.id === columnId)?.title ?? 'Unknown';
+  }
+
+  protected allowedColumnsForCard(card: CardSummaryDto): readonly BoardColumnDto[] {
+    const cols = this.orderedColumns();
+    const wit = card.workItemTypeId ? this.workItemTypeLookup().get(card.workItemTypeId) : null;
+    if (!wit || wit.allowedStatusIds.length === 0) {
+      return cols;
+    }
+    const allowedSet = new Set(wit.allowedStatusIds);
+    const filtered = cols.filter((c) => allowedSet.has(c.id) || c.id === card.columnId);
+    return filtered.length > 0 ? filtered : cols;
   }
 
   protected priorityColor(priority: CardPriority): string {

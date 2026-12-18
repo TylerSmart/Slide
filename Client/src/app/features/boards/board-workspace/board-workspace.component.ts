@@ -1763,6 +1763,25 @@ export class BoardWorkspaceComponent implements OnInit {
     }
   }
 
+  protected canBulkMoveToColumn(columnId: string): boolean {
+    const selectedIds = this.selectedCardIds();
+    const current = this.board();
+    if (!current || selectedIds.size === 0) {
+      return true;
+    }
+    const typeLookup = this.workItemTypeLookup();
+    for (const card of current.cards) {
+      if (!selectedIds.has(card.id) || card.columnId === columnId) {
+        continue;
+      }
+      const wit = card.workItemTypeId ? typeLookup.get(card.workItemTypeId) : null;
+      if (wit && wit.allowedStatusIds.length > 0 && !wit.allowedStatusIds.includes(columnId)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   protected runBulkMove(targetColumnId: string): void {
     this.executeBulkAction({
       cardIds: Array.from(this.selectedCardIds()),

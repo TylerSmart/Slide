@@ -446,4 +446,48 @@ describe('BoardHierarchyViewComponent', () => {
       4,
     );
   });
+
+  it('smart-defaults 3-tier child work item types (level 2 -> level 1 -> level 0)', async () => {
+    const threeTierTypes: WorkItemTypeDto[] = [
+      { ...workItemTypes[0], hierarchyLevel: 2 }, // Epic level 2
+      { ...workItemTypes[1], hierarchyLevel: 1 }, // Story level 1
+      { ...workItemTypes[2], hierarchyLevel: 0 }, // Task level 0
+    ];
+    fixture.componentRef.setInput('board', { ...mockBoard, workItemTypes: threeTierTypes });
+    fixture.componentRef.setInput('cards', [
+      { ...epic1, workItemTypeHierarchyLevel: 2 },
+      { ...story2, workItemTypeHierarchyLevel: 1 },
+    ]);
+    fixture.componentRef.setInput('allCards', [
+      { ...epic1, workItemTypeHierarchyLevel: 2 },
+      { ...story2, workItemTypeHierarchyLevel: 1 },
+    ]);
+    fixture.detectChanges();
+
+    // Child under level-2 Epic -> defaults to level-1 Story
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="tree-add-child-btn"][data-parent-key="CORE-1"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="tree-composer-type-select"]')?.textContent,
+    ).toContain('Story');
+
+    // Child under level-1 Story -> defaults to level-0 Task
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="tree-add-child-btn"][data-parent-key="CORE-2"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="tree-composer-type-select"]')?.textContent,
+    ).toContain('Task');
+  });
 });
