@@ -270,8 +270,10 @@ export class CreateCardDialogComponent {
         title: trimmedTitle,
         descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
         priority: this.features.priority ? raw.priority : CardPriorities.None,
-        startDate: this.features.dates ? toMiddayUtcIso(raw.startDate) : null,
-        dueDate: this.features.dates ? toMiddayUtcIso(raw.dueDate) : null,
+        startDate:
+          this.features.dates && !this.isChoreDialog ? toMiddayUtcIso(raw.startDate) : null,
+        dueDate:
+          this.features.dates || this.features.recurrence ? toMiddayUtcIso(raw.dueDate) : null,
         storyPoints,
         labelIds: this.features.labels && raw.labelIds.length > 0 ? raw.labelIds : undefined,
         assigneeIds:

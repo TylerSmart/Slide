@@ -56,6 +56,7 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.AreEqual("Chore", board.WorkItemTypes[0].Name);
         Assert.IsNotNull(board.FeatureSettings);
         Assert.AreEqual(BoardFeatureSettingsDto.MinimalChores, board.FeatureSettings);
+        Assert.IsTrue(board.FeatureSettings.Dates);
         Assert.IsTrue(board.FeatureSettings.Labels);
         Assert.IsTrue(board.FeatureSettings.Assignees);
         Assert.IsFalse(board.FeatureSettings.PromptForResolutionOnDone);
@@ -79,7 +80,7 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         var updatedFeatures = BoardFeatureSettingsDto.MinimalChores with
         {
             Checklists = true,
-            Dates = true,
+            Priority = true,
         };
         var updateResp = await _ownerClient.PutAsJsonAsync(
             $"/api/boards/{board.Id}",
@@ -189,12 +190,11 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.IsTrue(moved.NextRequeueAt.Value > DateTimeOffset.UtcNow.AddDays(6));
 
         // Process due requeues 8 days in the future
+        var requeueRunAt = DateTimeOffset.UtcNow.AddDays(8);
         using (var scope = _factory.Services.CreateScope())
         {
             var cardService = scope.ServiceProvider.GetRequiredService<ICardService>();
-            var processed = await cardService.ProcessDueCardRequeuesAsync(
-                DateTimeOffset.UtcNow.AddDays(8)
-            );
+            var processed = await cardService.ProcessDueCardRequeuesAsync(requeueRunAt);
             Assert.AreEqual(1, processed);
 
             // Second run must NOT spawn duplicates from the completed historical card
@@ -238,9 +238,14 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.HasCount(1, recreatedDetail.Checklists);
         Assert.IsFalse(recreatedDetail.Checklists[0].Items[0].IsCompleted);
         Assert.AreEqual(CardRecurrenceFrequency.Weekly, recreatedDetail.RecurrenceFrequency);
-        Assert.IsTrue(
-            recreatedDetail.Activities.Any(a => a.EventType == CardActivityType.Requeued)
+        Assert.AreEqual(
+            CardRecurrenceHelper.CalculateRequeuedDueDate(requeueRunAt),
+            recreatedDetail.DueDate
         );
+        var recreatedActivity = recreatedDetail.Activities.Single(a =>
+            a.EventType == CardActivityType.Requeued
+        );
+        Assert.Contains("(due ", recreatedActivity.Summary);
     }
 
     [TestMethod]
@@ -302,17 +307,25 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
 
+        var beforeManualRequeue = DateTimeOffset.UtcNow;
         var requeueResp = await _ownerClient.PostAsJsonAsync(
             $"/api/boards/{board.Id}/cards/{created.Id}/requeue",
             new { }
         );
         Assert.AreEqual(HttpStatusCode.OK, requeueResp.StatusCode);
+        var afterManualRequeue = DateTimeOffset.UtcNow;
         var requeuedCard = await requeueResp.Content.ReadFromJsonAsync<CardDetailDto>();
         Assert.IsNotNull(requeuedCard);
         Assert.AreNotEqual(created.Id, requeuedCard.Id);
         Assert.AreNotEqual(created.CardKey, requeuedCard.CardKey);
         Assert.AreEqual(todoCol.Id, requeuedCard.ColumnId);
         Assert.IsNull(requeuedCard.CompletedAt);
+        Assert.IsNotNull(requeuedCard.DueDate);
+        Assert.AreEqual(12, requeuedCard.DueDate.Value.Hour);
+        Assert.AreEqual(TimeSpan.Zero, requeuedCard.DueDate.Value.Offset);
+        var minDue = CardRecurrenceHelper.CalculateRequeuedDueDate(beforeManualRequeue);
+        var maxDue = CardRecurrenceHelper.CalculateRequeuedDueDate(afterManualRequeue);
+        Assert.IsTrue(requeuedCard.DueDate.Value == minDue || requeuedCard.DueDate.Value == maxDue);
         Assert.IsNotNull(requeuedCard.NextRequeueAt);
         Assert.IsNotNull(requeuedCard.LastRequeuedAt);
         Assert.HasCount(0, requeuedCard.Assignees);

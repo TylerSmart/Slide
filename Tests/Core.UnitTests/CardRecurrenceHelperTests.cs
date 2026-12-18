@@ -173,6 +173,7 @@ public sealed class CardRecurrenceHelperTests
             BoardFeatureSettingsSerializer.Deserialize(fullJson)
         );
         Assert.IsTrue(BoardFeatureSettingsDto.FullDefault.PromptForResolutionOnDone);
+        Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Dates);
         Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Labels);
         Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Assignees);
         Assert.IsFalse(BoardFeatureSettingsDto.MinimalChores.PromptForResolutionOnDone);
@@ -229,5 +230,20 @@ public sealed class CardRecurrenceHelperTests
 
         var legacy = BoardFeatureSettingsSerializer.Deserialize("{\"priority\":true}");
         Assert.AreEqual(15, legacy.InitialColumnCardLimit);
+    }
+
+    [TestMethod]
+    public void CalculateRequeuedDueDate_SetsMiddayUtcForRequeueCalendarDay()
+    {
+        var utcRequeue = new DateTimeOffset(2026, 12, 18, 8, 15, 0, TimeSpan.Zero);
+        var expected = new DateTimeOffset(2026, 12, 18, 12, 0, 0, TimeSpan.Zero);
+        Assert.AreEqual(expected, CardRecurrenceHelper.CalculateRequeuedDueDate(utcRequeue));
+
+        // 19:00 UTC-07:00 on Dec 18 equals 02:00 UTC on Dec 19; helper anchors to the UTC calendar day at 12:00Z.
+        var offsetTimestamp = new DateTimeOffset(2026, 12, 18, 19, 0, 0, TimeSpan.FromHours(-7));
+        Assert.AreEqual(
+            new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateRequeuedDueDate(offsetTimestamp)
+        );
     }
 }

@@ -385,14 +385,28 @@ describe('BoardListViewComponent', () => {
     const headers = fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell');
     const row = fixture.nativeElement.querySelector('[data-testid="list-view-row"]') as HTMLElement;
     const cells = row.querySelectorAll('td.mat-mdc-cell');
-    expect(headers.length).toBe(6);
-    expect(cells.length).toBe(6);
+    expect(headers.length).toBe(7);
+    expect(cells.length).toBe(7);
     expect(fixture.nativeElement.querySelector('th.col-priority')).toBeNull();
-    expect(fixture.nativeElement.querySelector('th.col-due')).toBeNull();
+    expect(fixture.nativeElement.querySelector('th.col-due')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('th.col-age')).toBeNull();
     expect(fixture.nativeElement.querySelector('th.col-assignees')).toBeTruthy();
     const repeatBadge = row.querySelector('[data-testid="list-recurrence-badge"]') as HTMLElement;
     expect(repeatBadge).toBeTruthy();
     expect(repeatBadge.textContent).toContain('Weekly');
+
+    // Legacy Chores board (dates=false) shows Due column only when at least one card has a dueDate
+    fixture.componentRef.setInput('board', {
+      ...choresBoard,
+      featureSettings: { ...MINIMAL_CHORES_FEATURES, dates: false },
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell').length).toBe(6);
+    expect(fixture.nativeElement.querySelector('th.col-due')).toBeNull();
+
+    fixture.componentRef.setInput('cards', [{ ...choreCard, dueDate: '2026-12-18T12:00:00.000Z' }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell').length).toBe(7);
+    expect(fixture.nativeElement.querySelector('th.col-due')).toBeTruthy();
   });
 });

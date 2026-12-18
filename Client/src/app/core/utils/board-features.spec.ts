@@ -34,6 +34,7 @@ describe('board-features utilities', () => {
   it('provides expected presets for chores and simple tasks', () => {
     expect(DEFAULT_BOARD_FEATURES.promptForResolutionOnDone).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.recurrence).toBe(true);
+    expect(MINIMAL_CHORES_FEATURES.dates).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.activity).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.labels).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.assignees).toBe(true);

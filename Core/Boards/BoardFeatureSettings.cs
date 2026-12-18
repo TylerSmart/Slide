@@ -113,7 +113,7 @@ public sealed record BoardFeatureSettingsDto(
         new(
             Priority: false,
             StoryPoints: false,
-            Dates: false,
+            Dates: true,
             CoverBanner: false,
             Labels: true,
             Assignees: true,
