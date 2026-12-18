@@ -216,12 +216,26 @@
 
           <mat-form-field appearance="outline">
             <mat-label>Start date</mat-label>
-            <input matInput type="date" formControlName="startDate" />
+            <input
+              matInput
+              [matDatepicker]="startDatePicker"
+              formControlName="startDate"
+              data-testid="drawer-start-date-input"
+            />
+            <mat-datepicker-toggle matIconSuffix [for]="startDatePicker"></mat-datepicker-toggle>
+            <mat-datepicker #startDatePicker></mat-datepicker>
           </mat-form-field>
 
           <mat-form-field appearance="outline">
             <mat-label>Due date</mat-label>
-            <input matInput type="date" formControlName="dueDate" />
+            <input
+              matInput
+              [matDatepicker]="dueDatePicker"
+              formControlName="dueDate"
+              data-testid="drawer-due-date-input"
+            />
+            <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker"></mat-datepicker-toggle>
+            <mat-datepicker #dueDatePicker></mat-datepicker>
           </mat-form-field>
         </div>
 
@@ -570,11 +584,13 @@
                   <mat-label>{{ field.name }}</mat-label>
                   <input
                     matInput
-                    type="date"
-                    [value]="fieldDrafts()[field.id]?.dateValue ?? ''"
-                    (input)="setFieldDate(field.id, $any($event.target).value)"
+                    [matDatepicker]="cfDatePicker"
+                    [value]="fieldDrafts()[field.id]?.dateValue ?? null"
+                    (dateChange)="setFieldDate(field.id, $event.value)"
                     [attr.data-testid]="'cf-input-' + field.name"
                   />
+                  <mat-datepicker-toggle matIconSuffix [for]="cfDatePicker"></mat-datepicker-toggle>
+                  <mat-datepicker #cfDatePicker></mat-datepicker>
                 </mat-form-field>
               } @else {
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
