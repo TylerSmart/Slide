@@ -73,6 +73,9 @@
             [attr.data-date]="day.isoDate"
           >
             <div class="day-header">
+              @if (day.isToday) {
+                <span class="today-label" data-testid="calendar-today-badge">Today</span>
+              }
               <span class="day-number">{{ day.dayNumber }}</span>
             </div>
 

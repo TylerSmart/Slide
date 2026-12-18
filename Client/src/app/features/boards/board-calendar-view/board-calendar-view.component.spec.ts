@@ -105,6 +105,17 @@ describe('BoardCalendarViewComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('CAL-1');
     expect(fixture.nativeElement.querySelectorAll('.calendar-day-cell').length).toBe(42);
 
+    const now = new Date();
+    const localTodayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayCellMonth = fixture.nativeElement.querySelector(
+      `[data-testid="calendar-day-${localTodayIso}"]`,
+    ) as HTMLElement;
+    expect(todayCellMonth).toBeTruthy();
+    expect(todayCellMonth.classList.contains('is-today')).toBe(true);
+    expect(
+      todayCellMonth.querySelector('[data-testid="calendar-today-badge"]')?.textContent?.trim(),
+    ).toBe('Today');
+
     const weekBtn = fixture.nativeElement.querySelector(
       '[data-testid="calendar-mode-week"]',
     ) as HTMLButtonElement;
@@ -112,5 +123,12 @@ describe('BoardCalendarViewComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelectorAll('.calendar-day-cell').length).toBe(7);
+    const todayCellWeek = fixture.nativeElement.querySelector(
+      `[data-testid="calendar-day-${localTodayIso}"]`,
+    ) as HTMLElement;
+    expect(todayCellWeek.classList.contains('is-today')).toBe(true);
+    expect(
+      todayCellWeek.querySelector('[data-testid="calendar-today-badge"]')?.textContent?.trim(),
+    ).toBe('Today');
   });
 });
