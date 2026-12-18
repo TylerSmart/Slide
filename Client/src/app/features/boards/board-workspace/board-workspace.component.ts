@@ -44,8 +44,6 @@ import {
   CardPriorities,
   CardPriority,
   CardRecurrenceFrequencies,
-  CardRecurrenceFrequency,
-  CardRecurrenceMode,
   CardRecurrenceModes,
   ColumnStages,
   CustomFieldTypes,
@@ -68,8 +66,6 @@ import { SavedViewService } from '../../../core/services/saved-view/saved-view.s
 import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
 import {
-  CARD_RECURRENCE_MODE_OPTIONS,
-  CARD_RECURRENCE_OPTIONS,
   COLUMN_LOAD_MORE_BATCH_SIZE,
   formatRecurrenceCadence,
   formatRequeueCountdown,
@@ -144,6 +140,11 @@ import {
 } from '../card-resolution-dialog/card-resolution-dialog.component';
 import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-drawer.component';
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
+import {
+  CreateCardDialogComponent,
+  CreateCardDialogData,
+  CreateCardDialogResult,
+} from '../create-card-dialog/create-card-dialog.component';
 import { CustomFieldManagerDialogComponent } from '../custom-field-manager-dialog/custom-field-manager-dialog.component';
 import { LabelManagerDialogComponent } from '../label-manager-dialog/label-manager-dialog.component';
 import {
@@ -383,28 +384,11 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected readonly showArchivePanel = signal(false);
   protected readonly archivedCards = signal<CardSummaryDto[]>([]);
-  protected readonly quickAddTargetKey = signal<string | null>(null);
-  protected readonly quickAddTitle = signal('');
-  protected readonly quickAddWorkTypeId = signal<string | null>(null);
-  protected readonly quickAddLabelIds = signal<string[]>([]);
-  protected readonly quickAddDescription = signal('');
-  protected readonly quickAddShowDescription = signal(false);
-  protected readonly quickAddRecurrenceFrequency = signal<CardRecurrenceFrequency>(
-    CardRecurrenceFrequencies.None,
-  );
-  protected readonly quickAddRecurrenceIntervalDays = signal(7);
-  protected readonly quickAddRecurrenceMode = signal<CardRecurrenceMode>(
-    CardRecurrenceModes.AfterCompletion,
-  );
-  protected readonly quickAddBusy = signal(false);
   protected readonly treeCreateBusy = signal(false);
 
   protected readonly cardDensityConstants = CardDensities;
   protected readonly columnStageConstants = ColumnStages;
   protected readonly cardPriorityConstants = CardPriorities;
-  protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
-  protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
-  protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
 
   protected readonly features = computed(() => resolveBoardFeatures(this.board()));
 
@@ -1173,7 +1157,6 @@ export class BoardWorkspaceComponent implements OnInit {
     this.mobileSidebarOpen.set(false);
     const cols = [...subBoard.columns].sort((a, b) => compareOrdinal(a.position, b.position));
     this.mobileActiveColumnId.set(cols[0]?.id ?? null);
-    this.cancelQuickAdd();
   }
 
   protected selectViewMode(mode: BoardViewMode): void {
@@ -1272,12 +1255,12 @@ export class BoardWorkspaceComponent implements OnInit {
       this.hierarchyView()?.openRootComposer();
       return;
     }
-    this.viewMode.set('board');
-    const targetCol = this.activeMobileColumn() ?? this.visibleBoardColumns()[0];
-    if (targetCol) {
-      this.mobileActiveColumnId.set(targetCol.id);
-      this.openQuickAdd(targetCol);
-    }
+    const activeCol = this.activeMobileColumn();
+    const targetCol =
+      activeCol && this.canCreateInBoardColumn(activeCol)
+        ? activeCol
+        : this.firstCreatableBoardColumn();
+    this.openCreateCardDialog(targetCol);
   }
 
   protected toggleBacklogColumn(): void {
@@ -1655,23 +1638,19 @@ export class BoardWorkspaceComponent implements OnInit {
     return this.resolveTargetStatusForCard(dragging, col).statusId === null;
   }
 
-  protected quickAddTypesForColumn(col: ProjectBoardColumnDto): readonly WorkItemTypeDto[] {
-    const permitted = this.boardPermittedWorkTypes();
-    if (permitted.length === 0) {
-      return [];
+  protected canCreateInBoardColumn(col: ProjectBoardColumnDto): boolean {
+    if (!this.canEdit()) {
+      return false;
     }
-    const colStatuses = new Set(col.mappedStatusIds);
-    return permitted.filter(
-      (wit) =>
-        wit.allowedStatusIds.length === 0 ||
-        wit.allowedStatusIds.some((sid) => colStatuses.has(sid)),
-    );
+    const lookup = this.statusColumnLookup();
+    return col.mappedStatusIds.some((sid) => {
+      const statusCol = lookup.get(sid);
+      return statusCol && !statusCol.isArchived && statusCol.stage !== ColumnStages.Done;
+    });
   }
 
-  protected selectedQuickAddWorkType(col: ProjectBoardColumnDto): WorkItemTypeDto | null {
-    const id = this.quickAddWorkTypeId();
-    const allowed = this.quickAddTypesForColumn(col);
-    return (id ? allowed.find((t) => t.id === id) : null) ?? allowed[0] ?? null;
+  private firstCreatableBoardColumn(): ProjectBoardColumnDto | null {
+    return this.visibleBoardColumns().find((c) => this.canCreateInBoardColumn(c)) ?? null;
   }
 
   protected openShareDialog(): void {
@@ -1831,6 +1810,56 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected priorityIcon(priority: CardPriority): string {
     return PRIORITY_ICONS[priority];
+  }
+
+  protected cardBlockedTooltip(card: CardSummaryDto): string {
+    if (card.activeBlockerCount === 1) {
+      return 'Blocked by 1 open dependency';
+    }
+    if (card.activeBlockerCount > 1) {
+      return `Blocked by ${card.activeBlockerCount} open dependencies`;
+    }
+    return 'Blocked by an open dependency';
+  }
+
+  protected cardDueDateTooltip(card: CardSummaryDto, col?: ProjectBoardColumnDto): string {
+    if (!card.dueDate) {
+      return '';
+    }
+    const formatted = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(card.dueDate));
+    return this.isCardOverdue(card, col) ? `Due ${formatted} (Overdue)` : `Due ${formatted}`;
+  }
+
+  protected cardChecklistTooltip(card: CardSummaryDto): string {
+    const noun = card.checklistItemCount === 1 ? 'item' : 'items';
+    return `Checklist: ${card.completedChecklistItemCount} of ${card.checklistItemCount} ${noun} completed`;
+  }
+
+  protected cardCommentsTooltip(card: CardSummaryDto): string {
+    return card.commentCount === 1 ? '1 comment' : `${card.commentCount} comments`;
+  }
+
+  protected cardStoryPointsTooltip(card: CardSummaryDto): string {
+    if (card.storyPoints === null) {
+      return '';
+    }
+    return card.storyPoints === 1 ? '1 story point' : `${card.storyPoints} story points`;
+  }
+
+  protected cardTrackedTimeTooltip(card: CardSummaryDto): string {
+    return `Time tracked: ${this.formatDuration(card.totalTrackedSeconds)}`;
+  }
+
+  protected cardPriorityTooltip(priority: CardPriority): string {
+    return `Priority: ${this.priorityLabel(priority)}`;
+  }
+
+  protected cardAssigneeTooltip(username: string): string {
+    return `Assigned to ${username}`;
   }
 
   protected cardLabels(card: CardSummaryDto): BoardLabelDto[] {
@@ -2779,12 +2808,8 @@ export class BoardWorkspaceComponent implements OnInit {
     } else if (event.key === '5') {
       this.selectViewMode('tree');
     } else if (event.key === 'n' && this.canEdit()) {
-      const firstCol = this.visibleBoardColumns()[0];
-      if (firstCol) {
-        event.preventDefault();
-        this.viewMode.set('board');
-        this.openQuickAdd(firstCol);
-      }
+      event.preventDefault();
+      this.openCreateCardDialog(this.firstCreatableBoardColumn());
     } else if (event.key === '/') {
       event.preventDefault();
       const input = document.querySelector(
@@ -2822,138 +2847,80 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
-  protected quickAddKey(columnId: string, swimlaneId: string | null = null): string {
-    return `${columnId}:${swimlaneId ?? 'none'}`;
-  }
-
-  protected openQuickAdd(col: ProjectBoardColumnDto, swimlaneId: string | null = null): void {
-    if (!this.canEdit()) {
+  protected openCreateCardDialog(col?: ProjectBoardColumnDto | null, row?: SwimlaneRowView): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
       return;
     }
-    this.quickAddTargetKey.set(this.quickAddKey(col.id, swimlaneId));
-    this.quickAddTitle.set('');
-    this.quickAddLabelIds.set([]);
-    this.quickAddDescription.set('');
-    this.quickAddShowDescription.set(false);
-    this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
-    this.quickAddRecurrenceIntervalDays.set(7);
-    this.quickAddRecurrenceMode.set(CardRecurrenceModes.AfterCompletion);
-    const allowedTypes = this.quickAddTypesForColumn(col);
-    const defaultType =
-      allowedTypes.find((t) => t.isDefault) ??
-      (allowedTypes.length === 1 ? allowedTypes[0] : allowedTypes[0]) ??
+
+    const statusLookup = this.statusColumnLookup();
+    const resolveNonDoneStatusId = (boardCol?: ProjectBoardColumnDto | null): string | null =>
+      boardCol?.mappedStatusIds.find((sid) => {
+        const s = statusLookup.get(sid);
+        return s && !s.isArchived && s.stage !== ColumnStages.Done;
+      }) ?? null;
+
+    const initialColumnId =
+      resolveNonDoneStatusId(col) ??
+      resolveNonDoneStatusId(this.firstCreatableBoardColumn()) ??
+      current.columns
+        .filter((c) => !c.isArchived && c.stage !== ColumnStages.Done)
+        .sort((a, b) => compareOrdinal(a.position, b.position))[0]?.id ??
       null;
-    this.quickAddWorkTypeId.set(defaultType?.id ?? null);
-  }
 
-  protected cancelQuickAdd(): void {
-    this.quickAddTargetKey.set(null);
-    this.quickAddTitle.set('');
-    this.quickAddWorkTypeId.set(null);
-    this.quickAddLabelIds.set([]);
-    this.quickAddDescription.set('');
-    this.quickAddShowDescription.set(false);
-    this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
-    this.quickAddRecurrenceIntervalDays.set(7);
-    this.quickAddRecurrenceMode.set(CardRecurrenceModes.AfterCompletion);
-  }
-
-  protected submitQuickAdd(col: ProjectBoardColumnDto, row?: SwimlaneRowView): void {
-    const current = this.board();
-    const title = this.quickAddTitle().trim();
-    if (!current || !title || this.quickAddBusy()) {
+    if (!initialColumnId) {
+      this.snackBar.open('No open (non-Done) column is available to create items.', 'Close', {
+        duration: 3500,
+      });
       return;
     }
 
     const mode = this.groupBy();
-    const swimlaneId = mode === 'custom' ? (row?.swimlaneId ?? null) : null;
-    const priority =
+    const initialSwimlaneId = mode === 'custom' ? (row?.swimlaneId ?? null) : null;
+    const initialPriority =
       mode === 'priority' && typeof row?.dynamicValue === 'number'
         ? (row.dynamicValue as CardPriority)
-        : CardPriorities.None;
-    const assigneeIds =
+        : null;
+    const initialAssigneeIds =
       mode === 'assignee' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
-    const mergedLabelIds = Array.from(
-      new Set([
-        ...(mode === 'label' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : []),
-        ...(this.features().labels ? this.quickAddLabelIds() : []),
-      ]),
-    );
-    const labelIds = mergedLabelIds.length > 0 ? mergedLabelIds : undefined;
-    const parentCardId =
-      mode === 'epic' && typeof row?.dynamicValue === 'string' ? row.dynamicValue : undefined;
+    const initialLabelIds =
+      mode === 'label' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
+    const initialParentCardId =
+      mode === 'epic' && typeof row?.dynamicValue === 'string' ? row.dynamicValue : null;
+    const initialWorkItemTypeId =
+      mode === 'workType' && typeof row?.dynamicValue === 'string' ? row.dynamicValue : null;
 
-    let chosenTypeId =
-      mode === 'workType' && typeof row?.dynamicValue === 'string'
-        ? row.dynamicValue
-        : this.quickAddWorkTypeId();
-    const chosenType = chosenTypeId ? this.workItemTypeLookup().get(chosenTypeId) : null;
-    if (!chosenType && chosenTypeId) {
-      chosenTypeId = null;
-    }
+    const ref = this.dialog.open<
+      CreateCardDialogComponent,
+      CreateCardDialogData,
+      CreateCardDialogResult | undefined
+    >(CreateCardDialogComponent, {
+      width: '620px',
+      maxWidth: '94vw',
+      data: {
+        board: current,
+        activeSubBoard: this.activeSubBoard(),
+        initialColumnId,
+        initialSwimlaneId,
+        initialPriority,
+        initialAssigneeIds,
+        initialLabelIds,
+        initialParentCardId,
+        initialWorkItemTypeId,
+      },
+    });
 
-    let resolvedStatusId = col.mappedStatusIds[0] ?? '';
-    if (chosenType && chosenType.allowedStatusIds.length > 0) {
-      const allowedSet = new Set(chosenType.allowedStatusIds);
-      const valid = col.mappedStatusIds.find((sid) => allowedSet.has(sid));
-      if (!valid) {
-        this.snackBar.open(
-          `${chosenType.name} cannot be created in column "${col.title}".`,
-          'Close',
-          { duration: 3500 },
-        );
-        return;
+    ref.afterClosed().subscribe((result) => {
+      const count = result?.createdCards?.length ?? 0;
+      if (count > 0) {
+        this.loadBoard(current.id, this.loadedCardKey, true);
+        const msg =
+          count === 1
+            ? `Created ${result!.createdCards[0].cardKey}`
+            : `Created ${count} work items`;
+        this.snackBar.open(msg, 'Close', { duration: 2500 });
       }
-      resolvedStatusId = valid;
-    }
-
-    if (!resolvedStatusId) {
-      return;
-    }
-
-    const descriptionMarkdown = this.quickAddDescription().trim() || null;
-    const recFreq = this.features().recurrence
-      ? this.quickAddRecurrenceFrequency()
-      : CardRecurrenceFrequencies.None;
-    const rawInterval = Number(this.quickAddRecurrenceIntervalDays());
-    const recIntervalDays =
-      Number.isFinite(rawInterval) && rawInterval >= 1
-        ? Math.min(3650, Math.round(rawInterval))
-        : 7;
-
-    this.quickAddBusy.set(true);
-    this.cardService
-      .createCard(current.id, {
-        columnId: resolvedStatusId,
-        swimlaneId,
-        title,
-        descriptionMarkdown,
-        priority,
-        assigneeIds,
-        labelIds,
-        ...(chosenTypeId ? { workItemTypeId: chosenTypeId } : {}),
-        ...(parentCardId ? { parentCardId } : {}),
-        ...(recFreq !== CardRecurrenceFrequencies.None
-          ? {
-              recurrenceFrequency: recFreq,
-              recurrenceIntervalDays: recIntervalDays,
-              recurrenceMode: this.quickAddRecurrenceMode(),
-            }
-          : {}),
-      })
-      .subscribe({
-        next: () => {
-          this.quickAddBusy.set(false);
-          this.cancelQuickAdd();
-          this.loadBoard(current.id);
-        },
-        error: (err) => {
-          this.quickAddBusy.set(false);
-          this.snackBar.open(apiErrorMessage(err, 'Unable to create card.'), 'Close', {
-            duration: 4000,
-          });
-        },
-      });
+    });
   }
 
   protected dropTarget(

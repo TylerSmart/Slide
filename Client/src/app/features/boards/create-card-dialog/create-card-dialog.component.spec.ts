@@ -1,0 +1,340 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
+import {
+  BoardBackgroundTypes,
+  BoardDetailDto,
+  BoardRoles,
+  CardDensities,
+  CardPriorities,
+  CardRecurrenceFrequencies,
+  CardRecurrenceModes,
+  ColumnStages,
+} from '../../../core/models/board.models';
+import { CardDetailDto } from '../../../core/models/card.models';
+import { CardService } from '../../../core/services/card/card.service';
+import {
+  DEFAULT_BOARD_FEATURES,
+  MINIMAL_CHORES_FEATURES,
+} from '../../../core/utils/board-features';
+import { CreateCardDialogComponent, CreateCardDialogData } from './create-card-dialog.component';
+
+describe('CreateCardDialogComponent', () => {
+  const mockDialogRef = { close: vi.fn() };
+  const mockSnackBar = { open: vi.fn() };
+  const mockCardService = { createCard: vi.fn() };
+
+  const baseBoard: BoardDetailDto = {
+    id: 'b-1',
+    title: 'Core Platform',
+    description: null,
+    keyPrefix: 'CORE',
+    icon: 'view_kanban',
+    accentColor: '#2563eb',
+    backgroundType: BoardBackgroundTypes.Default,
+    backgroundValue: null,
+    defaultCardDensity: CardDensities.Comfortable,
+    role: BoardRoles.Owner,
+    isFavorite: false,
+    folderId: null,
+    isArchived: false,
+    archivedAt: null,
+    createdAt: '',
+    modifiedAt: '',
+    members: [
+      {
+        userId: 'u-1',
+        username: 'maya.chen',
+        role: BoardRoles.Owner,
+        isFavorite: false,
+        folderId: null,
+      },
+    ],
+    columns: [
+      {
+        id: 'col-backlog',
+        boardId: 'b-1',
+        title: 'Backlog',
+        position: '5',
+        color: '#64748b',
+        icon: null,
+        wipLimit: null,
+        enforceWipLimit: false,
+        stage: ColumnStages.Backlog,
+        isCollapsed: false,
+        isArchived: false,
+        archivedAt: null,
+      },
+      {
+        id: 'col-todo',
+        boardId: 'b-1',
+        title: 'To Do',
+        position: '7',
+        color: '#2563eb',
+        icon: null,
+        wipLimit: null,
+        enforceWipLimit: false,
+        stage: ColumnStages.Active,
+        isCollapsed: false,
+        isArchived: false,
+        archivedAt: null,
+      },
+      {
+        id: 'col-done',
+        boardId: 'b-1',
+        title: 'Done',
+        position: 'V',
+        color: '#16a34a',
+        icon: null,
+        wipLimit: null,
+        enforceWipLimit: false,
+        stage: ColumnStages.Done,
+        isCollapsed: false,
+        isArchived: false,
+        archivedAt: null,
+      },
+    ],
+    swimlanes: [],
+    labels: [
+      { id: 'lbl-1', boardId: 'b-1', name: 'Backend', color: '#2563eb' },
+      { id: 'lbl-2', boardId: 'b-1', name: 'Security', color: '#dc2626' },
+    ],
+    cards: [],
+    customFields: [],
+    savedViews: [],
+    featureSettings: DEFAULT_BOARD_FEATURES,
+    workItemTypes: [
+      {
+        id: 'wit-story',
+        boardId: 'b-1',
+        name: 'Story',
+        icon: 'bookmark',
+        color: '#16a34a',
+        description: null,
+        hierarchyLevel: 0,
+        isDefault: true,
+        position: '7',
+        allowedStatusIds: [],
+      },
+      {
+        id: 'wit-incident',
+        boardId: 'b-1',
+        name: 'Incident',
+        icon: 'crisis_alert',
+        color: '#dc2626',
+        description: null,
+        hierarchyLevel: 0,
+        isDefault: false,
+        position: 'V',
+        allowedStatusIds: ['col-todo', 'col-done'],
+      },
+    ],
+  };
+
+  const sampleCreatedCard = (num: number, title: string): CardDetailDto => ({
+    id: `card-${num}`,
+    boardId: 'b-1',
+    columnId: 'col-todo',
+    swimlaneId: null,
+    cardNumber: num,
+    cardKey: `CORE-${num}`,
+    title,
+    descriptionMarkdown: null,
+    position: 'V',
+    priority: CardPriorities.High,
+    startDate: null,
+    dueDate: null,
+    completedAt: null,
+    storyPoints: 5,
+    coverColor: null,
+    coverAttachmentId: null,
+    isArchived: false,
+    archivedAt: null,
+    labelIds: ['lbl-1'],
+    assignees: [],
+    isBlocked: false,
+    activeBlockerCount: 0,
+    createdAt: '',
+    modifiedAt: '',
+    columnEnteredAt: '',
+    customFieldValues: [],
+    totalTrackedSeconds: 0,
+    checklists: [],
+    comments: [],
+    activities: [],
+    attachments: [],
+    links: [],
+    timeEntries: [],
+  });
+
+  async function setup(data: CreateCardDialogData): Promise<{
+    fixture: ComponentFixture<CreateCardDialogComponent>;
+    component: CreateCardDialogComponent;
+  }> {
+    mockDialogRef.close.mockClear();
+    mockSnackBar.open.mockClear();
+    mockCardService.createCard.mockReset();
+
+    await TestBed.configureTestingModule({
+      imports: [CreateCardDialogComponent],
+      providers: [
+        { provide: CardService, useValue: mockCardService },
+        { provide: MatDialogRef, useValue: mockDialogRef },
+        { provide: MatSnackBar, useValue: mockSnackBar },
+        { provide: MAT_DIALOG_DATA, useValue: data },
+      ],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(CreateCardDialogComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    return { fixture, component };
+  }
+
+  it('excludes Done columns, respects work item type allowed statuses, and submits complete payload', async () => {
+    const { fixture, component } = await setup({
+      board: baseBoard,
+      initialColumnId: 'col-backlog',
+    });
+
+    // Done column must never appear in availableColumns
+    const colTitles = component['availableColumns']().map((c) => c.title);
+    expect(colTitles).toEqual(['Backlog', 'To Do']);
+
+    // Switching to Incident restricts to col-todo (still excluding col-done) and updates columnId
+    component['onWorkItemTypeChange']('wit-incident');
+    expect(component['availableColumns']().map((c) => c.title)).toEqual(['To Do']);
+    expect(component['form'].controls.columnId.value).toBe('col-todo');
+
+    const created = sampleCreatedCard(12, 'Fix incident failover');
+    mockCardService.createCard.mockReturnValue(of(created));
+
+    component['form'].patchValue({
+      title: 'Fix incident failover',
+      descriptionMarkdown: 'Investigate failover timeout',
+      priority: CardPriorities.High,
+      storyPoints: 5,
+      labelIds: ['lbl-1'],
+      assigneeIds: ['u-1'],
+      startDate: new Date(2026, 11, 18),
+      dueDate: new Date(2026, 11, 20),
+    });
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="create-card-submit-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        columnId: 'col-todo',
+        workItemTypeId: 'wit-incident',
+        title: 'Fix incident failover',
+        descriptionMarkdown: 'Investigate failover timeout',
+        priority: CardPriorities.High,
+        storyPoints: 5,
+        labelIds: ['lbl-1'],
+        assigneeIds: ['u-1'],
+        startDate: '2026-12-18T12:00:00.000Z',
+        dueDate: '2026-12-20T12:00:00.000Z',
+      }),
+    );
+    expect(mockDialogRef.close).toHaveBeenCalledWith({ createdCards: [created] });
+  });
+
+  it('hides disabled software fields on minimal chores boards and supports recurrence & labels', async () => {
+    const choresBoard: BoardDetailDto = {
+      ...baseBoard,
+      featureSettings: MINIMAL_CHORES_FEATURES,
+      labels: [{ id: 'lbl-bath', boardId: 'b-1', name: 'Master Bathroom', color: '#0ea5e9' }],
+      workItemTypes: [
+        {
+          id: 'wit-chore',
+          boardId: 'b-1',
+          name: 'Chore',
+          icon: 'cleaning_services',
+          color: '#0d9488',
+          description: null,
+          hierarchyLevel: 0,
+          isDefault: true,
+          position: '7',
+          allowedStatusIds: [],
+        },
+      ],
+    };
+
+    const { fixture, component } = await setup({
+      board: choresBoard,
+      initialColumnId: 'col-done', // Trying to pass Done should fall back to first non-Done column!
+    });
+
+    expect(component['dialogTitle']).toBe('Create Chore');
+    expect(component['form'].controls.columnId.value).toBe('col-backlog');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-priority-select"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-story-points-input"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-input"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-labels-select"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-recurrence-select"]'),
+    ).toBeTruthy();
+
+    const created = sampleCreatedCard(1, 'Scrub shower');
+    mockCardService.createCard.mockReturnValue(of(created));
+    component['form'].patchValue({
+      title: 'Scrub shower',
+      labelIds: ['lbl-bath'],
+      recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+      recurrenceMode: CardRecurrenceModes.AfterCompletion,
+    });
+    component['submit']();
+
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        columnId: 'col-backlog',
+        title: 'Scrub shower',
+        labelIds: ['lbl-bath'],
+        recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+        recurrenceMode: CardRecurrenceModes.AfterCompletion,
+      }),
+    );
+  });
+
+  it('supports Create another batch entry and returns all created cards on close', async () => {
+    const { component } = await setup({
+      board: baseBoard,
+      initialColumnId: 'col-todo',
+    });
+
+    const first = sampleCreatedCard(1, 'First chore');
+    const second = sampleCreatedCard(2, 'Second chore');
+    mockCardService.createCard.mockReturnValueOnce(of(first)).mockReturnValueOnce(of(second));
+
+    component['createAnother'].set(true);
+    component['form'].patchValue({ title: 'First chore', descriptionMarkdown: 'Details 1' });
+    component['submit']();
+
+    expect(mockDialogRef.close).not.toHaveBeenCalled();
+    expect(component['createdCount']()).toBe(1);
+    expect(component['form'].controls.title.value).toBe('');
+    expect(mockSnackBar.open).toHaveBeenCalledWith('Created CORE-1', 'Close', expect.any(Object));
+
+    component['createAnother'].set(false);
+    component['form'].patchValue({ title: 'Second chore' });
+    component['submit']();
+
+    expect(mockDialogRef.close).toHaveBeenCalledWith({ createdCards: [first, second] });
+  });
+});

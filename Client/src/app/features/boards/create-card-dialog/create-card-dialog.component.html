@@ -1,0 +1,332 @@
+<div class="dialog-shell" data-testid="create-card-dialog">
+  <div mat-dialog-title class="dialog-header">
+    <div class="title-row">
+      <div
+        class="badge-icon"
+        [style.--badge-color]="selectedWorkItemType()?.color || data.board.accentColor || '#2563eb'"
+      >
+        <mat-icon aria-hidden="true">{{ selectedWorkItemType()?.icon || 'add_task' }}</mat-icon>
+      </div>
+      <div>
+        <h2>{{ dialogTitle }}</h2>
+        <p class="subtitle">{{ data.board.title }} ({{ data.board.keyPrefix }})</p>
+      </div>
+    </div>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="submit()">
+    <mat-dialog-content class="dialog-body">
+      @if (errorMessage(); as err) {
+        <div class="dialog-error" role="alert">{{ err }}</div>
+      }
+
+      @if (nonDoneColumns.length === 0) {
+        <div class="dialog-error" role="alert">
+          No open (non-Done) status columns exist on this project to create items in.
+        </div>
+      }
+
+      <div class="form-grid-2">
+        @if (features.workItemTypes && workItemTypes.length > 1) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Work Type</mat-label>
+            <mat-select
+              formControlName="workItemTypeId"
+              (selectionChange)="onWorkItemTypeChange($event.value)"
+              data-testid="create-card-type-select"
+            >
+              @if (selectedWorkItemType(); as selectedWit) {
+                <mat-select-trigger>
+                  <span class="mat-select-type-option">
+                    <mat-icon [style.color]="selectedWit.color" aria-hidden="true">
+                      {{ selectedWit.icon }}
+                    </mat-icon>
+                    <span>{{ selectedWit.name }}</span>
+                  </span>
+                </mat-select-trigger>
+              }
+              @for (wit of workItemTypes; track wit.id) {
+                <mat-option [value]="wit.id">
+                  <span class="mat-select-type-option">
+                    <mat-icon [style.color]="wit.color" aria-hidden="true">
+                      {{ wit.icon }}
+                    </mat-icon>
+                    <span>{{ wit.name }}</span>
+                  </span>
+                </mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          [class.span-full]="!features.workItemTypes || workItemTypes.length <= 1"
+        >
+          <mat-label>Status / Column</mat-label>
+          <mat-select formControlName="columnId" required data-testid="create-card-column-select">
+            @for (col of availableColumns(); track col.id) {
+              <mat-option [value]="col.id">
+                <span class="label-opt">
+                  <span class="color-dot" [style.background-color]="col.color || '#64748b'"></span>
+                  <span>{{ col.title }}</span>
+                </span>
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+
+      @if (availableColumns().length === 0 && nonDoneColumns.length > 0) {
+        <p class="workflow-hint" role="alert">
+          No open (non-Done) status is mapped for this work item type.
+        </p>
+      }
+
+      <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+        <mat-label>Title</mat-label>
+        <input
+          matInput
+          cdkFocusInitial
+          formControlName="title"
+          maxlength="300"
+          placeholder="What needs to be done?"
+          required
+          data-testid="create-card-title-input"
+        />
+      </mat-form-field>
+
+      <div class="editor-block">
+        <app-markdown-editor
+          formControlName="descriptionMarkdown"
+          label="Description (optional)"
+          [minRows]="3"
+          [compact]="true"
+          [maxLength]="20000"
+          inputTestId="create-card-description-input"
+          (submitShortcut)="submit()"
+        />
+      </div>
+
+      @if (
+        (features.labels && data.board.labels.length > 0) ||
+        (features.assignees && data.board.members.length > 0) ||
+        features.priority ||
+        features.storyPoints ||
+        features.dates ||
+        (features.hierarchy && candidateParents.length > 0) ||
+        activeSwimlanes.length > 0
+      ) {
+        <div class="form-grid-2">
+          @if (features.labels && data.board.labels.length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Labels</mat-label>
+              <mat-select
+                multiple
+                formControlName="labelIds"
+                data-testid="create-card-labels-select"
+              >
+                @for (lbl of data.board.labels; track lbl.id) {
+                  <mat-option [value]="lbl.id">
+                    <span class="label-opt">
+                      <span class="color-dot" [style.background-color]="lbl.color"></span>
+                      <span>{{ lbl.name }}</span>
+                    </span>
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if (features.assignees && data.board.members.length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Assignees</mat-label>
+              <mat-select
+                multiple
+                formControlName="assigneeIds"
+                data-testid="create-card-assignees-select"
+              >
+                @for (member of data.board.members; track member.userId) {
+                  <mat-option [value]="member.userId">{{ member.username }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if (features.priority) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Priority</mat-label>
+              <mat-select formControlName="priority" data-testid="create-card-priority-select">
+                @if (selectedPriorityOption(); as selectedPrio) {
+                  <mat-select-trigger>
+                    <span class="label-opt">
+                      <mat-icon [style.color]="selectedPrio.color" aria-hidden="true">
+                        {{ selectedPrio.icon }}
+                      </mat-icon>
+                      <span>{{ selectedPrio.label }}</span>
+                    </span>
+                  </mat-select-trigger>
+                }
+                @for (opt of priorityOptions; track opt.value) {
+                  <mat-option [value]="opt.value">
+                    <span class="label-opt">
+                      <mat-icon [style.color]="opt.color" aria-hidden="true">
+                        {{ opt.icon }}
+                      </mat-icon>
+                      <span>{{ opt.label }}</span>
+                    </span>
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if (features.storyPoints) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Story Points</mat-label>
+              <input
+                matInput
+                type="number"
+                min="0"
+                max="9999"
+                step="0.5"
+                formControlName="storyPoints"
+                data-testid="create-card-story-points-input"
+              />
+            </mat-form-field>
+          }
+
+          @if (features.dates) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Start Date</mat-label>
+              <input
+                matInput
+                [matDatepicker]="startPicker"
+                formControlName="startDate"
+                data-testid="create-card-start-date-input"
+              />
+              <mat-datepicker-toggle matIconSuffix [for]="startPicker" />
+              <mat-datepicker #startPicker />
+            </mat-form-field>
+
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Due Date</mat-label>
+              <input
+                matInput
+                [matDatepicker]="duePicker"
+                formControlName="dueDate"
+                data-testid="create-card-due-date-input"
+              />
+              <mat-datepicker-toggle matIconSuffix [for]="duePicker" />
+              <mat-datepicker #duePicker />
+            </mat-form-field>
+          }
+
+          @if (features.hierarchy && candidateParents.length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Parent Work Item</mat-label>
+              <mat-select formControlName="parentCardId" data-testid="create-card-parent-select">
+                <mat-option [value]="null">None</mat-option>
+                @for (parent of candidateParents; track parent.id) {
+                  <mat-option [value]="parent.id">
+                    {{ parent.cardKey }} · {{ parent.title }}
+                  </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if (activeSwimlanes.length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Swimlane</mat-label>
+              <mat-select formControlName="swimlaneId" data-testid="create-card-swimlane-select">
+                <mat-option [value]="null">Default</mat-option>
+                @for (lane of activeSwimlanes; track lane.id) {
+                  <mat-option [value]="lane.id">{{ lane.title }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+        </div>
+      }
+
+      @if (features.recurrence) {
+        <div class="recurrence-row">
+          <mat-form-field appearance="outline" class="recurrence-field" subscriptSizing="dynamic">
+            <mat-label>Repeat</mat-label>
+            <mat-select
+              formControlName="recurrenceFrequency"
+              data-testid="create-card-recurrence-select"
+            >
+              @for (opt of recurrenceOptions; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays) {
+            <mat-form-field appearance="outline" class="interval-field" subscriptSizing="dynamic">
+              <mat-label>Every N days</mat-label>
+              <input
+                matInput
+                type="number"
+                min="1"
+                max="3650"
+                formControlName="recurrenceIntervalDays"
+                data-testid="create-card-interval-input"
+              />
+            </mat-form-field>
+          }
+
+          @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
+            <mat-form-field appearance="outline" class="recurrence-field" subscriptSizing="dynamic">
+              <mat-label>Requeue timing</mat-label>
+              <mat-select
+                formControlName="recurrenceMode"
+                data-testid="create-card-recurrence-mode-select"
+              >
+                @for (m of recurrenceModeOptions; track m.value) {
+                  <mat-option [value]="m.value">{{ m.label }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+        </div>
+      }
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions">
+      <mat-checkbox
+        [checked]="createAnother()"
+        (change)="createAnother.set($event.checked)"
+        data-testid="create-card-another-checkbox"
+      >
+        Create another
+      </mat-checkbox>
+
+      <div class="action-buttons">
+        <button
+          mat-button
+          type="button"
+          [disabled]="saving()"
+          (click)="close()"
+          data-testid="create-card-cancel-btn"
+        >
+          {{ createdCount() > 0 ? 'Done' : 'Cancel' }}
+        </button>
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="
+            saving() || !form.controls.title.value.trim() || !form.controls.columnId.value
+          "
+          data-testid="create-card-submit-btn"
+        >
+          {{ saving() ? 'Creating...' : 'Create' }}
+        </button>
+      </div>
+    </mat-dialog-actions>
+  </form>
+</div>

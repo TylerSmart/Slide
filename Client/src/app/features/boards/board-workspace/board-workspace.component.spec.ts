@@ -27,6 +27,7 @@ import {
   DEFAULT_BOARD_FEATURES,
   MINIMAL_CHORES_FEATURES,
 } from '../../../core/utils/board-features';
+import { CreateCardDialogComponent } from '../create-card-dialog/create-card-dialog.component';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
 describe('BoardWorkspaceComponent', () => {
@@ -341,32 +342,44 @@ describe('BoardWorkspaceComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Ship Phase 1');
   });
 
-  it('creates card via inline quick-add composer with default work item type', () => {
-    mockCardService.createCard.mockReturnValue(of({ id: 'card-2', cardKey: 'SLD-2' }));
+  it('hides create button on Done columns and opens CreateCardDialog from non-Done columns', () => {
+    const cols = fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]');
+    expect(cols.length).toBe(2);
+    expect(cols[0].querySelector('[data-testid="quick-add-trigger"]')).toBeTruthy();
+    expect(cols[1].querySelector('[data-testid="quick-add-trigger"]')).toBeNull();
 
-    const trigger = fixture.nativeElement.querySelector(
-      '[data-testid="quick-add-trigger"]',
-    ) as HTMLButtonElement;
+    const createdCard = {
+      ...mockBoard.cards[0],
+      id: 'card-2',
+      cardNumber: 2,
+      cardKey: 'SLD-2',
+      title: 'Write E2E',
+      descriptionMarkdown: null,
+      checklists: [],
+      comments: [],
+      activities: [],
+      attachments: [],
+      links: [],
+      timeEntries: [],
+    };
+    mockDialog.open.mockReturnValue({ afterClosed: () => of({ createdCards: [createdCard] }) });
+    mockBoardService.getBoard.mockClear();
+
+    const trigger = cols[0].querySelector('[data-testid="quick-add-trigger"]') as HTMLButtonElement;
     trigger.click();
     fixture.detectChanges();
 
-    const input = fixture.nativeElement.querySelector(
-      '[data-testid="quick-add-input"]',
-    ) as HTMLInputElement;
-    input.value = 'Write E2E';
-    input.dispatchEvent(new Event('input'));
-    fixture.detectChanges();
-
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="quick-add-submit-btn"]',
-      ) as HTMLButtonElement
-    ).click();
-
-    expect(mockCardService.createCard).toHaveBeenCalledWith(
-      'b-1',
-      expect.objectContaining({ columnId: 'c-1', title: 'Write E2E', workItemTypeId: 'wit-story' }),
+    expect(mockDialog.open).toHaveBeenCalledWith(
+      CreateCardDialogComponent,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          board: mockBoard,
+          initialColumnId: 'c-1',
+        }),
+      }),
     );
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false, false, null);
+    expect(mockSnackBar.open).toHaveBeenCalledWith('Created SLD-2', 'Close', expect.any(Object));
   });
 
   it('switches to specialized Bug Triage sub-board with mapped columns and opens dialogs from sidebar', () => {
@@ -406,7 +419,7 @@ describe('BoardWorkspaceComponent', () => {
     expect(mockDialog.open).toHaveBeenCalledTimes(2);
   });
 
-  it('toggles mobile filter drawer, counts active filters, and opens quick-add in active mobile column', () => {
+  it('toggles mobile filter drawer, counts active filters, and opens CreateCardDialog in non-Done column from header button', () => {
     const filterBar = fixture.nativeElement.querySelector('.jira-filter-bar') as HTMLElement;
     expect(filterBar.classList.contains('mobile-filters-open')).toBe(false);
 
@@ -435,12 +448,15 @@ describe('BoardWorkspaceComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="mobile-active-filters-strip"]'),
     ).toBeTruthy();
 
+    // Selecting Done tab on mobile still falls back to non-Done c-1 when creating
     const mobileTabs = fixture.nativeElement.querySelectorAll(
       'button.mobile-column-tab',
     ) as NodeListOf<HTMLButtonElement>;
     mobileTabs[1].click();
     fixture.detectChanges();
 
+    mockDialog.open.mockClear();
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
     (
       fixture.nativeElement.querySelector(
         '[data-testid="header-create-card-btn"]',
@@ -448,8 +464,14 @@ describe('BoardWorkspaceComponent', () => {
     ).click();
     fixture.detectChanges();
 
-    const cols = fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]');
-    expect(cols[1].querySelector('[data-testid="quick-add-input"]')).toBeTruthy();
+    expect(mockDialog.open).toHaveBeenCalledWith(
+      CreateCardDialogComponent,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          initialColumnId: 'c-1',
+        }),
+      }),
+    );
   });
 
   it('hydrates view, sub-board, sort, and filters from queryParamMap and syncs non-default state to URL', () => {
@@ -741,62 +763,78 @@ describe('BoardWorkspaceComponent', () => {
       expect.any(Object),
     );
 
-    // Open quick-add -> hides work-item type dropdown, shows room Labels selector, notes & weekly cadence
-    mockCardService.createCard.mockReturnValue(of({ id: 'card-chore-2', cardKey: 'SLD-2' }));
-    (
-      fixture.nativeElement.querySelector('[data-testid="quick-add-trigger"]') as HTMLButtonElement
-    ).click();
+    // Clicking To Do's "+ Create" opens CreateCardDialog with the chores board
+    const cols = fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]');
+    expect(cols[1].querySelector('[data-testid="quick-add-trigger"]')).toBeNull();
+    mockDialog.open.mockClear();
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
+    (cols[0].querySelector('[data-testid="quick-add-trigger"]') as HTMLButtonElement).click();
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('[data-testid="quick-add-type-select"]')).toBeNull();
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="quick-add-labels-select"]'),
-    ).toBeTruthy();
-    expect(
-      fixture.nativeElement.querySelector('[data-testid="quick-add-recurrence-select"]'),
-    ).toBeTruthy();
-
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="quick-add-toggle-desc-btn"]',
-      ) as HTMLButtonElement
-    ).click();
-    fixture.detectChanges();
-
-    const titleInput = fixture.nativeElement.querySelector(
-      '[data-testid="quick-add-input"]',
-    ) as HTMLInputElement;
-    titleInput.value = 'Scrub bathroom sink';
-    titleInput.dispatchEvent(new Event('input'));
-
-    const descInput = fixture.nativeElement.querySelector(
-      '[data-testid="quick-add-desc-input"]',
-    ) as HTMLTextAreaElement;
-    descInput.value = 'Wipe mirror too';
-    descInput.dispatchEvent(new Event('input'));
-
-    component['quickAddLabelIds'].set(['lbl-bath']);
-    component['quickAddRecurrenceFrequency'].set(CardRecurrenceFrequencies.Weekly);
-    component['quickAddRecurrenceMode'].set(CardRecurrenceModes.AfterCompletion);
-    fixture.detectChanges();
-
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="quick-add-submit-btn"]',
-      ) as HTMLButtonElement
-    ).click();
-
-    expect(mockCardService.createCard).toHaveBeenCalledWith(
-      'b-1',
+    expect(mockDialog.open).toHaveBeenCalledWith(
+      CreateCardDialogComponent,
       expect.objectContaining({
-        columnId: 'c-1',
-        title: 'Scrub bathroom sink',
-        descriptionMarkdown: 'Wipe mirror too',
-        labelIds: ['lbl-bath'],
-        recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
-        recurrenceMode: CardRecurrenceModes.AfterCompletion,
+        data: expect.objectContaining({
+          board: expect.objectContaining({ id: 'b-1', featureSettings: MINIMAL_CHORES_FEATURES }),
+          initialColumnId: 'c-1',
+        }),
       }),
     );
+  });
+
+  it('provides descriptive tooltips and test ids for all card footer metadata items', () => {
+    const richBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      featureSettings: { ...DEFAULT_BOARD_FEATURES, recurrence: true },
+      cards: [
+        {
+          ...mockBoard.cards[0],
+          dueDate: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+          checklistItemCount: 3,
+          completedChecklistItemCount: 2,
+          commentCount: 4,
+          storyPoints: 5,
+          totalTrackedSeconds: 3660,
+          priority: CardPriorities.High,
+          isBlocked: true,
+          activeBlockerCount: 2,
+          assignees: [
+            {
+              userId: 'u-1',
+              username: 'maya.chen',
+            },
+          ],
+          recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+          recurrenceIntervalDays: 7,
+          recurrenceMode: CardRecurrenceModes.AfterCompletion,
+        },
+      ],
+    };
+    component['board'].set(richBoard);
+    fixture.detectChanges();
+
+    const richCard = richBoard.cards[0];
+    expect(component['cardBlockedTooltip'](richCard)).toBe('Blocked by 2 open dependencies');
+    expect(component['cardDueDateTooltip'](richCard)).toContain('(Overdue)');
+    expect(component['cardChecklistTooltip'](richCard)).toBe('Checklist: 2 of 3 items completed');
+    expect(component['cardCommentsTooltip'](richCard)).toBe('4 comments');
+    expect(component['cardStoryPointsTooltip'](richCard)).toBe('5 story points');
+    expect(component['cardTrackedTimeTooltip'](richCard)).toContain('Time tracked:');
+    expect(component['cardPriorityTooltip'](CardPriorities.High)).toBe('Priority: High');
+    expect(component['cardAssigneeTooltip']('maya.chen')).toBe('Assigned to maya.chen');
+
+    expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-due-date-chip"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-checklist-chip"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-comments-chip"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="card-story-points-chip"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="card-tracked-time-chip"]'),
+    ).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-priority-chip"]')).toBeTruthy();
   });
 
   it('prompts resolution dialog when moving card to Done on enabled boards and displays resolution badge', () => {
