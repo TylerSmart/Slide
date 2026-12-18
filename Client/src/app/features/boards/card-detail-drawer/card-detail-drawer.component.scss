@@ -439,6 +439,22 @@
   font-size: 0.85rem;
   line-height: 1.4;
   color: var(--mat-sys-on-surface);
+  word-break: break-word;
+}
+
+.activity-change-list {
+  margin: 0.15rem 0 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--mat-sys-on-surface);
+
+  li {
+    word-break: break-word;
+  }
 }
 
 .drawer-footer {

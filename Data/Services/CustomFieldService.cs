@@ -1,5 +1,6 @@
 using System.Text.Json;
 using App.Core.Boards;
+using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
 using App.Core.Realtime;
@@ -263,6 +264,7 @@ public sealed class CustomFieldService(
             .ToDictionaryAsync(f => f.Id, cancellationToken);
 
         var existingByFieldId = card.CustomFieldValues.ToDictionary(v => v.CustomFieldId);
+        var changes = new List<string>();
 
         foreach (var item in request.Values)
         {
@@ -275,8 +277,37 @@ public sealed class CustomFieldService(
             }
 
             existingByFieldId.TryGetValue(item.CustomFieldId, out var existing);
+            var oldDisplay = existing is null
+                ? null
+                : CardActivityChangeFormatter.FormatCustomFieldValue(
+                    fieldDef.FieldType,
+                    existing.TextValue,
+                    existing.NumberValue,
+                    existing.DateValue,
+                    existing.BoolValue
+                );
 
             var normalized = ValidateAndNormalizeValue(fieldDef, item);
+            var newDisplay = normalized is null
+                ? null
+                : CardActivityChangeFormatter.FormatCustomFieldValue(
+                    fieldDef.FieldType,
+                    normalized.Value.TextValue,
+                    normalized.Value.NumberValue,
+                    normalized.Value.DateValue,
+                    normalized.Value.BoolValue
+                );
+
+            var change = CardActivityChangeFormatter.FormatOptionalTextChange(
+                fieldDef.Name,
+                oldDisplay,
+                newDisplay
+            );
+            if (!string.IsNullOrWhiteSpace(change))
+            {
+                changes.Add(change);
+            }
+
             if (normalized is null)
             {
                 if (existing is not null)
@@ -313,18 +344,22 @@ public sealed class CustomFieldService(
             }
         }
 
-        dbContext.CardActivities.Add(
-            new CardActivity
-            {
-                Id = Guid.NewGuid(),
-                BoardId = boardId,
-                CardId = cardId,
-                ActorUserId = userId,
-                EventType = CardActivityType.CustomFieldUpdated,
-                Summary = $"Updated custom fields on {card.CardKey}",
-                OccurredAt = DateTimeOffset.UtcNow,
-            }
-        );
+        var activitySummary = CardActivityChangeFormatter.BuildSummary(changes);
+        if (!string.IsNullOrEmpty(activitySummary))
+        {
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = cardId,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.CustomFieldUpdated,
+                    Summary = activitySummary,
+                    OccurredAt = DateTimeOffset.UtcNow,
+                }
+            );
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
