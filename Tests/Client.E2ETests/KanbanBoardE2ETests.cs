@@ -144,8 +144,10 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
 
         // Update title, priority, description
         await drawer.Locator("input[formcontrolname='title']").FillAsync("Verify Drawer Updated");
-        await drawer
-            .Locator("textarea[formcontrolname='descriptionMarkdown']")
+        var descriptionSection = drawer.GetByTestId("description-section");
+        await descriptionSection.GetByTestId("md-mode-markdown").ClickAsync();
+        await descriptionSection
+            .GetByTestId("description-input")
             .FillAsync("## Checklist\nShip **Slide**");
         await drawer.Locator("mat-select[formcontrolname='priority']").ClickAsync();
         await Page.Locator(".cdk-overlay-pane mat-option", new() { HasText = "High" }).ClickAsync();

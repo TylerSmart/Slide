@@ -320,34 +320,15 @@
           </section>
         }
 
-        <section class="description-section">
-          <div class="description-header">
-            <span class="section-label">Description (Markdown)</span>
-            <button
-              mat-button
-              type="button"
-              (click)="previewDescription.set(!previewDescription())"
-            >
-              {{ previewDescription() ? 'Edit' : 'Preview' }}
-            </button>
-          </div>
-
-          @if (previewDescription()) {
-            <div
-              class="markdown-preview"
-              [innerHTML]="descriptionPreviewHtml() || '<p>No description yet.</p>'"
-            ></div>
-          } @else {
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Notes & details</mat-label>
-              <textarea
-                matInput
-                rows="4"
-                formControlName="descriptionMarkdown"
-                placeholder="Supports **bold**, *italic*, `code`, lists, and [links](https://...)"
-              ></textarea>
-            </mat-form-field>
-          }
+        <section class="description-section" data-testid="description-section">
+          <app-markdown-editor
+            formControlName="descriptionMarkdown"
+            label="Description"
+            [minRows]="5"
+            [maxLength]="20000"
+            inputTestId="description-input"
+            placeholder="Add notes, checklists, code blocks, or links..."
+          ></app-markdown-editor>
         </section>
 
         <div class="save-row">
@@ -1079,16 +1060,17 @@
 
       @if (isEditMode()) {
         <div class="comment-composer">
-          <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
-            <mat-label>Write a comment</mat-label>
-            <textarea
-              matInput
-              rows="2"
-              [value]="newCommentBody()"
-              (input)="newCommentBody.set($any($event.target).value)"
-              data-testid="comment-input"
-            ></textarea>
-          </mat-form-field>
+          <app-markdown-editor
+            [value]="newCommentBody()"
+            (valueChange)="newCommentBody.set($event)"
+            [compact]="true"
+            [minRows]="3"
+            [maxLength]="10000"
+            inputTestId="comment-input"
+            submitHint="Ctrl+Enter to post"
+            placeholder="Write a comment... (@mention teammates, format with Rich Text or Markdown)"
+            (submitShortcut)="postComment()"
+          ></app-markdown-editor>
           <div class="save-row">
             <button
               mat-stroked-button
@@ -1118,15 +1100,16 @@
           </div>
 
           @if (isEditMode() && editingCommentId() === comment.id) {
-            <mat-form-field appearance="outline" class="full-width">
-              <mat-label>Edit comment</mat-label>
-              <textarea
-                matInput
-                rows="2"
-                [value]="editingCommentBody()"
-                (input)="editingCommentBody.set($any($event.target).value)"
-              ></textarea>
-            </mat-form-field>
+            <app-markdown-editor
+              [value]="editingCommentBody()"
+              (valueChange)="editingCommentBody.set($event)"
+              [compact]="true"
+              [minRows]="3"
+              [maxLength]="10000"
+              inputTestId="edit-comment-input"
+              placeholder="Edit comment..."
+              (submitShortcut)="saveCommentEdit(comment.id)"
+            ></app-markdown-editor>
             <div class="comment-actions">
               <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
               <button

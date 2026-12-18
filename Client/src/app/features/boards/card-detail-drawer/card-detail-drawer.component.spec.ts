@@ -129,7 +129,9 @@ describe('CardDetailDrawerComponent', () => {
 
   beforeEach(async () => {
     localStorage.removeItem('slide.cardDetail.expanded');
+    localStorage.removeItem('slide.markdownEditor.mode');
     mockCardService.updateCard.mockClear();
+    mockCardService.createComment.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [CardDetailDrawerComponent],
@@ -472,5 +474,51 @@ describe('CardDetailDrawerComponent', () => {
       '[data-testid="view-meta-column-age"]',
     ) as HTMLElement;
     expect(viewMeta.textContent).toContain('5 days');
+  });
+
+  it('supports switching Description to Markdown mode and posting Markdown comments', () => {
+    const descSection = fixture.nativeElement.querySelector(
+      '[data-testid="description-section"]',
+    ) as HTMLElement;
+    expect(descSection.querySelector('[data-testid="description-input"]')?.innerHTML).toContain(
+      '<strong>Markdown</strong>',
+    );
+
+    (
+      descSection.querySelector('[data-testid="md-mode-markdown"] button') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const descTextarea = descSection.querySelector(
+      'textarea[data-testid="description-input"]',
+    ) as HTMLTextAreaElement;
+    expect(descTextarea.value).toBe('**Markdown** works');
+    descTextarea.value = '## Plan\n- [x] Shipped';
+    descTextarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(component['form'].controls.descriptionMarkdown.value).toBe('## Plan\n- [x] Shipped');
+
+    mockCardService.createComment.mockReturnValue(of({ id: 'cm-1' }));
+    mockCardService.getCard.mockReturnValue(of(mockCard));
+    const commentComposer = fixture.nativeElement.querySelector('.comment-composer') as HTMLElement;
+    (
+      commentComposer.querySelector('[data-testid="md-mode-markdown"] button') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const commentTextarea = commentComposer.querySelector(
+      'textarea[data-testid="comment-input"]',
+    ) as HTMLTextAreaElement;
+    commentTextarea.value = 'Reviewed `PKCE` with @maya.chen';
+    commentTextarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="post-comment-btn"]') as HTMLButtonElement
+    ).click();
+    expect(mockCardService.createComment).toHaveBeenCalledWith('b-1', 'card-1', {
+      bodyMarkdown: 'Reviewed `PKCE` with @maya.chen',
+    });
+    localStorage.removeItem('slide.markdownEditor.mode');
   });
 });

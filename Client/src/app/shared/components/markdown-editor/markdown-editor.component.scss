@@ -1,0 +1,191 @@
+.md-editor {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.75rem;
+  background: var(--mat-sys-surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+
+  &:focus-within {
+    border-color: var(--mat-sys-primary);
+  }
+
+  &.is-disabled {
+    opacity: 0.7;
+  }
+}
+
+.md-editor-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.75rem 0.15rem;
+}
+
+.md-editor-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.md-editor-hint {
+  font-size: 0.74rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.md-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.5rem;
+  padding: 0.35rem 0.55rem;
+  background: var(--mat-sys-surface-container-low);
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.md-toolbar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.md-tool-btn {
+  --compact-btn-size: 28px;
+  color: var(--mat-sys-on-surface-variant);
+
+  mat-icon {
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
+  }
+}
+
+.md-toolbar-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 0.2rem;
+  background: var(--mat-sys-outline-variant);
+}
+
+.md-mode-group {
+  border-radius: 999px;
+  overflow: hidden;
+
+  ::ng-deep .mat-button-toggle-button {
+    height: 26px;
+    line-height: 26px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0 0.55rem;
+  }
+
+  ::ng-deep .mat-button-toggle-label-content {
+    line-height: 26px;
+    padding: 0 0.35rem;
+  }
+}
+
+.md-link-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  background: var(--mat-sys-surface-container);
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.md-link-input {
+  flex: 1 1 140px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 0.55rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.45rem;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+  font-size: 0.84rem;
+  font-family: inherit;
+
+  &:focus {
+    outline: 2px solid color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
+    border-color: var(--mat-sys-primary);
+  }
+}
+
+.md-link-url {
+  flex: 1.5 1 190px;
+}
+
+.md-link-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.md-link-confirm-btn {
+  height: 30px;
+  line-height: 30px;
+}
+
+.md-link-error {
+  width: 100%;
+  font-size: 0.76rem;
+  color: var(--mat-sys-error);
+}
+
+.md-surface-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+.md-rich-surface,
+.md-markdown-textarea,
+.md-preview-surface {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.65rem 0.85rem;
+  border: none;
+  outline: none;
+  background: var(--mat-sys-surface);
+  color: var(--mat-sys-on-surface);
+}
+
+.md-rich-surface {
+  cursor: text;
+  overflow-wrap: anywhere;
+
+  &:empty::before {
+    content: attr(data-placeholder);
+    color: var(--mat-sys-on-surface-variant);
+    pointer-events: none;
+  }
+}
+
+.md-markdown-textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86rem;
+  line-height: 1.5;
+
+  &::placeholder {
+    font-family: var(--app-font-family, inherit);
+    color: var(--mat-sys-on-surface-variant);
+  }
+}
+
+.md-editor.is-compact {
+  .md-toolbar {
+    padding: 0.28rem 0.45rem;
+  }
+
+  .md-rich-surface,
+  .md-markdown-textarea,
+  .md-preview-surface {
+    padding: 0.5rem 0.7rem;
+  }
+}
