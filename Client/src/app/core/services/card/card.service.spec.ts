@@ -98,4 +98,15 @@ describe('CardService', () => {
     cmReq.flush({});
     await expect(commentPromise).resolves.toEqual({});
   });
+
+  it('fetches paginated column cards via GET /api/boards/{boardId}/cards', async () => {
+    const pagePromise = firstValueFrom(service.listColumnCardsPage('b-1', ['c-1', 'c-2'], 15, 20));
+    const req = httpMock.expectOne(
+      '/api/boards/b-1/cards?skip=15&take=20&columnIds=c-1&columnIds=c-2',
+    );
+    expect(req.request.method).toBe('GET');
+    const mockPage = { cards: [], totalCount: 30, skip: 15, take: 20, hasMore: false };
+    req.flush(mockPage);
+    await expect(pagePromise).resolves.toEqual(mockPage);
+  });
 });

@@ -111,6 +111,7 @@ export interface BoardFeatureSettingsDto {
   readonly analyticsView: boolean;
   readonly promptForResolutionOnDone?: boolean;
   readonly resolutionOptions?: readonly string[] | null;
+  readonly initialColumnCardLimit?: number | null;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
@@ -315,6 +316,7 @@ export interface BoardDetailDto {
   readonly workItemTypes?: readonly WorkItemTypeDto[];
   readonly projectBoards?: readonly ProjectBoardDto[];
   readonly featureSettings?: BoardFeatureSettingsDto | null;
+  readonly columnCardCounts?: Readonly<Record<string, number>> | null;
 }
 
 export interface WorkItemTypeDto {

@@ -39,6 +39,15 @@ public interface IBoardService
         CancellationToken cancellationToken = default
     );
 
+    Task<BoardDetailDto> GetBoardAsync(
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards,
+        bool applyStageCardLimit,
+        int? stageCardLimitOverride = null,
+        CancellationToken cancellationToken = default
+    );
+
     Task<BoardDetailDto> CreateBoardAsync(
         Guid userId,
         CreateBoardRequest request,

@@ -23,9 +23,28 @@ public sealed record BoardFeatureSettingsDto(
     bool CalendarView = true,
     bool AnalyticsView = true,
     bool PromptForResolutionOnDone = false,
-    IReadOnlyList<string>? ResolutionOptions = null
+    IReadOnlyList<string>? ResolutionOptions = null,
+    int? InitialColumnCardLimit = BoardFeatureSettingsDto.DefaultInitialColumnCardLimit
 )
 {
+    public const int DefaultInitialColumnCardLimit = 15;
+    public const int ColumnLoadMoreBatchSize = 20;
+
+    public static int NormalizeInitialColumnCardLimit(int? limit)
+    {
+        if (!limit.HasValue)
+        {
+            return DefaultInitialColumnCardLimit;
+        }
+
+        if (limit.Value <= 0)
+        {
+            return 0;
+        }
+
+        return Math.Clamp(limit.Value, 1, 500);
+    }
+
     public static IReadOnlyList<string> DefaultResolutionOptions { get; } =
     ["Completed", "Won't Do", "Duplicate", "Cannot Reproduce"];
 
@@ -91,7 +110,8 @@ public sealed record BoardFeatureSettingsDto(
             CalendarView: false,
             AnalyticsView: false,
             PromptForResolutionOnDone: false,
-            ResolutionOptions: null
+            ResolutionOptions: null,
+            InitialColumnCardLimit: DefaultInitialColumnCardLimit
         );
 }
 
@@ -106,14 +126,15 @@ public static class BoardFeatureSettingsSerializer
             return null;
         }
 
-        var sanitized = settings.ResolutionOptions is not null
-            ? settings with
-            {
-                ResolutionOptions = BoardFeatureSettingsDto.NormalizeResolutionOptions(
-                    settings.ResolutionOptions
-                ),
-            }
-            : settings;
+        var sanitized = settings with
+        {
+            ResolutionOptions = settings.ResolutionOptions is not null
+                ? BoardFeatureSettingsDto.NormalizeResolutionOptions(settings.ResolutionOptions)
+                : null,
+            InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
+                settings.InitialColumnCardLimit
+            ),
+        };
 
         return JsonSerializer.Serialize(sanitized, JsonOptions);
     }
@@ -131,14 +152,15 @@ public static class BoardFeatureSettingsSerializer
                 JsonSerializer.Deserialize<BoardFeatureSettingsDto>(json, JsonOptions)
                 ?? BoardFeatureSettingsDto.FullDefault;
 
-            return parsed.ResolutionOptions is not null
-                ? parsed with
-                {
-                    ResolutionOptions = BoardFeatureSettingsDto.NormalizeResolutionOptions(
-                        parsed.ResolutionOptions
-                    ),
-                }
-                : parsed;
+            return parsed with
+            {
+                ResolutionOptions = parsed.ResolutionOptions is not null
+                    ? BoardFeatureSettingsDto.NormalizeResolutionOptions(parsed.ResolutionOptions)
+                    : null,
+                InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
+                    parsed.InitialColumnCardLimit
+                ),
+            };
         }
         catch (JsonException)
         {

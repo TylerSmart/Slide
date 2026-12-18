@@ -1013,6 +1013,26 @@ textarea,
   gap: 0.25rem;
 }
 
+.column-load-more-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.35rem 0.25rem 0.1rem;
+  margin-top: 0.15rem;
+  border-top: 1px dashed color-mix(in srgb, var(--mat-sys-outline-variant) 75%, transparent);
+}
+
+.column-loaded-summary {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.column-load-more-btn {
+  flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
   .cdk-overlay-container .cdk-overlay-pane .mat-mdc-snack-bar-container {
     margin-bottom: calc(6rem + env(safe-area-inset-bottom));

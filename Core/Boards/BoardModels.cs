@@ -111,7 +111,8 @@ public sealed record BoardDetailDto(
     IReadOnlyList<SavedBoardViewDto> SavedViews,
     IReadOnlyList<WorkItemTypeDto>? WorkItemTypes = null,
     IReadOnlyList<ProjectBoardDto>? ProjectBoards = null,
-    BoardFeatureSettingsDto? FeatureSettings = null
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    IReadOnlyDictionary<Guid, int>? ColumnCardCounts = null
 );
 
 public sealed record FocusCardPreviewDto(

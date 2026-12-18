@@ -8,6 +8,22 @@ import {
   CardRecurrenceModes,
 } from '../models/board.models';
 
+export const DEFAULT_INITIAL_COLUMN_CARD_LIMIT = 15;
+export const COLUMN_LOAD_MORE_BATCH_SIZE = 20;
+
+export const INITIAL_COLUMN_CARD_LIMIT_OPTIONS: readonly {
+  readonly value: number;
+  readonly label: string;
+}[] = [
+  { value: 5, label: '5 items (Compact)' },
+  { value: 10, label: '10 items' },
+  { value: 15, label: '15 items (Default)' },
+  { value: 20, label: '20 items' },
+  { value: 25, label: '25 items' },
+  { value: 50, label: '50 items' },
+  { value: 0, label: 'Show all (no limit)' },
+];
+
 export const DEFAULT_RESOLUTION_OPTIONS: readonly string[] = [
   'Completed',
   "Won't Do",
@@ -37,6 +53,7 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   analyticsView: true,
   promptForResolutionOnDone: false,
   resolutionOptions: null,
+  initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -61,6 +78,7 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   analyticsView: false,
   promptForResolutionOnDone: false,
   resolutionOptions: null,
+  initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -85,6 +103,7 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   analyticsView: false,
   promptForResolutionOnDone: false,
   resolutionOptions: null,
+  initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
 };
 
 export function resolveBoardFeatures(
@@ -116,7 +135,21 @@ export function resolveBoardFeatures(
     analyticsView: s.analyticsView ?? true,
     promptForResolutionOnDone: s.promptForResolutionOnDone ?? false,
     resolutionOptions: s.resolutionOptions ?? null,
+    initialColumnCardLimit: resolveInitialColumnCardLimit({ featureSettings: s }),
   };
+}
+
+export function resolveInitialColumnCardLimit(
+  board?: Pick<BoardDetailDto | BoardSummaryDto, 'featureSettings'> | null,
+): number {
+  const raw = board?.featureSettings?.initialColumnCardLimit;
+  if (raw === undefined || raw === null || Number.isNaN(raw)) {
+    return DEFAULT_INITIAL_COLUMN_CARD_LIMIT;
+  }
+  if (raw <= 0) {
+    return 0;
+  }
+  return Math.min(500, Math.max(1, Math.round(raw)));
 }
 
 export function resolveResolutionOptions(

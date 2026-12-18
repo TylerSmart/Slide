@@ -225,11 +225,30 @@ public sealed class BoardService(
         bool includeArchivedCards = false,
         CancellationToken cancellationToken = default
     ) =>
+        GetBoardAsync(
+            userId,
+            boardId,
+            includeArchivedCards,
+            applyStageCardLimit: false,
+            stageCardLimitOverride: null,
+            cancellationToken
+        );
+
+    public Task<BoardDetailDto> GetBoardAsync(
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards,
+        bool applyStageCardLimit,
+        int? stageCardLimitOverride = null,
+        CancellationToken cancellationToken = default
+    ) =>
         KanbanAccessHelper.LoadBoardDetailAsync(
             dbContext,
             userId,
             boardId,
             includeArchivedCards,
+            applyStageCardLimit,
+            stageCardLimitOverride,
             cancellationToken
         );
 

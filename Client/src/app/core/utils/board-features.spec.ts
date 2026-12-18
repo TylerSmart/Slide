@@ -1,6 +1,7 @@
 import { CardRecurrenceFrequencies, BoardFeatureSettingsDto } from '../models/board.models';
 import {
   DEFAULT_BOARD_FEATURES,
+  DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   DEFAULT_RESOLUTION_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
@@ -9,6 +10,7 @@ import {
   isDuplicateResolution,
   resolutionTone,
   resolveBoardFeatures,
+  resolveInitialColumnCardLimit,
   resolveResolutionOptions,
 } from './board-features';
 
@@ -79,5 +81,34 @@ describe('board-features utilities', () => {
     expect(resolutionTone("Won't Do")).toBe('warn');
     expect(resolutionTone('Cannot Reproduce')).toBe('warn');
     expect(resolutionTone('Duplicate')).toBe('muted');
+  });
+
+  it('resolveInitialColumnCardLimit normalizes null, zero, negative, and upper-clamped values', () => {
+    expect(resolveInitialColumnCardLimit(null)).toBe(DEFAULT_INITIAL_COLUMN_CARD_LIMIT);
+    expect(
+      resolveInitialColumnCardLimit({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, initialColumnCardLimit: null },
+      }),
+    ).toBe(15);
+    expect(
+      resolveInitialColumnCardLimit({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, initialColumnCardLimit: 0 },
+      }),
+    ).toBe(0);
+    expect(
+      resolveInitialColumnCardLimit({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, initialColumnCardLimit: -2 },
+      }),
+    ).toBe(0);
+    expect(
+      resolveInitialColumnCardLimit({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, initialColumnCardLimit: 999 },
+      }),
+    ).toBe(500);
+    expect(
+      resolveInitialColumnCardLimit({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, initialColumnCardLimit: 5 },
+      }),
+    ).toBe(5);
   });
 });

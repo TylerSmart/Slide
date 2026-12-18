@@ -667,11 +667,30 @@ internal static partial class KanbanAccessHelper
         return MapCardDetail(card);
     }
 
-    public static async Task<BoardDetailDto> LoadBoardDetailAsync(
+    public static Task<BoardDetailDto> LoadBoardDetailAsync(
         AppDbContext dbContext,
         Guid userId,
         Guid boardId,
         bool includeArchivedCards = false,
+        CancellationToken cancellationToken = default
+    ) =>
+        LoadBoardDetailAsync(
+            dbContext,
+            userId,
+            boardId,
+            includeArchivedCards,
+            applyStageCardLimit: false,
+            stageCardLimitOverride: null,
+            cancellationToken
+        );
+
+    public static async Task<BoardDetailDto> LoadBoardDetailAsync(
+        AppDbContext dbContext,
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards,
+        bool applyStageCardLimit,
+        int? stageCardLimitOverride = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -710,20 +729,92 @@ internal static partial class KanbanAccessHelper
                 .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
             ?? throw new NotFoundException($"Board '{boardId}' was not found.");
 
-        var cardsQuery = LoadCardSummaryQuery(dbContext, asNoTracking: true)
-            .Include(c => c.Column)
-            .Where(c => c.BoardId == boardId);
+        var featureSettings = BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson);
+        var activeColumns = board
+            .Columns.Where(c => !c.IsArchived)
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .ToList();
+
+        var projectedCardsQuery = dbContext.Cards.AsNoTracking().Where(c => c.BoardId == boardId);
 
         if (!includeArchivedCards)
         {
-            cardsQuery = cardsQuery.Where(c => !c.IsArchived && !c.Column.IsArchived);
+            projectedCardsQuery = projectedCardsQuery.Where(c =>
+                !c.IsArchived && !c.Column.IsArchived
+            );
         }
 
-        var cards = await cardsQuery.ToListAsync(cancellationToken);
+        var projectedCards = await projectedCardsQuery
+            .Select(c => new
+            {
+                c.Id,
+                c.ColumnId,
+                c.Position,
+                c.IsArchived,
+            })
+            .ToListAsync(cancellationToken);
 
-        var columns = board
-            .Columns.Where(c => !c.IsArchived)
-            .OrderBy(c => c.Position, StringComparer.Ordinal)
+        var columnCardCounts = activeColumns.ToDictionary(col => col.Id, _ => 0);
+        foreach (var item in projectedCards)
+        {
+            if (
+                !item.IsArchived
+                && columnCardCounts.TryGetValue(item.ColumnId, out var currentCount)
+            )
+            {
+                columnCardCounts[item.ColumnId] = currentCount + 1;
+            }
+        }
+
+        var columnStageById = activeColumns.ToDictionary(c => c.Id, c => c.Stage);
+        var effectiveLimit = applyStageCardLimit
+            ? BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
+                stageCardLimitOverride ?? featureSettings.InitialColumnCardLimit
+            )
+            : 0;
+
+        List<Guid> selectedCardIds;
+        if (!applyStageCardLimit || effectiveLimit <= 0)
+        {
+            selectedCardIds = projectedCards.Select(c => c.Id).ToList();
+        }
+        else
+        {
+            selectedCardIds = [];
+            foreach (var group in projectedCards.GroupBy(c => c.ColumnId))
+            {
+                var isLimitedStage =
+                    columnStageById.TryGetValue(group.Key, out var stage)
+                    && (stage == ColumnStage.Backlog || stage == ColumnStage.Done);
+
+                if (!isLimitedStage)
+                {
+                    selectedCardIds.AddRange(group.Select(c => c.Id));
+                    continue;
+                }
+
+                var activeInGroup = group
+                    .Where(c => !c.IsArchived)
+                    .OrderBy(c => c.Position, StringComparer.Ordinal)
+                    .Take(effectiveLimit)
+                    .Select(c => c.Id);
+                selectedCardIds.AddRange(activeInGroup);
+
+                if (includeArchivedCards)
+                {
+                    selectedCardIds.AddRange(group.Where(c => c.IsArchived).Select(c => c.Id));
+                }
+            }
+        }
+
+        var cards =
+            selectedCardIds.Count == 0
+                ? []
+                : await LoadCardSummaryQuery(dbContext, asNoTracking: true)
+                    .Where(c => selectedCardIds.Contains(c.Id))
+                    .ToListAsync(cancellationToken);
+
+        var columns = activeColumns
             .Select(col => new BoardColumnDto(
                 col.Id,
                 col.BoardId,
@@ -851,7 +942,8 @@ internal static partial class KanbanAccessHelper
             savedViews,
             workItemTypes,
             projectBoards,
-            BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson)
+            featureSettings,
+            columnCardCounts
         );
     }
 

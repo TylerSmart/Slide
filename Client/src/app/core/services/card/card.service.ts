@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
@@ -10,6 +10,7 @@ import {
   CardCommentDto,
   CardDetailDto,
   CardSummaryDto,
+  ColumnCardsPageDto,
   CreateCardRequest,
   CreateChecklistItemRequest,
   CreateChecklistRequest,
@@ -37,6 +38,19 @@ export class CardService {
 
   listArchivedCards(boardId: string): Observable<CardSummaryDto[]> {
     return this.http.get<CardSummaryDto[]>(apiUrl(`/boards/${boardId}/cards/archived`));
+  }
+
+  listColumnCardsPage(
+    boardId: string,
+    columnIds: readonly string[],
+    skip = 0,
+    take = 20,
+  ): Observable<ColumnCardsPageDto> {
+    let params = new HttpParams().set('skip', String(skip)).set('take', String(take));
+    for (const columnId of columnIds) {
+      params = params.append('columnIds', columnId);
+    }
+    return this.http.get<ColumnCardsPageDto>(apiUrl(`/boards/${boardId}/cards`), { params });
   }
 
   createCard(boardId: string, request: CreateCardRequest): Observable<CardDetailDto> {

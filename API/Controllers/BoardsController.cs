@@ -31,6 +31,8 @@ public sealed class BoardsController(IBoardService boardService) : KanbanControl
     public Task<IActionResult> GetBoard(
         Guid boardId,
         [FromQuery] bool includeArchivedCards = false,
+        [FromQuery] bool applyStageCardLimit = false,
+        [FromQuery] int? stageCardLimit = null,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
@@ -39,6 +41,8 @@ public sealed class BoardsController(IBoardService boardService) : KanbanControl
                     userId,
                     boardId,
                     includeArchivedCards,
+                    applyStageCardLimit,
+                    stageCardLimit,
                     cancellationToken
                 )
             )

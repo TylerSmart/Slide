@@ -98,6 +98,89 @@ public sealed class CardService(
             .ToList();
     }
 
+    public async Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
+        Guid userId,
+        Guid boardId,
+        IReadOnlyList<Guid> columnIds,
+        int skip = 0,
+        int take = 20,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var distinctColIds = (columnIds ?? []).Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctColIds.Count == 0)
+        {
+            throw new DomainValidationException(
+                "At least one column ID must be provided.",
+                "Invalid column filter"
+            );
+        }
+
+        var validColCount = await dbContext.BoardColumns.CountAsync(
+            c => c.BoardId == boardId && !c.IsArchived && distinctColIds.Contains(c.Id),
+            cancellationToken
+        );
+        if (validColCount != distinctColIds.Count)
+        {
+            throw new DomainValidationException(
+                "One or more columns were not found on this board.",
+                "Invalid column filter"
+            );
+        }
+
+        var normalizedSkip = Math.Max(0, skip);
+        var normalizedTake = Math.Clamp(take, 1, 200);
+
+        var orderedMeta = (
+            await dbContext
+                .Cards.AsNoTracking()
+                .Where(c =>
+                    c.BoardId == boardId && !c.IsArchived && distinctColIds.Contains(c.ColumnId)
+                )
+                .Select(c => new { c.Id, c.Position })
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .ToList();
+
+        var totalCount = orderedMeta.Count;
+        var pageIds = orderedMeta
+            .Skip(normalizedSkip)
+            .Take(normalizedTake)
+            .Select(c => c.Id)
+            .ToList();
+
+        var pageCards =
+            pageIds.Count == 0
+                ? []
+                : (
+                    await LoadCardSummaryQuery(asNoTracking: true)
+                        .Where(c => pageIds.Contains(c.Id))
+                        .ToListAsync(cancellationToken)
+                )
+                    .OrderBy(c => c.Position, StringComparer.Ordinal)
+                    .Select(KanbanAccessHelper.MapCardSummary)
+                    .ToList();
+
+        var hasMore = normalizedSkip + pageCards.Count < totalCount;
+        return new ColumnCardsPageDto(
+            pageCards,
+            totalCount,
+            normalizedSkip,
+            normalizedTake,
+            hasMore
+        );
+    }
+
     public async Task<CardDetailDto> CreateCardAsync(
         Guid userId,
         Guid boardId,
@@ -830,12 +913,21 @@ public sealed class CardService(
             .Select(c => (c.Id, c.Position))
             .ToList();
 
-        var newPosition = KanbanAccessHelper.ResolvePositionBetween(
-            orderedSiblings,
-            request.BeforeCardId,
-            request.AfterCardId,
-            "card"
-        );
+        var newPosition =
+            sourceColumn.Stage != ColumnStage.Done
+            && targetColumn.Stage == ColumnStage.Done
+            && !request.BeforeCardId.HasValue
+            && !request.AfterCardId.HasValue
+                ? FractionalIndex.GenerateKeyBetween(
+                    null,
+                    orderedSiblings.Count > 0 ? orderedSiblings[0].Position : null
+                )
+                : KanbanAccessHelper.ResolvePositionBetween(
+                    orderedSiblings,
+                    request.BeforeCardId,
+                    request.AfterCardId,
+                    "card"
+                );
 
         var now = DateTimeOffset.UtcNow;
         var columnChanged = sourceColumn.Id != targetColumn.Id;
