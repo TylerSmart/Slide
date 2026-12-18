@@ -46,6 +46,10 @@ public sealed class AuditSaveChangesInterceptor(IUserContext userContext) : Save
                 entry.Entity.CreatedBy = userId;
                 entry.Entity.ModifiedAt = now;
                 entry.Entity.ModifiedBy = userId;
+                if (entry.Entity is Card card && card.ColumnEnteredAt == default)
+                {
+                    card.ColumnEnteredAt = now;
+                }
             }
             else if (entry.State is EntityState.Modified)
             {

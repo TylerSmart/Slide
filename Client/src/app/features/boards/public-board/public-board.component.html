@@ -176,6 +176,18 @@
                     }
 
                     <div class="card-footer-meta">
+                      @if (cardHasColumnAge(card)) {
+                        <span
+                          class="meta-badge"
+                          [class.is-aging-warn]="cardColumnAgeSeverity(card, col) === 'warn'"
+                          [class.is-aging-stale]="cardColumnAgeSeverity(card, col) === 'stale'"
+                          [matTooltip]="cardColumnAgeTooltip(card, col)"
+                          data-testid="public-card-column-age-chip"
+                        >
+                          <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+                          <span>{{ cardColumnAgeShort(card) }}</span>
+                        </span>
+                      }
                       @if (card.dueDate) {
                         <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
                           <mat-icon aria-hidden="true">event</mat-icon>

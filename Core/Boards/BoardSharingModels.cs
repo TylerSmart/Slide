@@ -78,7 +78,9 @@ public sealed record PublicCardSummaryDto(
     int AttachmentCount,
     int LinkCount,
     bool IsBlocked,
-    int ActiveBlockerCount
+    int ActiveBlockerCount,
+    DateTimeOffset? CreatedAt = null,
+    DateTimeOffset? ColumnEnteredAt = null
 );
 
 public sealed record PublicBoardDto(

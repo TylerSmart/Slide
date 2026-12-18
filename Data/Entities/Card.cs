@@ -34,6 +34,8 @@ public sealed class Card : IAuditable
 
     public DateTimeOffset? CompletedAt { get; set; }
 
+    public DateTimeOffset ColumnEnteredAt { get; set; }
+
     public decimal? StoryPoints { get; set; }
 
     public string? CoverColor { get; set; }

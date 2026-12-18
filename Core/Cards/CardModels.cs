@@ -102,7 +102,8 @@ public sealed record CardSummaryDto(
     Guid? ParentCardId = null,
     string? ParentCardKey = null,
     string? ParentCardTitle = null,
-    string? ParentCardColor = null
+    string? ParentCardColor = null,
+    DateTimeOffset? ColumnEnteredAt = null
 );
 
 public sealed record CardDetailDto(
@@ -147,7 +148,8 @@ public sealed record CardDetailDto(
     string? ParentCardKey = null,
     string? ParentCardTitle = null,
     string? ParentCardColor = null,
-    IReadOnlyList<ChildCardSummaryDto>? ChildCards = null
+    IReadOnlyList<ChildCardSummaryDto>? ChildCards = null,
+    DateTimeOffset? ColumnEnteredAt = null
 );
 
 public sealed record CreateCardRequest(

@@ -392,6 +392,7 @@ public sealed class RecurringCardService(
             Position = position,
             Priority = priority,
             CompletedAt = column.Stage == ColumnStage.Done ? now : null,
+            ColumnEnteredAt = now,
             StoryPoints = template?.StoryPoints,
             CoverColor = template?.CoverColor,
         };

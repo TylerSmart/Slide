@@ -56,6 +56,11 @@ import {
   TimeTrackingService,
   formatDurationSeconds,
 } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  formatColumnAgeLong,
+  formatColumnAgeTooltip,
+  getColumnAgeSeverity,
+} from '../../../core/utils/column-age';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
@@ -310,6 +315,23 @@ export class CardDetailDrawerComponent {
     const colId = this.card().columnId;
     return this.board().columns.find((c) => c.id === colId)?.title ?? 'Unknown';
   });
+
+  protected readonly currentColumnStage = computed(() => {
+    const colId = this.card().columnId;
+    return this.board().columns.find((c) => c.id === colId)?.stage ?? null;
+  });
+
+  protected readonly columnAgeLabel = computed(() =>
+    formatColumnAgeLong(this.card(), this.nowTickMs()),
+  );
+
+  protected readonly columnAgeTooltip = computed(() =>
+    formatColumnAgeTooltip(this.card(), this.currentColumnTitle(), this.nowTickMs()),
+  );
+
+  protected readonly columnAgeSeverity = computed(() =>
+    getColumnAgeSeverity(this.card(), this.currentColumnStage(), this.nowTickMs()),
+  );
 
   protected readonly assignedLabels = computed(() => {
     const labelMap = new Map(this.board().labels.map((l) => [l.id, l]));

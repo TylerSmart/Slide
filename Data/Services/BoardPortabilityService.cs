@@ -402,6 +402,7 @@ public sealed class BoardPortabilityService(
                 StartDate = src.StartDate,
                 DueDate = src.DueDate,
                 CompletedAt = src.CompletedAt,
+                ColumnEnteredAt = DateTimeOffset.UtcNow,
                 StoryPoints = src.StoryPoints,
                 CoverColor = src.CoverColor,
                 IsArchived = src.IsArchived,
@@ -912,6 +913,7 @@ public sealed class BoardPortabilityService(
                 StartDate = startDate,
                 DueDate = dueDate,
                 CompletedAt = targetCol.Stage == ColumnStage.Done ? now : null,
+                ColumnEnteredAt = now,
                 StoryPoints = storyPoints,
             };
 

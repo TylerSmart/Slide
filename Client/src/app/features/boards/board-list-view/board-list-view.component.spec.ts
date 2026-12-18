@@ -145,7 +145,7 @@ describe('BoardListViewComponent', () => {
     const headers = fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell');
     const row = fixture.nativeElement.querySelector('[data-testid="list-view-row"]') as HTMLElement;
     const cells = row.querySelectorAll('td.mat-mdc-cell');
-    expect(headers.length).toBe(10);
+    expect(headers.length).toBe(11);
     expect(cells.length).toBe(headers.length);
 
     const titleTd = row.querySelector('td.col-title') as HTMLElement;
@@ -324,5 +324,40 @@ describe('BoardListViewComponent', () => {
         dueDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T12:00:00\.000Z$/),
       },
     });
+  });
+
+  it('displays formatted days in column and sorts longest-in-column first by default', () => {
+    const now = Date.now();
+    const newerCard: CardSummaryDto = {
+      ...makeCard(1),
+      columnEnteredAt: new Date(now - 2 * 86_400_000).toISOString(),
+    };
+    const olderCard: CardSummaryDto = {
+      ...makeCard(2),
+      columnEnteredAt: new Date(now - 9 * 86_400_000).toISOString(),
+    };
+    fixture.componentRef.setInput('cards', [newerCard, olderCard]);
+    fixture.detectChanges();
+
+    const ageHeaderBtn = fixture.nativeElement.querySelector(
+      'th.col-age .mat-sort-header-container',
+    ) as HTMLElement;
+    expect(ageHeaderBtn).toBeTruthy();
+    ageHeaderBtn.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.sortField()).toBe('inColumn');
+    expect(fixture.componentInstance.sortAscending()).toBe(false);
+
+    const renderedKeys = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="list-view-row"]'),
+    ).map((el) => (el as HTMLElement).getAttribute('data-card-key'));
+    expect(renderedKeys).toEqual(['RD-2', 'RD-1']);
+
+    const renderedAges = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="list-column-age"]'),
+    ).map((el) => (el as HTMLElement).textContent?.trim());
+    expect(renderedAges[0]).toContain('9d');
+    expect(renderedAges[1]).toContain('2d');
   });
 });

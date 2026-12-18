@@ -573,7 +573,9 @@ public sealed class BoardSharingService(
                     c.Attachments.Count,
                     c.OutgoingLinks.Count + c.IncomingLinks.Count,
                     isBlocked,
-                    activeBlockers
+                    activeBlockers,
+                    c.CreatedAt,
+                    c.ColumnEnteredAt == default ? c.CreatedAt : c.ColumnEnteredAt
                 );
             })
             .ToList();

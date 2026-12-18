@@ -922,6 +922,16 @@
     color: var(--mat-sys-error);
     font-weight: 700;
   }
+
+  &.is-aging-warn {
+    color: #b45309;
+    font-weight: 600;
+  }
+
+  &.is-aging-stale {
+    color: var(--mat-sys-error);
+    font-weight: 700;
+  }
 }
 
 .assignee-stack {

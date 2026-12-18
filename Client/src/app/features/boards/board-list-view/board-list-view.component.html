@@ -100,6 +100,34 @@
         </td>
       </ng-container>
 
+      <ng-container matColumnDef="inColumn">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="inColumn"
+          start="desc"
+          class="col-age"
+        >
+          In Column
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-age">
+          @if (cardHasColumnAge(card)) {
+            <span
+              class="list-age-badge"
+              [class.is-aging-warn]="cardColumnAgeSeverity(card) === 'warn'"
+              [class.is-aging-stale]="cardColumnAgeSeverity(card) === 'stale'"
+              [matTooltip]="cardColumnAgeTooltip(card)"
+              data-testid="list-column-age"
+            >
+              <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+              <span>{{ cardColumnAgeShort(card) }}</span>
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="priority">
         <th
           mat-header-cell

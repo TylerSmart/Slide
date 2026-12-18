@@ -303,6 +303,85 @@ public sealed class CardsIntegrationTests
         Assert.AreEqual(HttpStatusCode.NotFound, getAfterDeleteResp.StatusCode);
     }
 
+    [TestMethod]
+    public async Task CardColumnEnteredAt_PreservedOnReorderAndUpdatedOnColumnChange()
+    {
+        await RegisterAndAuthenticateAsync(_client, "colage@example.com", "colageuser");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Column Aging Board",
+                KeyPrefix: "AGE",
+                CreateDefaultColumns: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns[0];
+        var activeCol = board.Columns[1];
+
+        var firstResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(ColumnId: backlogCol.Id, Title: "First Card")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, firstResp.StatusCode);
+        var first = await firstResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(first);
+        Assert.IsNotNull(first.ColumnEnteredAt);
+
+        var secondResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(ColumnId: backlogCol.Id, Title: "Second Card")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, secondResp.StatusCode);
+        var second = await secondResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(second);
+        var initialEnteredAt = second.ColumnEnteredAt;
+        Assert.IsNotNull(initialEnteredAt);
+
+        await Task.Delay(25);
+
+        // Reorder within same column must preserve ColumnEnteredAt
+        var reorderResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{second.Id}/move",
+            new MoveCardRequest(TargetColumnId: backlogCol.Id, AfterCardId: first.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reorderResp.StatusCode);
+        var reordered = await reorderResp.Content.ReadFromJsonAsync<CardSummaryDto>();
+        Assert.IsNotNull(reordered);
+        Assert.AreEqual(initialEnteredAt.Value, reordered.ColumnEnteredAt);
+
+        await Task.Delay(25);
+
+        // Moving to a different column must advance ColumnEnteredAt
+        var moveColResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{second.Id}/move",
+            new MoveCardRequest(TargetColumnId: activeCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveColResp.StatusCode);
+        var moved = await moveColResp.Content.ReadFromJsonAsync<CardSummaryDto>();
+        Assert.IsNotNull(moved);
+        Assert.IsNotNull(moved.ColumnEnteredAt);
+        Assert.IsTrue(
+            moved.ColumnEnteredAt.Value > initialEnteredAt.Value,
+            $"Expected ColumnEnteredAt ({moved.ColumnEnteredAt}) > initial ({initialEnteredAt})."
+        );
+
+        var boardDetail = await _client.GetFromJsonAsync<BoardDetailDto>($"/api/boards/{board.Id}");
+        Assert.IsNotNull(boardDetail);
+        var boardCard = boardDetail.Cards.Single(c => c.Id == second.Id);
+        Assert.AreEqual(moved.ColumnEnteredAt, boardCard.ColumnEnteredAt);
+
+        var detailAfterMove = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{second.Id}"
+        );
+        Assert.IsNotNull(detailAfterMove);
+        Assert.AreEqual(moved.ColumnEnteredAt, detailAfterMove.ColumnEnteredAt);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
         HttpClient client,
         string email,
