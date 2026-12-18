@@ -9,6 +9,7 @@ import {
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
@@ -85,6 +86,11 @@ import {
 } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import {
+  BoardHierarchyViewComponent,
+  TreeCreateItemEvent,
+  TreeReparentEvent,
+} from '../board-hierarchy-view/board-hierarchy-view.component';
+import {
   BoardListViewComponent,
   ListSortField,
   defaultListSortAscending,
@@ -108,10 +114,10 @@ import { WorkItemTypesDialogComponent } from '../work-item-types-dialog/work-ite
 
 export type GroupByMode =
   'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
-export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics';
+export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics' | 'tree';
 export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
 
-const VIEW_MODES: readonly BoardViewMode[] = ['board', 'list', 'calendar', 'analytics'];
+const VIEW_MODES: readonly BoardViewMode[] = ['board', 'list', 'calendar', 'analytics', 'tree'];
 const GROUP_BY_MODES: readonly GroupByMode[] = [
   'none',
   'custom',
@@ -215,6 +221,7 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     MatTabsModule,
     MatTooltipModule,
     CardDetailDrawerComponent,
+    BoardHierarchyViewComponent,
     BoardListViewComponent,
     BoardCalendarViewComponent,
     BoardAnalyticsViewComponent,
@@ -234,6 +241,7 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hierarchyView = viewChild(BoardHierarchyViewComponent);
 
   private readonly paramMap = toSignal(this.route.paramMap, {
     initialValue: this.route.snapshot?.paramMap ?? convertToParamMap({}),
@@ -296,6 +304,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly quickAddTitle = signal('');
   protected readonly quickAddWorkTypeId = signal<string | null>(null);
   protected readonly quickAddBusy = signal(false);
+  protected readonly treeCreateBusy = signal(false);
 
   protected readonly cardDensityConstants = CardDensities;
   protected readonly columnStageConstants = ColumnStages;
@@ -449,26 +458,19 @@ export class BoardWorkspaceComponent implements OnInit {
     return cols.find((c) => c.id === selectedId) ?? cols[0];
   });
 
+  protected readonly activeProjectCards = computed<readonly CardSummaryDto[]>(() =>
+    (this.board()?.cards ?? []).filter((c) => !c.isArchived),
+  );
+
   protected readonly filteredCards = computed(() => {
     const current = this.board();
     if (!current) {
       return [];
     }
-    const query = this.searchQuery().trim().toLowerCase();
-    const prio = this.filterPriority();
-    const labelId = this.filterLabelId();
-    const assigneeId = this.filterAssigneeId();
-    const workTypeFilterId = this.filterWorkTypeId();
-    const parentCardId = this.filterParentCardId();
-    const dueState = this.filterDueState();
     const subBoardTypeScope = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
     const subBoardTypeSet = subBoardTypeScope.length > 0 ? new Set(subBoardTypeScope) : null;
-
-    const doneColIds = new Set(
-      current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
-    );
-    const nowMs = Date.now();
-    const sevenDaysMs = nowMs + 7 * 86_400_000;
+    const parentCardId = this.filterParentCardId();
+    const criteria = this.activeFilterCriteria(current);
 
     return current.cards.filter((c) => {
       if (c.isArchived) {
@@ -477,51 +479,131 @@ export class BoardWorkspaceComponent implements OnInit {
       if (subBoardTypeSet && (!c.workItemTypeId || !subBoardTypeSet.has(c.workItemTypeId))) {
         return false;
       }
-      if (workTypeFilterId && c.workItemTypeId !== workTypeFilterId) {
-        return false;
-      }
       if (parentCardId && c.parentCardId !== parentCardId) {
         return false;
       }
+      return this.matchesCommonFilterCriteria(c, criteria);
+    });
+  });
+
+  protected readonly treeMatchedCards = computed<readonly CardSummaryDto[]>(() => {
+    const current = this.board();
+    if (!current) {
+      return [];
+    }
+    const active = this.activeProjectCards();
+    const parentFilterId = this.filterParentCardId();
+    const criteria = this.activeFilterCriteria(current);
+
+    let scopedIds: Set<string> | null = null;
+    if (parentFilterId) {
+      scopedIds = new Set<string>([parentFilterId]);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const card of active) {
+          if (!scopedIds.has(card.id) && card.parentCardId && scopedIds.has(card.parentCardId)) {
+            scopedIds.add(card.id);
+            added = true;
+          }
+        }
+      }
+    }
+
+    return active.filter((c) => {
+      if (scopedIds && !scopedIds.has(c.id)) {
+        return false;
+      }
+      return this.matchesCommonFilterCriteria(c, criteria);
+    });
+  });
+
+  private activeFilterCriteria(current: BoardDetailDto): {
+    readonly query: string;
+    readonly prio: CardPriority | null;
+    readonly labelId: string | null;
+    readonly assigneeId: string | null;
+    readonly workTypeFilterId: string | null;
+    readonly dueState: DueFilterState;
+    readonly doneColIds: Set<string>;
+    readonly nowMs: number;
+    readonly sevenDaysMs: number;
+  } {
+    const nowMs = Date.now();
+    return {
+      query: this.searchQuery().trim().toLowerCase(),
+      prio: this.filterPriority(),
+      labelId: this.filterLabelId(),
+      assigneeId: this.filterAssigneeId(),
+      workTypeFilterId: this.filterWorkTypeId(),
+      dueState: this.filterDueState(),
+      doneColIds: new Set(
+        current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
+      ),
+      nowMs,
+      sevenDaysMs: nowMs + 7 * 86_400_000,
+    };
+  }
+
+  private matchesCommonFilterCriteria(
+    c: CardSummaryDto,
+    criteria: {
+      readonly query: string;
+      readonly prio: CardPriority | null;
+      readonly labelId: string | null;
+      readonly assigneeId: string | null;
+      readonly workTypeFilterId: string | null;
+      readonly dueState: DueFilterState;
+      readonly doneColIds: Set<string>;
+      readonly nowMs: number;
+      readonly sevenDaysMs: number;
+    },
+  ): boolean {
+    if (criteria.workTypeFilterId && c.workItemTypeId !== criteria.workTypeFilterId) {
+      return false;
+    }
+    if (
+      criteria.query &&
+      !c.title.toLowerCase().includes(criteria.query) &&
+      !c.cardKey.toLowerCase().includes(criteria.query) &&
+      !(c.parentCardKey?.toLowerCase().includes(criteria.query) ?? false) &&
+      !(c.parentCardTitle?.toLowerCase().includes(criteria.query) ?? false) &&
+      !c.assignees.some((a) => a.username.toLowerCase().includes(criteria.query))
+    ) {
+      return false;
+    }
+    if (criteria.prio !== null && c.priority !== criteria.prio) {
+      return false;
+    }
+    if (criteria.labelId && !c.labelIds.includes(criteria.labelId)) {
+      return false;
+    }
+    if (criteria.assigneeId && !c.assignees.some((a) => a.userId === criteria.assigneeId)) {
+      return false;
+    }
+    if (criteria.dueState === 'overdue') {
       if (
-        query &&
-        !c.title.toLowerCase().includes(query) &&
-        !c.cardKey.toLowerCase().includes(query) &&
-        !(c.parentCardKey?.toLowerCase().includes(query) ?? false) &&
-        !(c.parentCardTitle?.toLowerCase().includes(query) ?? false) &&
-        !c.assignees.some((a) => a.username.toLowerCase().includes(query))
+        !c.dueDate ||
+        criteria.doneColIds.has(c.columnId) ||
+        new Date(c.dueDate).getTime() >= criteria.nowMs
       ) {
         return false;
       }
-      if (prio !== null && c.priority !== prio) {
+    } else if (criteria.dueState === 'dueSoon') {
+      if (!c.dueDate || criteria.doneColIds.has(c.columnId)) {
         return false;
       }
-      if (labelId && !c.labelIds.includes(labelId)) {
+      const dueMs = new Date(c.dueDate).getTime();
+      if (dueMs < criteria.nowMs || dueMs > criteria.sevenDaysMs) {
         return false;
       }
-      if (assigneeId && !c.assignees.some((a) => a.userId === assigneeId)) {
+    } else if (criteria.dueState === 'unscheduled') {
+      if (c.dueDate || c.startDate) {
         return false;
       }
-      if (dueState === 'overdue') {
-        if (!c.dueDate || doneColIds.has(c.columnId) || new Date(c.dueDate).getTime() >= nowMs) {
-          return false;
-        }
-      } else if (dueState === 'dueSoon') {
-        if (!c.dueDate || doneColIds.has(c.columnId)) {
-          return false;
-        }
-        const dueMs = new Date(c.dueDate).getTime();
-        if (dueMs < nowMs || dueMs > sevenDaysMs) {
-          return false;
-        }
-      } else if (dueState === 'unscheduled') {
-        if (c.dueDate || c.startDate) {
-          return false;
-        }
-      }
-      return true;
-    });
-  });
+    }
+    return true;
+  }
 
   protected readonly hasActiveFilters = computed(
     () =>
@@ -935,6 +1017,10 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected headerCreateCard(): void {
     if (!this.canEdit()) {
+      return;
+    }
+    if (this.viewMode() === 'tree') {
+      this.hierarchyView()?.openRootComposer();
       return;
     }
     this.viewMode.set('board');
@@ -1553,6 +1639,7 @@ export class BoardWorkspaceComponent implements OnInit {
       view.viewMode === 'list' ||
       view.viewMode === 'calendar' ||
       view.viewMode === 'analytics' ||
+      view.viewMode === 'tree' ||
       view.viewMode === 'board'
     ) {
       this.viewMode.set(view.viewMode);
@@ -1777,6 +1864,82 @@ export class BoardWorkspaceComponent implements OnInit {
       });
   }
 
+  protected onTreeCreateItem(event: TreeCreateItemEvent): void {
+    const current = this.board();
+    if (!current || !this.canEdit() || this.treeCreateBusy()) {
+      return;
+    }
+
+    this.treeCreateBusy.set(true);
+    this.cardService
+      .createCard(current.id, {
+        columnId: event.columnId,
+        title: event.title,
+        ...(event.workItemTypeId ? { workItemTypeId: event.workItemTypeId } : {}),
+        ...(event.parentCardId ? { parentCardId: event.parentCardId } : {}),
+      })
+      .subscribe({
+        next: (created) => {
+          this.treeCreateBusy.set(false);
+          this.loadBoard(current.id, this.loadedCardKey, true);
+          this.snackBar.open(`Created ${created.cardKey}`, 'Close', { duration: 2500 });
+        },
+        error: (err) => {
+          this.treeCreateBusy.set(false);
+          this.snackBar.open(apiErrorMessage(err, 'Unable to create work item.'), 'Close', {
+            duration: 4000,
+          });
+        },
+      });
+  }
+
+  protected onTreeReparentCard(event: TreeReparentEvent): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+    const prevParentId = event.card.parentCardId ?? null;
+    if (prevParentId === event.parentCardId) {
+      return;
+    }
+
+    const applyParentUpdate = (targetParentId: string | null) =>
+      this.cardService.getCard(current.id, event.card.id).pipe(
+        switchMap((detail) =>
+          this.cardService.updateCard(current.id, event.card.id, {
+            title: detail.title,
+            descriptionMarkdown: detail.descriptionMarkdown,
+            priority: detail.priority,
+            startDate: detail.startDate,
+            dueDate: detail.dueDate,
+            storyPoints: detail.storyPoints,
+            coverColor: detail.coverColor,
+            labelIds: detail.labelIds,
+            assigneeIds: detail.assignees.map((a) => a.userId),
+            ...(targetParentId ? { parentCardId: targetParentId } : { clearParentCard: true }),
+          }),
+        ),
+      );
+
+    applyParentUpdate(event.parentCardId).subscribe({
+      next: () => {
+        this.loadBoard(current.id, this.loadedCardKey, true);
+        const ref = this.snackBar.open(`Updated hierarchy for ${event.card.cardKey}`, 'Undo', {
+          duration: 5000,
+        });
+        ref.onAction().subscribe(() => {
+          applyParentUpdate(prevParentId).subscribe(() =>
+            this.loadBoard(current.id, this.loadedCardKey, true),
+          );
+        });
+      },
+      error: (err) =>
+        this.snackBar.open(apiErrorMessage(err, 'Unable to update hierarchy.'), 'Close', {
+          duration: 4000,
+        }),
+    });
+  }
+
   protected onCalendarReschedule(event: {
     card: CardSummaryDto;
     startDate: string | null;
@@ -1907,6 +2070,8 @@ export class BoardWorkspaceComponent implements OnInit {
       this.selectViewMode('calendar');
     } else if (event.key === '4') {
       this.selectViewMode('analytics');
+    } else if (event.key === '5') {
+      this.selectViewMode('tree');
     } else if (event.key === 'n' && this.canEdit()) {
       const firstCol = this.visibleBoardColumns()[0];
       if (firstCol) {

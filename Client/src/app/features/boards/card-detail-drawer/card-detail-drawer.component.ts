@@ -194,6 +194,7 @@ export class CardDetailDrawerComponent {
   protected readonly selectedWorkItemTypeId = signal<string | null>(null);
   protected readonly selectedParentCardId = signal<string | null>(null);
   protected readonly newChildTitle = signal('');
+  protected readonly newChildWorkItemTypeId = signal<string | null>(null);
   protected readonly newChecklistTitle = signal('');
   protected readonly newItemDrafts = signal<Record<string, string>>({});
   protected readonly newCommentBody = signal('');
@@ -240,21 +241,49 @@ export class CardDetailDrawerComponent {
     return !allowed.some((c) => c.id === this.card().columnId);
   });
 
-  protected readonly availableParentEpics = computed(() =>
-    this.boardCards()
-      .filter(
-        (c) =>
-          !c.isArchived &&
-          c.id !== this.card().id &&
-          ((c.workItemTypeHierarchyLevel ?? 0) >= 1 || c.id === this.selectedParentCardId()),
-      )
-      .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
-  );
+  protected readonly descendantCardIds = computed<ReadonlySet<string>>(() => {
+    const rootId = this.card().id;
+    const cards = this.boardCards();
+    const childrenByParent = new Map<string, string[]>();
+    for (const c of cards) {
+      if (c.isArchived || !c.parentCardId) {
+        continue;
+      }
+      const list = childrenByParent.get(c.parentCardId) ?? [];
+      list.push(c.id);
+      childrenByParent.set(c.parentCardId, list);
+    }
+
+    const descendants = new Set<string>();
+    const queue: string[] = [rootId];
+    while (queue.length > 0) {
+      const currentId = queue.shift()!;
+      for (const childId of childrenByParent.get(currentId) ?? []) {
+        if (!descendants.has(childId) && childId !== rootId) {
+          descendants.add(childId);
+          queue.push(childId);
+        }
+      }
+    }
+    return descendants;
+  });
+
+  protected readonly availableParentCards = computed(() => {
+    const currentId = this.card().id;
+    const descendants = this.descendantCardIds();
+    return this.boardCards()
+      .filter((c) => !c.isArchived && c.id !== currentId && !descendants.has(c.id))
+      .sort((a, b) => {
+        const levelDiff = (b.workItemTypeHierarchyLevel ?? 0) - (a.workItemTypeHierarchyLevel ?? 0);
+        if (levelDiff !== 0) {
+          return levelDiff;
+        }
+        return a.cardNumber - b.cardNumber;
+      });
+  });
 
   protected readonly showChildItemsSection = computed(
-    () =>
-      (this.card().childCards?.length ?? 0) > 0 ||
-      (this.activeWorkType()?.hierarchyLevel ?? 0) >= 1,
+    () => this.isEditMode() || (this.card().childCards?.length ?? 0) > 0,
   );
 
   protected readonly completedChildrenCount = computed(
@@ -456,6 +485,8 @@ export class CardDetailDrawerComponent {
         this.lastCardId = current.id;
         this.viewOnlyOverride.set(false);
         this.previewDescription.set(false);
+        this.newChildTitle.set('');
+        this.newChildWorkItemTypeId.set(this.pickDefaultChildWorkTypeId(current));
       }
       this.form.reset({
         title: current.title,
@@ -742,19 +773,19 @@ export class CardDetailDrawerComponent {
     }
 
     const types = this.workItemTypes();
-    const childType =
-      types.find((t) => t.hierarchyLevel === 0 && t.name === 'Story') ??
-      types.find((t) => t.hierarchyLevel === 0 && t.isDefault) ??
-      types.find((t) => t.hierarchyLevel === 0) ??
-      types[0];
+    const chosenTypeId =
+      this.newChildWorkItemTypeId() ?? this.pickDefaultChildWorkTypeId(this.card());
+    const childType = types.find((t) => t.id === chosenTypeId) ?? types[0] ?? null;
+    const orderedCols = [...this.board().columns]
+      .filter((c) => !c.isArchived)
+      .sort((a, b) => compareOrdinal(a.position, b.position));
     const targetCol =
-      this.board().columns.find(
+      orderedCols.find(
         (c) =>
-          !c.isArchived &&
-          (!childType ||
-            childType.allowedStatusIds.length === 0 ||
-            childType.allowedStatusIds.includes(c.id)),
-      ) ?? this.board().columns[0];
+          !childType ||
+          childType.allowedStatusIds.length === 0 ||
+          childType.allowedStatusIds.includes(c.id),
+      ) ?? orderedCols[0];
     if (!targetCol) {
       return;
     }
@@ -778,6 +809,36 @@ export class CardDetailDrawerComponent {
           this.errorMessage.set(apiErrorMessage(err, 'Unable to create child work item.'));
         },
       });
+  }
+
+  private pickDefaultChildWorkTypeId(current: CardDetailDto): string | null {
+    const types = this.workItemTypes();
+    if (types.length === 0) {
+      return null;
+    }
+    const parentLevel =
+      types.find((t) => t.id === current.workItemTypeId)?.hierarchyLevel ??
+      current.workItemTypeHierarchyLevel ??
+      0;
+    const standard = types.filter((t) => t.hierarchyLevel === 0);
+
+    if (parentLevel >= 1) {
+      return (
+        standard.find((t) => /^story$/i.test(t.name.trim()))?.id ??
+        standard.find((t) => /^task$/i.test(t.name.trim()))?.id ??
+        standard.find((t) => t.isDefault)?.id ??
+        standard[0]?.id ??
+        types[0].id
+      );
+    }
+
+    return (
+      types.find((t) => /^sub[- ]?task$/i.test(t.name.trim()))?.id ??
+      standard.find((t) => /^task$/i.test(t.name.trim()))?.id ??
+      standard.find((t) => t.isDefault)?.id ??
+      current.workItemTypeId ??
+      types[0].id
+    );
   }
 
   protected addChecklist(): void {

@@ -42,11 +42,16 @@
           type="button"
           class="drawer-epic-crumb"
           [style.--epic-color]="card().parentCardColor || '#9333ea'"
+          [matTooltip]="(card().parentCardKey || '') + ' · ' + (card().parentCardTitle || '')"
           (click)="openLinkedCard.emit(card().parentCardKey!)"
           data-testid="drawer-parent-epic-crumb"
         >
-          <mat-icon aria-hidden="true">bolt</mat-icon>
-          <span>{{ card().parentCardKey }} · {{ card().parentCardTitle }}</span>
+          <span class="crumb-inner">
+            <mat-icon aria-hidden="true">account_tree</mat-icon>
+            <span class="crumb-text"
+              >{{ card().parentCardKey }} · {{ card().parentCardTitle }}</span
+            >
+          </span>
         </button>
       }
       @if (card().isBlocked) {
@@ -142,7 +147,7 @@
           <input matInput formControlName="title" maxlength="300" />
         </mat-form-field>
 
-        @if (workItemTypes().length > 0 || availableParentEpics().length > 0) {
+        @if (workItemTypes().length > 0 || availableParentCards().length > 0) {
           <div class="jira-classification-grid">
             @if (workItemTypes().length > 0) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -159,20 +164,20 @@
               </mat-form-field>
             }
 
-            @if (
-              (activeWorkType()?.hierarchyLevel ?? 0) === 0 && availableParentEpics().length > 0
-            ) {
+            @if (availableParentCards().length > 0) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                <mat-label>Parent Epic</mat-label>
+                <mat-label>Parent Work Item</mat-label>
                 <mat-select
                   [value]="selectedParentCardId() ?? ''"
                   (selectionChange)="selectedParentCardId.set($event.value || null)"
                   data-testid="drawer-parent-epic-select"
                 >
-                  <mat-option value="">None</mat-option>
-                  @for (epic of availableParentEpics(); track epic.id) {
-                    <mat-option [value]="epic.id">
-                      {{ epic.cardKey }} · {{ epic.title }}
+                  <mat-option value="">None (top-level)</mat-option>
+                  @for (parent of availableParentCards(); track parent.id) {
+                    <mat-option [value]="parent.id">
+                      {{ parent.cardKey }} · {{ parent.title }} ({{
+                        parent.workItemTypeName || 'Item'
+                      }})
                     </mat-option>
                   }
                 </mat-select>
@@ -456,11 +461,29 @@
             }
           </div>
         } @else {
-          <p class="child-empty">No child work items linked to this Epic yet.</p>
+          <p class="child-empty">No child work items yet.</p>
         }
 
         @if (isEditMode()) {
-          <div class="inline-composer">
+          <div class="inline-composer child-composer">
+            @if (workItemTypes().length > 0) {
+              <mat-form-field
+                appearance="outline"
+                class="child-type-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-label>Type</mat-label>
+                <mat-select
+                  [value]="newChildWorkItemTypeId() ?? ''"
+                  (selectionChange)="newChildWorkItemTypeId.set($event.value || null)"
+                  data-testid="drawer-add-child-type-select"
+                >
+                  @for (wit of workItemTypes(); track wit.id) {
+                    <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
             <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
               <mat-label>Add child work item</mat-label>
               <input

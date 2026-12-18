@@ -221,7 +221,7 @@ export interface SavedBoardViewDto {
   readonly createdByUserId: string;
   readonly createdByUsername: string;
   readonly name: string;
-  readonly viewMode: 'board' | 'list' | 'calendar' | string;
+  readonly viewMode: 'board' | 'list' | 'calendar' | 'analytics' | 'tree' | string;
   readonly filterJson: string;
   readonly isShared: boolean;
   readonly createdAt: string;

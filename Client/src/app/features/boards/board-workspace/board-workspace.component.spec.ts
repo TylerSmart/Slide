@@ -215,6 +215,8 @@ describe('BoardWorkspaceComponent', () => {
   const mockCardService = {
     createCard: vi.fn(),
     moveCard: vi.fn(),
+    getCard: vi.fn(),
+    updateCard: vi.fn(),
     getCardByKey: vi.fn(),
     listArchivedCards: vi.fn().mockReturnValue(of([])),
   };
@@ -259,6 +261,8 @@ describe('BoardWorkspaceComponent', () => {
     queryParamMap$.next(convertToParamMap({}));
     mockBoardService.getBoard.mockClear();
     mockCardService.createCard.mockClear();
+    mockCardService.getCard.mockClear();
+    mockCardService.updateCard.mockClear();
     mockRealtimeService.connectBoard.mockClear();
     mockDialog.open.mockClear();
 
@@ -540,5 +544,64 @@ describe('BoardWorkspaceComponent', () => {
       '[data-testid="kanban-card"]',
     ) as HTMLElement;
     expect(readonlyCard.classList.contains('cdk-drag-disabled')).toBe(true);
+  });
+
+  it('supports Backlog / Tree view via query param hydration, shortcut 5, tree creation, and reparenting', () => {
+    const router = TestBed.inject(Router);
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    queryParamMap$.next(convertToParamMap({ view: 'tree' }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-board-hierarchy-view')).toBeTruthy();
+    expect(component['viewMode']()).toBe('tree');
+
+    component['selectViewMode']('board');
+    fixture.detectChanges();
+    expect(component['viewMode']()).toBe('board');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
+    fixture.detectChanges();
+    expect(component['viewMode']()).toBe('tree');
+
+    const createdCard = { ...mockBoard.cards[0], id: 'card-new', cardKey: 'SLD-2' };
+    mockCardService.createCard.mockReturnValue(of(createdCard));
+    mockBoardService.getBoard.mockClear();
+
+    component['onTreeCreateItem']({
+      title: 'Child Task',
+      columnId: 'c-1',
+      workItemTypeId: 'wit-story',
+      parentCardId: 'card-1',
+    });
+
+    expect(mockCardService.createCard).toHaveBeenCalledWith('b-1', {
+      columnId: 'c-1',
+      title: 'Child Task',
+      workItemTypeId: 'wit-story',
+      parentCardId: 'card-1',
+    });
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false);
+
+    mockCardService.getCard.mockReturnValue(
+      of({
+        ...mockBoard.cards[0],
+        descriptionMarkdown: null,
+        checklists: [],
+        comments: [],
+        activities: [],
+        attachments: [],
+        links: [],
+        timeEntries: [],
+      }),
+    );
+    mockCardService.updateCard.mockReturnValue(of(mockBoard.cards[0]));
+
+    component['onTreeReparentCard']({ card: mockBoard.cards[0], parentCardId: null });
+    expect(mockCardService.updateCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({ clearParentCard: true }),
+    );
   });
 });

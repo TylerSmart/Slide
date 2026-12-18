@@ -167,6 +167,20 @@
             type="button"
             matRipple
             class="sidebar-nav-btn"
+            [class.active]="viewMode() === 'tree'"
+            (click)="selectViewMode('tree')"
+            matTooltip="Backlog / Tree View"
+            data-testid="view-mode-tree"
+          >
+            <mat-icon>account_tree</mat-icon>
+            @if (!sidebarCollapsed()) {
+              <span class="nav-label">Backlog / Tree</span>
+            }
+          </button>
+          <button
+            type="button"
+            matRipple
+            class="sidebar-nav-btn"
             [class.active]="viewMode() === 'calendar'"
             (click)="selectViewMode('calendar')"
             matTooltip="Calendar View"
@@ -1095,6 +1109,21 @@
             (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
             (inlineUpdateCard)="onInlineCardUpdate($event)"
           ></app-board-list-view>
+        } @else if (viewMode() === 'tree') {
+          <app-board-hierarchy-view
+            [board]="b"
+            [cards]="treeMatchedCards()"
+            [allCards]="activeProjectCards()"
+            [isFiltered]="hasActiveFilters()"
+            [canEdit]="canEdit()"
+            [creating]="treeCreateBusy()"
+            (openCard)="openLinkedCard($event)"
+            (createItem)="onTreeCreateItem($event)"
+            (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
+            (inlineUpdateCard)="onInlineCardUpdate($event)"
+            (reparentCard)="onTreeReparentCard($event)"
+            (archiveCard)="archiveCardFromBoard($event)"
+          ></app-board-hierarchy-view>
         } @else if (viewMode() === 'calendar') {
           <app-board-calendar-view
             [board]="b"
