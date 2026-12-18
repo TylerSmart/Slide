@@ -8,7 +8,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
 import { EMPTY, debounceTime } from 'rxjs';
-import { APP_BRAND_ICON, APP_NAME } from '../../../app.branding';
+import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { isIsoDateOverdue } from '../../../core/api/iso-date';
 import { compareOrdinal } from '../../../core/utils/ordinal';
@@ -91,6 +91,7 @@ export class PublicBoardComponent {
 
   protected readonly brandName = APP_NAME;
   protected readonly brandIcon = APP_BRAND_ICON;
+  protected readonly brandMarkSrc = APP_BRAND_MARK_SRC;
   protected readonly cardDensityConstants = CardDensities;
   protected readonly cardPriorityConstants = CardPriorities;
 

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/branding/social-banner-1280x640.svg" alt="Slide — Self-hosted Kanban boards, work-item hierarchy & automated workflows" width="100%" />
+</p>
+
 # Slide (.NET 10 + Angular 22)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)

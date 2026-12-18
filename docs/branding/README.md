@@ -1,8 +1,8 @@
-# FullStackTemplate Brand Suite
+# Slide Brand Suite
 
-Production-ready .NET 10, Angular 22 & Material 3 full-stack starter template.
+Monochrome **"Slide Rail S"** brand identity for **Slide** — self-hosted Kanban boards, work-item hierarchy & automated workflows.
 
-All vector assets in this directory are exported from the single source of truth: **[`FullStackTemplate.vectorcraft`](./FullStackTemplate.vectorcraft)**.
+All vector assets in this directory are exported from the single source of truth: **[`Slide.vectorcraft`](./Slide.vectorcraft)**.
 
 ## Monochrome & Material 3 Adaptive System
 
@@ -22,7 +22,7 @@ All vector assets in this directory are exported from the single source of truth
 
 | File | Purpose |
 | :--- | :--- |
-| `FullStackTemplate.vectorcraft` | Master VectorCraft source document (14 artboards across 5 layers) |
+| `Slide.vectorcraft` | Master VectorCraft source document (14 artboards across 5 layers) |
 | `mark-current-color.svg` | Theme-adaptive `currentColor` logomark (`512×512`) |
 | `mark-color-light.svg` / `mark-color-dark.svg` | High-contrast standalone marks for light and dark surfaces |
 | `mark-mono-black.svg` / `mark-mono-white.svg` | Pure `#111111` and `#FFFFFF` monochrome marks |
