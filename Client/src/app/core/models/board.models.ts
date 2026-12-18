@@ -531,6 +531,8 @@ export interface PublicCardSummaryDto {
   readonly linkCount: number;
   readonly isBlocked: boolean;
   readonly activeBlockerCount: number;
+  readonly createdAt?: string;
+  readonly columnEnteredAt?: string | null;
 }
 
 export interface PublicBoardDto {

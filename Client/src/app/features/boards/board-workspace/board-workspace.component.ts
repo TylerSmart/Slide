@@ -61,6 +61,13 @@ import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  ColumnAgeSeverity,
+  formatColumnAgeShort,
+  formatColumnAgeTooltip,
+  getColumnAgeSeverity,
+  hasColumnAge,
+} from '../../../core/utils/column-age';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { parseBooleanFlagParam } from '../../../core/utils/query-param-state';
 import {
@@ -132,6 +139,7 @@ const LIST_SORT_FIELDS: readonly ListSortField[] = [
   'cardKey',
   'title',
   'column',
+  'inColumn',
   'priority',
   'dueDate',
   'storyPoints',
@@ -1141,6 +1149,24 @@ export class BoardWorkspaceComponent implements OnInit {
     }
     void mappedCol;
     return new Date(card.dueDate).getTime() < Date.now();
+  }
+
+  protected cardHasColumnAge(card: CardSummaryDto): boolean {
+    return hasColumnAge(card);
+  }
+
+  protected cardColumnAgeShort(card: CardSummaryDto): string {
+    return formatColumnAgeShort(card);
+  }
+
+  protected cardColumnAgeTooltip(card: CardSummaryDto, mappedCol?: ProjectBoardColumnDto): string {
+    const statusCol = this.statusColumnLookup().get(card.columnId);
+    return formatColumnAgeTooltip(card, statusCol?.title ?? mappedCol?.title ?? null);
+  }
+
+  protected cardColumnAgeSeverity(card: CardSummaryDto): ColumnAgeSeverity {
+    const statusCol = this.statusColumnLookup().get(card.columnId);
+    return getColumnAgeSeverity(card, statusCol?.stage);
   }
 
   protected resolveTargetStatusForCard(
@@ -2323,7 +2349,13 @@ export class BoardWorkspaceComponent implements OnInit {
               ...b,
               cards: b.cards.map((c) =>
                 c.id === card.id
-                  ? { ...c, columnId: targetStatusId, swimlaneId: targetSwimlaneId }
+                  ? {
+                      ...c,
+                      columnId: targetStatusId,
+                      swimlaneId: targetSwimlaneId,
+                      columnEnteredAt:
+                        prevColId !== targetStatusId ? new Date().toISOString() : c.columnEnteredAt,
+                    }
                   : c,
               ),
             }

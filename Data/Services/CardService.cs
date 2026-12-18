@@ -283,6 +283,7 @@ public sealed class CardService(
             StartDate = request.StartDate,
             DueDate = request.DueDate,
             CompletedAt = column.Stage == ColumnStage.Done ? now : null,
+            ColumnEnteredAt = now,
             StoryPoints = request.StoryPoints,
             CoverColor = NormalizeOptional(request.CoverColor),
         };
@@ -750,6 +751,10 @@ public sealed class CardService(
         var swimlaneChanged = card.SwimlaneId != request.TargetSwimlaneId;
 
         card.ColumnId = targetColumn.Id;
+        if (columnChanged)
+        {
+            card.ColumnEnteredAt = now;
+        }
         card.SwimlaneId = request.TargetSwimlaneId;
         card.Position = newPosition;
 
@@ -1930,6 +1935,10 @@ public sealed class CardService(
 
                     lastPosition = FractionalIndex.GenerateKeyBetween(lastPosition, null);
                     card.ColumnId = targetColumn.Id;
+                    if (columnChanged)
+                    {
+                        card.ColumnEnteredAt = now;
+                    }
                     card.SwimlaneId = request.TargetSwimlaneId;
                     card.Position = lastPosition;
                     card.CompletedAt =

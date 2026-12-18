@@ -54,8 +54,9 @@
 
 .drawer-key-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.5rem 0.65rem;
   min-width: 0;
   flex: 1;
 }
@@ -894,6 +895,36 @@
   flex-shrink: 0;
 }
 
+.drawer-column-age-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: var(--mat-sys-surface-container-high);
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+  flex-shrink: 0;
+
+  mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+  }
+
+  &.is-aging-warn {
+    background: color-mix(in srgb, #d97706 16%, transparent);
+    color: #b45309;
+  }
+
+  &.is-aging-stale {
+    background: var(--mat-sys-error-container);
+    color: var(--mat-sys-on-error-container);
+  }
+}
+
 .card-view-container {
   display: flex;
   flex-direction: column;
@@ -935,6 +966,22 @@
   background: var(--mat-sys-surface-container-low);
 
   &.is-overdue {
+    border-color: color-mix(in srgb, var(--mat-sys-error) 50%, var(--mat-sys-outline-variant));
+
+    .view-meta-value {
+      color: var(--mat-sys-error);
+    }
+  }
+
+  &.is-aging-warn {
+    border-color: color-mix(in srgb, #d97706 50%, var(--mat-sys-outline-variant));
+
+    .view-meta-value {
+      color: #b45309;
+    }
+  }
+
+  &.is-aging-stale {
     border-color: color-mix(in srgb, var(--mat-sys-error) 50%, var(--mat-sys-outline-variant));
 
     .view-meta-value {

@@ -2622,11 +2622,14 @@ public static class DemoDataSeeder
                 ? now.AddDays(-spec.CompletedDaysAgo.Value)
                 : (col.Stage == ColumnStage.Done ? createdAt.AddHours(6) : null);
 
-            var modifiedAt =
-                completedAt
-                ?? (
-                    spec.ActiveDaysAgo.HasValue ? now.AddDays(-spec.ActiveDaysAgo.Value) : createdAt
-                );
+            DateTimeOffset? activeAt = null;
+            if (spec.ActiveDaysAgo.HasValue)
+            {
+                var candidate = now.AddDays(-spec.ActiveDaysAgo.Value);
+                activeAt = candidate < createdAt ? createdAt.AddHours(4) : candidate;
+            }
+
+            var modifiedAt = completedAt ?? activeAt ?? createdAt;
             var archivedAt = spec.IsArchived ? modifiedAt.AddDays(2) : (DateTimeOffset?)null;
 
             DateTimeOffset? startDate = spec.StartOffsetDays.HasValue
@@ -2654,6 +2657,7 @@ public static class DemoDataSeeder
                     StartDate = startDate,
                     DueDate = dueDate,
                     CompletedAt = completedAt,
+                    ColumnEnteredAt = completedAt ?? activeAt ?? createdAt,
                     StoryPoints = spec.StoryPoints,
                     CoverColor = spec.CoverColor,
                     IsArchived = spec.IsArchived,
@@ -2864,13 +2868,8 @@ public static class DemoDataSeeder
                 }
             );
 
-            if (spec.ActiveDaysAgo.HasValue)
+            if (activeAt.HasValue)
             {
-                var activeAt = now.AddDays(-spec.ActiveDaysAgo.Value);
-                if (activeAt < createdAt)
-                {
-                    activeAt = createdAt.AddHours(4);
-                }
                 var activeCol = col.Stage == ColumnStage.Active ? col : activeStageCol;
                 dbContext.CardActivities.Add(
                     new CardActivity
@@ -2885,7 +2884,7 @@ public static class DemoDataSeeder
                         FromStage = ColumnStage.Backlog,
                         ToStage = ColumnStage.Active,
                         Summary = $"Moved {cardKey} to {activeCol.Title}",
-                        OccurredAt = activeAt,
+                        OccurredAt = activeAt.Value,
                     }
                 );
             }

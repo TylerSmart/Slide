@@ -450,4 +450,27 @@ describe('CardDetailDrawerComponent', () => {
     );
     expect(closedSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('displays days in column pill in header and view mode metadata grid', () => {
+    const fiveDaysAgo = new Date(Date.now() - (5 * 86_400_000 + 3_600_000)).toISOString();
+    fixture.componentRef.setInput('card', { ...mockCard, columnEnteredAt: fiveDaysAgo });
+    fixture.detectChanges();
+
+    const headerPill = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-column-age"]',
+    ) as HTMLElement;
+    expect(headerPill.textContent).toContain('5 days in column');
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="toggle-card-edit-mode-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const viewMeta = fixture.nativeElement.querySelector(
+      '[data-testid="view-meta-column-age"]',
+    ) as HTMLElement;
+    expect(viewMeta.textContent).toContain('5 days');
+  });
 });

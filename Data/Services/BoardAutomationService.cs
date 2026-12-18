@@ -476,6 +476,7 @@ public sealed class BoardAutomationService(
                 var fromStage = card.Column.Stage;
                 card.ColumnId = targetColumn.Id;
                 card.Column = targetColumn;
+                card.ColumnEnteredAt = now;
                 card.Position = await KanbanAccessHelper.NextCardPositionInColumnAsync(
                     dbContext,
                     rule.BoardId,

@@ -1728,6 +1728,18 @@
 
     <div class="card-footer-right">
       @if (density() !== cardDensityConstants.Compact) {
+        @if (cardHasColumnAge(card)) {
+          <span
+            class="meta-badge"
+            [class.is-aging-warn]="cardColumnAgeSeverity(card) === 'warn'"
+            [class.is-aging-stale]="cardColumnAgeSeverity(card) === 'stale'"
+            [matTooltip]="cardColumnAgeTooltip(card, col)"
+            data-testid="card-column-age-chip"
+          >
+            <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+            <span>{{ cardColumnAgeShort(card) }}</span>
+          </span>
+        }
         @if (card.dueDate) {
           <span class="meta-badge" [class.is-overdue]="isCardOverdue(card, col)">
             <mat-icon>event</mat-icon>

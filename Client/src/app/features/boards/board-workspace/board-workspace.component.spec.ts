@@ -107,8 +107,9 @@ describe('BoardWorkspaceComponent', () => {
         linkCount: 0,
         isBlocked: true,
         activeBlockerCount: 1,
-        createdAt: '',
+        createdAt: new Date(Date.now() - 6 * 86_400_000).toISOString(),
         modifiedAt: '',
+        columnEnteredAt: new Date(Date.now() - 5 * 86_400_000).toISOString(),
         customFieldValues: [],
         totalTrackedSeconds: 0,
         workItemTypeId: 'wit-story',
@@ -317,6 +318,9 @@ describe('BoardWorkspaceComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="card-epic-lozenge"]')?.textContent,
     ).toContain('SLD-9');
     expect(fixture.nativeElement.querySelector('[data-testid="card-type-icon"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="card-column-age-chip"]')?.textContent,
+    ).toContain('5d');
     expect(fixture.nativeElement.textContent).toContain('Slide Roadmap');
     expect(fixture.nativeElement.textContent).toContain('Ship Phase 1');
   });

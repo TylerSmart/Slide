@@ -678,6 +678,7 @@ public sealed class TemplateService(
             Position = position,
             Priority = template.Priority,
             CompletedAt = column.Stage == ColumnStage.Done ? now : null,
+            ColumnEnteredAt = now,
             StoryPoints = template.StoryPoints,
             CoverColor = template.CoverColor,
         };

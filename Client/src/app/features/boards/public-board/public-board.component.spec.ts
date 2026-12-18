@@ -72,6 +72,8 @@ describe('PublicBoardComponent', () => {
         linkCount: 1,
         isBlocked: true,
         activeBlockerCount: 1,
+        createdAt: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+        columnEnteredAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
       },
     ],
   };
@@ -129,6 +131,10 @@ describe('PublicBoardComponent', () => {
     expect(mockRealtime.connectShare).toHaveBeenCalledWith('tok-pub-1');
     expect(fixture.nativeElement.textContent).toContain('Public Roadmap');
     expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="public-card-column-age-chip"]')
+        ?.textContent,
+    ).toContain('4d');
 
     shareRevoked$.next('tok-pub-1');
     fixture.detectChanges();

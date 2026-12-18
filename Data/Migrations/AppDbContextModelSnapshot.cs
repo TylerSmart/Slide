@@ -679,6 +679,9 @@ namespace App.Data.Migrations
                     b.Property<int>("CardNumber")
                         .HasColumnType("int");
 
+                    b.Property<DateTimeOffset>("ColumnEnteredAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid>("ColumnId")
                         .HasColumnType("uniqueidentifier");
 

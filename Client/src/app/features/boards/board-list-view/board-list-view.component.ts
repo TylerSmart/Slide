@@ -29,20 +29,30 @@ import {
   BoardDetailDto,
   CardPriorities,
   CardPriority,
+  ColumnStage,
   CustomFieldTypes,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  ColumnAgeSeverity,
+  formatColumnAgeShort,
+  formatColumnAgeTooltip,
+  getColumnAgeMs,
+  getColumnAgeSeverity,
+  hasColumnAge,
+} from '../../../core/utils/column-age';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 
 export type ListSortField =
-  'cardKey' | 'title' | 'column' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
+  'cardKey' | 'title' | 'column' | 'inColumn' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
 
 const VALID_SORT_FIELDS = new Set<ListSortField>([
   'cardKey',
   'title',
   'column',
+  'inColumn',
   'priority',
   'dueDate',
   'storyPoints',
@@ -58,7 +68,7 @@ const PRIORITY_META: Record<CardPriority, { label: string; color: string; icon: 
 };
 
 export function defaultListSortAscending(field: ListSortField): boolean {
-  return field !== 'priority' && field !== 'tracked';
+  return field !== 'priority' && field !== 'tracked' && field !== 'inColumn';
 }
 
 @Component({
@@ -128,8 +138,10 @@ export class BoardListViewComponent {
   });
 
   protected readonly columnOrderMap = computed(() => {
-    const map = new Map<string, { title: string; index: number }>();
-    this.orderedColumns().forEach((col, idx) => map.set(col.id, { title: col.title, index: idx }));
+    const map = new Map<string, { title: string; stage: ColumnStage; index: number }>();
+    this.orderedColumns().forEach((col, idx) =>
+      map.set(col.id, { title: col.title, stage: col.stage, index: idx }),
+    );
     return map;
   });
 
@@ -138,6 +150,7 @@ export class BoardListViewComponent {
     'cardKey',
     'title',
     'column',
+    'inColumn',
     'priority',
     'dueDate',
     'storyPoints',
@@ -165,6 +178,8 @@ export class BoardListViewComponent {
           }
           return compareOrdinal(a.position, b.position);
         }
+        case 'inColumn':
+          return asc * (getColumnAgeMs(a) - getColumnAgeMs(b));
         case 'priority':
           return asc * (a.priority - b.priority);
         case 'dueDate': {
@@ -313,6 +328,24 @@ export class BoardListViewComponent {
 
   protected formatDuration(seconds: number): string {
     return seconds > 0 ? formatDurationSeconds(seconds) : '—';
+  }
+
+  protected cardHasColumnAge(card: CardSummaryDto): boolean {
+    return hasColumnAge(card);
+  }
+
+  protected cardColumnAgeShort(card: CardSummaryDto): string {
+    return formatColumnAgeShort(card);
+  }
+
+  protected cardColumnAgeTooltip(card: CardSummaryDto): string {
+    const col = this.columnOrderMap().get(card.columnId);
+    return formatColumnAgeTooltip(card, col?.title ?? null);
+  }
+
+  protected cardColumnAgeSeverity(card: CardSummaryDto): ColumnAgeSeverity {
+    const col = this.columnOrderMap().get(card.columnId);
+    return getColumnAgeSeverity(card, col?.stage);
   }
 
   protected toDateValue(iso: string | null): Date | null {

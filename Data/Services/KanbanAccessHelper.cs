@@ -403,7 +403,8 @@ internal static partial class KanbanAccessHelper
             card.ParentCardId,
             card.ParentCard?.CardKey,
             card.ParentCard?.Title,
-            card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null)
+            card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null),
+            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt
         );
     }
 
@@ -602,7 +603,8 @@ internal static partial class KanbanAccessHelper
             card.ParentCard?.CardKey,
             card.ParentCard?.Title,
             card.ParentCard?.WorkItemType?.Color ?? (card.ParentCardId.HasValue ? "#9333ea" : null),
-            childCards
+            childCards,
+            card.ColumnEnteredAt == default ? card.CreatedAt : card.ColumnEnteredAt
         );
     }
 

@@ -200,6 +200,7 @@ export interface CardSummaryDto {
   readonly activeBlockerCount: number;
   readonly createdAt: string;
   readonly modifiedAt: string;
+  readonly columnEnteredAt?: string | null;
   readonly customFieldValues: readonly CardCustomFieldValueDto[];
   readonly totalTrackedSeconds: number;
   readonly workItemTypeId?: string | null;
@@ -243,6 +244,7 @@ export interface CardDetailDto {
   readonly links: readonly CardLinkViewDto[];
   readonly createdAt: string;
   readonly modifiedAt: string;
+  readonly columnEnteredAt?: string | null;
   readonly customFieldValues: readonly CardCustomFieldValueDto[];
   readonly timeEntries: readonly CardTimeEntryDto[];
   readonly totalTrackedSeconds: number;

@@ -79,6 +79,16 @@
           {{ currentColumnTitle() }}
         </span>
       }
+      <span
+        class="drawer-column-age-pill"
+        [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+        [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+        [matTooltip]="columnAgeTooltip()"
+        data-testid="drawer-column-age"
+      >
+        <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+        <span>{{ columnAgeLabel() }} in column</span>
+      </span>
     </div>
 
     <div class="drawer-header-actions">
@@ -401,6 +411,20 @@
               </span>
             </div>
           }
+
+          <div
+            class="view-meta-item"
+            [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+            [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+            [matTooltip]="columnAgeTooltip()"
+            data-testid="view-meta-column-age"
+          >
+            <span class="view-meta-label">In Column</span>
+            <span class="view-meta-value">
+              <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+              <span>{{ columnAgeLabel() }}</span>
+            </span>
+          </div>
         </div>
 
         @if (assignedLabels().length > 0) {

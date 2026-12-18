@@ -30,6 +30,13 @@ import {
 import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardSharingService } from '../../../core/services/board-sharing/board-sharing.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
+import {
+  ColumnAgeSeverity,
+  formatColumnAgeShort,
+  formatColumnAgeTooltip,
+  getColumnAgeSeverity,
+  hasColumnAge,
+} from '../../../core/utils/column-age';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
 
 const PRIORITY_LABELS: Record<CardPriority, string> = {
@@ -276,6 +283,25 @@ export class PublicBoardComponent {
       return false;
     }
     return new Date(card.dueDate).getTime() < Date.now();
+  }
+
+  protected cardHasColumnAge(card: PublicCardSummaryDto): boolean {
+    return hasColumnAge(card);
+  }
+
+  protected cardColumnAgeShort(card: PublicCardSummaryDto): string {
+    return formatColumnAgeShort(card);
+  }
+
+  protected cardColumnAgeTooltip(card: PublicCardSummaryDto, col: PublicColumnDto): string {
+    return formatColumnAgeTooltip(card, col.title);
+  }
+
+  protected cardColumnAgeSeverity(
+    card: PublicCardSummaryDto,
+    col: PublicColumnDto,
+  ): ColumnAgeSeverity {
+    return getColumnAgeSeverity(card, col.stage);
   }
 
   protected priorityLabel(priority: CardPriority): string {
