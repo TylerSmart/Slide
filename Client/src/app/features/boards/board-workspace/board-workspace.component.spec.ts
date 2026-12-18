@@ -1195,4 +1195,14 @@ describe('BoardWorkspaceComponent', () => {
     expect(component['boardSortField']()).toBe('manual');
     expect(localStorage.getItem('slide.board.sort.b-1')).toBeNull();
   });
+
+  it('keeps project sidebar viewport-height and sticky beneath the top navbar', () => {
+    const sidebar = fixture.nativeElement.querySelector(
+      '[data-testid="project-sidebar"]',
+    ) as HTMLElement;
+    expect(sidebar).toBeTruthy();
+    const styles = getComputedStyle(sidebar);
+    expect(styles.position).toBe('sticky');
+    expect(styles.alignSelf).toBe('flex-start');
+  });
 });
