@@ -714,4 +714,68 @@ describe('CardDetailDrawerComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="view-meta-resolution"]')?.textContent,
     ).toContain("Won't Do");
   });
+
+  it('renders multi-line activity summaries as a bulleted change list and single-line summaries cleanly', () => {
+    const activityCard: CardDetailDto = {
+      ...mockCard,
+      activities: [
+        {
+          id: 'act-multi',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'maya.chen',
+          eventType: CardActivityTypes.Updated,
+          fromColumnId: null,
+          toColumnId: null,
+          fromStage: null,
+          toStage: null,
+          summary: 'Priority: Medium -> High\nAdded label Urgent\nStory points: 3 -> 5',
+          occurredAt: '2026-12-18T12:00:00Z',
+        },
+        {
+          id: 'act-assign',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'maya.chen',
+          eventType: CardActivityTypes.Assigned,
+          fromColumnId: null,
+          toColumnId: null,
+          fromStage: null,
+          toStage: null,
+          summary: 'Assigned alex.rivera',
+          occurredAt: '2026-12-18T11:00:00Z',
+        },
+      ],
+    };
+
+    fixture.componentRef.setInput('card', activityCard);
+    fixture.detectChanges();
+
+    const cards = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="activity-card"]',
+      ) as NodeListOf<HTMLElement>,
+    );
+    expect(cards.length).toBe(2);
+
+    const multiListItems = Array.from(
+      cards[0].querySelectorAll(
+        '[data-testid="activity-change-list"] li',
+      ) as NodeListOf<HTMLElement>,
+    ).map((el) => el.textContent?.trim());
+    expect(multiListItems).toEqual([
+      'Priority: Medium -> High',
+      'Added label Urgent',
+      'Story points: 3 -> 5',
+    ]);
+    expect(cards[0].querySelector('.activity-card-summary')).toBeNull();
+
+    expect(cards[1].querySelector('[data-testid="activity-change-list"]')).toBeNull();
+    expect(cards[1].querySelector('.activity-card-summary')?.textContent?.trim()).toBe(
+      'Assigned alex.rivera',
+    );
+    expect(cards[1].querySelector('.activity-type-pill')?.textContent?.trim()).toBe('Assigned');
+  });
 });

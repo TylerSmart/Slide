@@ -718,10 +718,32 @@ public sealed class CardService(
             await dbContext
                 .Cards.AsSplitQuery()
                 .Include(c => c.Column)
+                .Include(c => c.WorkItemType)
+                .Include(c => c.ParentCard)
                 .Include(c => c.Labels)
+                    .ThenInclude(l => l.Label)
                 .Include(c => c.Assignees)
+                    .ThenInclude(a => a.User)
                 .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        var oldTitle = card.Title;
+        var oldDescription = card.DescriptionMarkdown;
+        var oldPriority = card.Priority;
+        var oldStartDate = card.StartDate;
+        var oldDueDate = card.DueDate;
+        var oldStoryPoints = card.StoryPoints;
+        var oldCoverColor = card.CoverColor;
+        var oldResolution = card.Resolution;
+        var oldWorkItemTypeId = card.WorkItemTypeId;
+        var oldWorkItemTypeName = card.WorkItemType?.Name;
+        var oldParentCardId = card.ParentCardId;
+        var oldParentCardKey = card.ParentCard?.CardKey;
+        var oldRecurrenceFrequency = card.RecurrenceFrequency;
+        var oldRecurrenceIntervalDays = card.RecurrenceIntervalDays;
+        var oldRecurrenceMode = card.RecurrenceMode;
+        var oldRecurrenceTargetColumnId = card.RecurrenceTargetColumnId;
+        var oldRecurrenceResetChecklists = card.RecurrenceResetChecklists;
 
         var recurrenceTargetColumnId = await ValidateRequeueTargetColumnAsync(
             boardId,
@@ -784,6 +806,7 @@ public sealed class CardService(
                     );
         }
 
+        var newWorkItemTypeName = oldWorkItemTypeName;
         if (request.WorkItemTypeId.HasValue && request.WorkItemTypeId.Value != card.WorkItemTypeId)
         {
             var targetType =
@@ -811,11 +834,14 @@ public sealed class CardService(
             }
 
             card.WorkItemTypeId = targetType.Id;
+            newWorkItemTypeName = targetType.Name;
         }
 
+        var newParentCardKey = oldParentCardKey;
         if (request.ClearParentCard)
         {
             card.ParentCardId = null;
+            newParentCardKey = null;
         }
         else if (request.ParentCardId.HasValue && request.ParentCardId.Value != card.ParentCardId)
         {
@@ -831,10 +857,15 @@ public sealed class CardService(
             var boardCardParents = await dbContext
                 .Cards.AsNoTracking()
                 .Where(c => c.BoardId == boardId && !c.IsArchived)
-                .Select(c => new { c.Id, c.ParentCardId })
-                .ToDictionaryAsync(c => c.Id, c => c.ParentCardId, cancellationToken);
+                .Select(c => new
+                {
+                    c.Id,
+                    c.ParentCardId,
+                    c.CardKey,
+                })
+                .ToDictionaryAsync(c => c.Id, c => (c.ParentCardId, c.CardKey), cancellationToken);
 
-            if (!boardCardParents.ContainsKey(desiredParentId))
+            if (!boardCardParents.TryGetValue(desiredParentId, out var desiredParentInfo))
             {
                 throw new DomainValidationException(
                     $"Parent card '{desiredParentId}' was not found on this project.",
@@ -854,14 +885,17 @@ public sealed class CardService(
                     );
                 }
 
-                cursor = boardCardParents.TryGetValue(cursor.Value, out var nextParent)
-                    ? nextParent
+                cursor = boardCardParents.TryGetValue(cursor.Value, out var nextInfo)
+                    ? nextInfo.ParentCardId
                     : null;
             }
 
             card.ParentCardId = desiredParentId;
+            newParentCardKey = desiredParentInfo.CardKey;
         }
 
+        var addedLabelNames = new List<string>();
+        var removedLabelNames = new List<string>();
         if (request.LabelIds is not null)
         {
             var desiredLabels = await ValidateBoardLabelsAsync(
@@ -872,15 +906,34 @@ public sealed class CardService(
             var existingLabels = card.Labels.Select(l => l.LabelId).ToHashSet();
 
             var toRemove = card.Labels.Where(l => !desiredLabels.Contains(l.LabelId)).ToList();
+            removedLabelNames = toRemove
+                .Select(l => l.Label?.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
             dbContext.CardLabels.RemoveRange(toRemove);
 
-            foreach (var labelId in desiredLabels.Where(id => !existingLabels.Contains(id)))
+            var addedLabelIds = desiredLabels.Where(id => !existingLabels.Contains(id)).ToList();
+            if (addedLabelIds.Count > 0)
+            {
+                addedLabelNames = await dbContext
+                    .BoardLabels.AsNoTracking()
+                    .Where(l => l.BoardId == boardId && addedLabelIds.Contains(l.Id))
+                    .OrderBy(l => l.Name)
+                    .Select(l => l.Name)
+                    .ToListAsync(cancellationToken);
+            }
+
+            foreach (var labelId in addedLabelIds)
             {
                 dbContext.CardLabels.Add(new CardLabel { CardId = card.Id, LabelId = labelId });
             }
         }
 
         var newlyAddedAssignees = new List<Guid>();
+        var addedAssigneeNames = new List<string>();
+        var removedAssigneeNames = new List<string>();
         if (request.AssigneeIds is not null)
         {
             var desiredAssignees = await ValidateBoardMembersAsync(
@@ -891,11 +944,28 @@ public sealed class CardService(
             var existingAssignees = card.Assignees.Select(a => a.UserId).ToHashSet();
 
             var toRemove = card.Assignees.Where(a => !desiredAssignees.Contains(a.UserId)).ToList();
+            removedAssigneeNames = toRemove
+                .Select(a => a.User?.Username)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Select(n => n!)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
             dbContext.CardAssignees.RemoveRange(toRemove);
 
-            foreach (
-                var assigneeId in desiredAssignees.Where(id => !existingAssignees.Contains(id))
-            )
+            var addedAssigneeIds = desiredAssignees
+                .Where(id => !existingAssignees.Contains(id))
+                .ToList();
+            if (addedAssigneeIds.Count > 0)
+            {
+                addedAssigneeNames = await dbContext
+                    .Users.AsNoTracking()
+                    .Where(u => addedAssigneeIds.Contains(u.Id))
+                    .OrderBy(u => u.Username)
+                    .Select(u => u.Username)
+                    .ToListAsync(cancellationToken);
+            }
+
+            foreach (var assigneeId in addedAssigneeIds)
             {
                 dbContext.CardAssignees.Add(
                     new CardAssignee
@@ -912,18 +982,141 @@ public sealed class CardService(
             }
         }
 
-        dbContext.CardActivities.Add(
-            new CardActivity
+        var changes = new List<string>();
+        var hasOtherFieldChanges = false;
+
+        void RecordChange(string? change)
+        {
+            if (change is not null)
             {
-                Id = Guid.NewGuid(),
-                BoardId = boardId,
-                CardId = card.Id,
-                ActorUserId = userId,
-                EventType = CardActivityType.Updated,
-                Summary = $"Updated details on {card.CardKey}",
-                OccurredAt = DateTimeOffset.UtcNow,
+                hasOtherFieldChanges = true;
+                changes.Add(change);
             }
+        }
+
+        RecordChange(CardActivityChangeFormatter.FormatTitleChange(oldTitle, card.Title));
+        RecordChange(
+            CardActivityChangeFormatter.FormatDescriptionChange(
+                oldDescription,
+                card.DescriptionMarkdown
+            )
         );
+        RecordChange(CardActivityChangeFormatter.FormatPriorityChange(oldPriority, card.Priority));
+        if (card.WorkItemTypeId != oldWorkItemTypeId)
+        {
+            RecordChange(
+                CardActivityChangeFormatter.FormatOptionalTextChange(
+                    "Work item type",
+                    oldWorkItemTypeName,
+                    newWorkItemTypeName
+                )
+            );
+        }
+        if (card.ParentCardId != oldParentCardId)
+        {
+            RecordChange(
+                CardActivityChangeFormatter.FormatOptionalTextChange(
+                    "Parent",
+                    oldParentCardKey ?? oldParentCardId?.ToString(),
+                    newParentCardKey ?? card.ParentCardId?.ToString()
+                )
+            );
+        }
+        RecordChange(
+            CardActivityChangeFormatter.FormatDateChange("Start date", oldStartDate, card.StartDate)
+        );
+        RecordChange(
+            CardActivityChangeFormatter.FormatDateChange("Due date", oldDueDate, card.DueDate)
+        );
+        RecordChange(
+            CardActivityChangeFormatter.FormatStoryPointsChange(oldStoryPoints, card.StoryPoints)
+        );
+        if (request.UpdateResolution)
+        {
+            RecordChange(
+                CardActivityChangeFormatter.FormatOptionalTextChange(
+                    "Resolution",
+                    oldResolution,
+                    card.Resolution
+                )
+            );
+        }
+        RecordChange(
+            CardActivityChangeFormatter.FormatOptionalTextChange(
+                "Cover color",
+                oldCoverColor,
+                card.CoverColor
+            )
+        );
+        RecordChange(
+            CardActivityChangeFormatter.FormatRecurrenceChange(
+                oldRecurrenceFrequency,
+                oldRecurrenceIntervalDays,
+                oldRecurrenceMode,
+                oldRecurrenceTargetColumnId,
+                oldRecurrenceResetChecklists,
+                card.RecurrenceFrequency,
+                card.RecurrenceIntervalDays,
+                card.RecurrenceMode,
+                card.RecurrenceTargetColumnId,
+                card.RecurrenceResetChecklists
+            )
+        );
+
+        var labelChanges = CardActivityChangeFormatter.FormatAddedRemovedList(
+            "Added label",
+            "Added labels:",
+            "Removed label",
+            "Removed labels:",
+            addedLabelNames,
+            removedLabelNames
+        );
+        var assigneeChanges = CardActivityChangeFormatter.FormatAddedRemovedList(
+            "Assigned",
+            "Assigned",
+            "Unassigned",
+            "Unassigned",
+            addedAssigneeNames,
+            removedAssigneeNames
+        );
+        changes.AddRange(labelChanges);
+        changes.AddRange(assigneeChanges);
+
+        var activitySummary = CardActivityChangeFormatter.BuildSummary(changes);
+        if (!string.IsNullOrEmpty(activitySummary))
+        {
+            var hasLabelChange = labelChanges.Count > 0;
+            var hasAssigneeAdded = addedAssigneeNames.Count > 0;
+            var hasAssigneeRemoved = removedAssigneeNames.Count > 0;
+
+            var eventType =
+                !hasOtherFieldChanges && !hasLabelChange && hasAssigneeAdded && !hasAssigneeRemoved
+                    ? CardActivityType.Assigned
+                : !hasOtherFieldChanges
+                && !hasLabelChange
+                && !hasAssigneeAdded
+                && hasAssigneeRemoved
+                    ? CardActivityType.Unassigned
+                : !hasOtherFieldChanges
+                && hasLabelChange
+                && !hasAssigneeAdded
+                && !hasAssigneeRemoved
+                    ? CardActivityType.LabelChanged
+                : CardActivityType.Updated;
+
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = userId,
+                    EventType = eventType,
+                    Summary = activitySummary,
+                    OccurredAt = DateTimeOffset.UtcNow,
+                }
+            );
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -957,10 +1150,14 @@ public sealed class CardService(
             cancellationToken
         );
 
+        var webhookSummary = string.IsNullOrEmpty(activitySummary)
+            ? $"Card {card.CardKey} updated"
+            : $"Card {card.CardKey} updated: {activitySummary.Replace("\n", "; ")}";
+
         await boardWebhookService.DispatchBoardEventAsync(
             boardId,
             BoardRealtimeEvents.CardUpdated,
-            $"Card {card.CardKey} updated",
+            webhookSummary,
             new
             {
                 cardId = card.Id,
@@ -2495,6 +2692,13 @@ public sealed class CardService(
 
                 await ValidateBoardLabelsAsync(boardId, [request.LabelId.Value], cancellationToken);
                 var labelId = request.LabelId.Value;
+                var labelName =
+                    await dbContext
+                        .BoardLabels.AsNoTracking()
+                        .Where(l => l.BoardId == boardId && l.Id == labelId)
+                        .Select(l => l.Name)
+                        .FirstOrDefaultAsync(cancellationToken)
+                    ?? "label";
 
                 foreach (var card in cards)
                 {
@@ -2512,7 +2716,9 @@ public sealed class CardService(
                                 CardId = card.Id,
                                 ActorUserId = userId,
                                 EventType = CardActivityType.LabelChanged,
-                                Summary = $"Bulk added label on {card.CardKey}",
+                                Summary = CardActivityChangeFormatter.BuildSummary([
+                                    $"Bulk added label {labelName} to {card.CardKey}",
+                                ]),
                                 OccurredAt = now,
                             }
                         );
@@ -2531,7 +2737,9 @@ public sealed class CardService(
                                 CardId = card.Id,
                                 ActorUserId = userId,
                                 EventType = CardActivityType.LabelChanged,
-                                Summary = $"Bulk removed label from {card.CardKey}",
+                                Summary = CardActivityChangeFormatter.BuildSummary([
+                                    $"Bulk removed label {labelName} from {card.CardKey}",
+                                ]),
                                 OccurredAt = now,
                             }
                         );
@@ -2557,6 +2765,14 @@ public sealed class CardService(
                     await ValidateBoardMembersAsync(boardId, [assigneeId], cancellationToken);
                 }
 
+                var assigneeUsername =
+                    await dbContext
+                        .Users.AsNoTracking()
+                        .Where(u => u.Id == assigneeId)
+                        .Select(u => u.Username)
+                        .FirstOrDefaultAsync(cancellationToken)
+                    ?? "member";
+
                 foreach (var card in cards)
                 {
                     var existing = card.Assignees.FirstOrDefault(a => a.UserId == assigneeId);
@@ -2578,7 +2794,9 @@ public sealed class CardService(
                                 CardId = card.Id,
                                 ActorUserId = userId,
                                 EventType = CardActivityType.Assigned,
-                                Summary = $"Bulk assigned member to {card.CardKey}",
+                                Summary = CardActivityChangeFormatter.BuildSummary([
+                                    $"Bulk assigned {assigneeUsername} to {card.CardKey}",
+                                ]),
                                 OccurredAt = now,
                             }
                         );
@@ -2597,7 +2815,9 @@ public sealed class CardService(
                                 CardId = card.Id,
                                 ActorUserId = userId,
                                 EventType = CardActivityType.Unassigned,
-                                Summary = $"Bulk unassigned member from {card.CardKey}",
+                                Summary = CardActivityChangeFormatter.BuildSummary([
+                                    $"Bulk unassigned {assigneeUsername} from {card.CardKey}",
+                                ]),
                                 OccurredAt = now,
                             }
                         );

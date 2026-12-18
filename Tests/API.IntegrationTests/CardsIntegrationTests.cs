@@ -382,6 +382,177 @@ public sealed class CardsIntegrationTests
         Assert.AreEqual(moved.ColumnEnteredAt, detailAfterMove.ColumnEnteredAt);
     }
 
+    [TestMethod]
+    public async Task UpdateCard_RecordsDetailedFieldChangesInActivity_AndSkipsNoOpSaves()
+    {
+        var auth = await RegisterAndAuthenticateAsync(
+            _client,
+            "activity@example.com",
+            "activityuser"
+        );
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Activity Diff Board",
+                KeyPrefix: "ACT",
+                CreateDefaultColumns: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        var labelResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/labels",
+            new CreateBoardLabelRequest("Regression", "#ef4444")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, labelResp.StatusCode);
+        var label = await labelResp.Content.ReadFromJsonAsync<BoardLabelDto>();
+        Assert.IsNotNull(label);
+
+        var fieldResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/custom-fields",
+            new CreateBoardCustomFieldRequest(
+                "Impact",
+                CustomFieldType.Dropdown,
+                ["Low", "High", "Critical"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, fieldResp.StatusCode);
+        var customField = await fieldResp.Content.ReadFromJsonAsync<BoardCustomFieldDto>();
+        Assert.IsNotNull(customField);
+
+        var createCardResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(ColumnId: col.Id, Title: "Initial Card")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createCardResp.StatusCode);
+        var card = await createCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+        Assert.HasCount(1, card.Activities);
+
+        var dueMidday = new DateTimeOffset(2026, 7, 20, 12, 0, 0, TimeSpan.Zero);
+        var updateResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}",
+            new UpdateCardRequest(
+                Title: "Updated Card",
+                DescriptionMarkdown: "Added scope notes",
+                Priority: CardPriority.High,
+                DueDate: dueMidday,
+                StoryPoints: 5m,
+                LabelIds: [label.Id],
+                AssigneeIds: []
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateResp.StatusCode);
+        var afterMultiEdit = await updateResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(afterMultiEdit);
+        Assert.HasCount(2, afterMultiEdit.Activities);
+
+        var multiActivity = afterMultiEdit.Activities.First(a =>
+            a.EventType == CardActivityType.Updated
+        );
+        Assert.DoesNotContain(
+            "Updated details on",
+            multiActivity.Summary,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.Contains("Title: \"Initial Card\" -> \"Updated Card\"", multiActivity.Summary);
+        Assert.Contains("Description added", multiActivity.Summary);
+        Assert.Contains("Priority: None -> High", multiActivity.Summary);
+        Assert.Contains("Due date: set to Jul 20, 2026", multiActivity.Summary);
+        Assert.Contains("Story points: set to 5", multiActivity.Summary);
+        Assert.Contains("Added label Regression", multiActivity.Summary);
+
+        // Saving again with identical effective values (including same UTC calendar date) adds zero activity rows.
+        var noOpResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}",
+            new UpdateCardRequest(
+                Title: "  Updated Card  ",
+                DescriptionMarkdown: "Added scope notes",
+                Priority: CardPriority.High,
+                DueDate: new DateTimeOffset(2026, 7, 20, 0, 0, 0, TimeSpan.Zero),
+                StoryPoints: 5.0m,
+                LabelIds: [label.Id],
+                AssigneeIds: []
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, noOpResp.StatusCode);
+        var afterNoOp = await noOpResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(afterNoOp);
+        Assert.HasCount(2, afterNoOp.Activities);
+
+        // Assignee-only update logs Assigned activity type with username.
+        var assignResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}",
+            new UpdateCardRequest(
+                Title: "Updated Card",
+                DescriptionMarkdown: "Added scope notes",
+                Priority: CardPriority.High,
+                DueDate: dueMidday,
+                StoryPoints: 5m,
+                LabelIds: [label.Id],
+                AssigneeIds: [auth.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, assignResp.StatusCode);
+        var afterAssign = await assignResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(afterAssign);
+        Assert.HasCount(3, afterAssign.Activities);
+        var assignActivity = afterAssign.Activities.First(a =>
+            a.EventType == CardActivityType.Assigned
+        );
+        Assert.AreEqual("Assigned activityuser", assignActivity.Summary);
+
+        // Custom field updates log specific field diffs and skip no-op saves.
+        var cfSetResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/custom-fields",
+            new SetCardCustomFieldValuesRequest([
+                new SetCardCustomFieldValueItem(customField.Id, TextValue: "High"),
+            ])
+        );
+        Assert.AreEqual(HttpStatusCode.OK, cfSetResp.StatusCode);
+
+        var cfNoOpResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/custom-fields",
+            new SetCardCustomFieldValuesRequest([
+                new SetCardCustomFieldValueItem(customField.Id, TextValue: "High"),
+            ])
+        );
+        Assert.AreEqual(HttpStatusCode.OK, cfNoOpResp.StatusCode);
+
+        // Bulk label removal logs actual label name.
+        var bulkResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk",
+            new BulkCardActionRequest(
+                CardIds: [card.Id],
+                Action: BulkCardActionType.RemoveLabel,
+                LabelId: label.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, bulkResp.StatusCode);
+
+        var finalCard = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card.Id}"
+        );
+        Assert.IsNotNull(finalCard);
+        Assert.HasCount(5, finalCard.Activities);
+        Assert.IsTrue(
+            finalCard.Activities.Any(a =>
+                a.EventType == CardActivityType.CustomFieldUpdated
+                && a.Summary == "Impact: set to High"
+            )
+        );
+        Assert.IsTrue(
+            finalCard.Activities.Any(a =>
+                a.EventType == CardActivityType.LabelChanged
+                && a.Summary == $"Bulk removed label Regression from {card.CardKey}"
+            )
+        );
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
         HttpClient client,
         string email,

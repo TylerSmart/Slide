@@ -1359,7 +1359,16 @@
                       {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
                     </span>
                   </div>
-                  <p class="activity-card-summary">{{ act.summary }}</p>
+                  @let summaryLines = activitySummaryLines(act.summary);
+                  @if (summaryLines.length > 1) {
+                    <ul class="activity-change-list" data-testid="activity-change-list">
+                      @for (line of summaryLines; track $index) {
+                        <li>{{ line }}</li>
+                      }
+                    </ul>
+                  } @else {
+                    <p class="activity-card-summary">{{ act.summary }}</p>
+                  }
                 </div>
               </article>
             }

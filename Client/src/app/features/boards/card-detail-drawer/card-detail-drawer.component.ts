@@ -706,6 +706,13 @@ export class CardDetailDrawerComponent {
     }
   }
 
+  protected activitySummaryLines(summary: string): string[] {
+    return summary
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+  }
+
   protected copyPermalink(): void {
     if (typeof window === 'undefined') {
       return;
