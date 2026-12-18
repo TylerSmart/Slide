@@ -109,6 +109,8 @@ export interface BoardFeatureSettingsDto {
   readonly treeView: boolean;
   readonly calendarView: boolean;
   readonly analyticsView: boolean;
+  readonly promptForResolutionOnDone?: boolean;
+  readonly resolutionOptions?: readonly string[] | null;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
@@ -135,7 +137,7 @@ export const BulkCardActionTypes = {
   Delete: 7 as BulkCardActionType,
 } as const;
 
-export type CardLinkDirection = 0 | 1 | 2 | 3 | 4;
+export type CardLinkDirection = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export const CardLinkDirections = {
   Blocks: 0 as CardLinkDirection,
@@ -143,6 +145,8 @@ export const CardLinkDirections = {
   RelatedTo: 2 as CardLinkDirection,
   ParentOf: 3 as CardLinkDirection,
   SubCardOf: 4 as CardLinkDirection,
+  Duplicates: 5 as CardLinkDirection,
+  DuplicatedBy: 6 as CardLinkDirection,
 } as const;
 
 export interface BoardFolderDto {

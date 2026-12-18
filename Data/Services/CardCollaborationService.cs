@@ -458,6 +458,8 @@ public sealed class CardCollaborationService(
                 : (otherCard.Id, cardId, CardLinkType.RelatedTo),
             CardLinkDirection.ParentOf => (cardId, otherCard.Id, CardLinkType.ParentOf),
             CardLinkDirection.SubCardOf => (otherCard.Id, cardId, CardLinkType.ParentOf),
+            CardLinkDirection.Duplicates => (cardId, otherCard.Id, CardLinkType.Duplicates),
+            CardLinkDirection.DuplicatedBy => (otherCard.Id, cardId, CardLinkType.Duplicates),
             _ => throw new DomainValidationException(
                 "Unsupported card link direction.",
                 "Invalid link direction"

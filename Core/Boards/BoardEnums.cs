@@ -107,6 +107,7 @@ public enum CardLinkType
     Blocks = 0,
     RelatedTo = 1,
     ParentOf = 2,
+    Duplicates = 3,
 }
 
 public enum CardLinkDirection
@@ -116,4 +117,6 @@ public enum CardLinkDirection
     RelatedTo = 2,
     ParentOf = 3,
     SubCardOf = 4,
+    Duplicates = 5,
+    DuplicatedBy = 6,
 }

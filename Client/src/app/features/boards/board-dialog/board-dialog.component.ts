@@ -9,6 +9,7 @@ import {
   MatDialogTitle,
 } from '@angular/material/dialog';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatRippleModule } from '@angular/material/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -28,10 +29,14 @@ import {
 import { BoardService } from '../../../core/services/board/board.service';
 import {
   DEFAULT_BOARD_FEATURES,
+  DEFAULT_RESOLUTION_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
   resolveBoardFeatures,
+  resolveResolutionOptions,
 } from '../../../core/utils/board-features';
+
+type BooleanBoardFeatureKey = Exclude<keyof BoardFeatureSettingsDto, 'resolutionOptions'>;
 
 export interface BoardDialogData {
   readonly board?: BoardSummaryDto | BoardDetailDto | null;
@@ -73,6 +78,7 @@ const BOARD_ACCENTS = [
     MatButtonModule,
     MatFormFieldModule,
     MatCheckboxModule,
+    MatChipsModule,
     MatInputModule,
     MatRippleModule,
     MatSelectModule,
@@ -93,6 +99,7 @@ export class BoardDialogComponent {
   protected readonly folders = this.data?.folders ?? [];
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly newResolutionOption = signal('');
 
   protected readonly backgroundTypes: readonly { value: BoardBackgroundType; label: string }[] = [
     { value: BoardBackgroundTypes.Default, label: 'Default Material Surface' },
@@ -109,9 +116,10 @@ export class BoardDialogComponent {
   ];
 
   protected readonly featureFieldsList: readonly {
-    key: keyof BoardFeatureSettingsDto;
+    key: BooleanBoardFeatureKey;
     label: string;
   }[] = [
+    { key: 'promptForResolutionOnDone', label: 'Prompt for resolution on Done' },
     { key: 'recurrence', label: 'Repeat / Requeue chores' },
     { key: 'priority', label: 'Priority' },
     { key: 'dates', label: 'Start & due dates' },
@@ -168,10 +176,52 @@ export class BoardDialogComponent {
     }
   }
 
-  protected toggleFeature(key: keyof BoardFeatureSettingsDto, checked: boolean): void {
+  protected toggleFeature(key: BooleanBoardFeatureKey, checked: boolean): void {
     this.featureSettings.update((current) => ({
       ...current,
       [key]: checked,
+    }));
+  }
+
+  protected currentResolutionOptions(): readonly string[] {
+    return resolveResolutionOptions({ featureSettings: this.featureSettings() });
+  }
+
+  protected addResolutionOption(): void {
+    const trimmed = this.newResolutionOption().trim().slice(0, 80);
+    if (!trimmed) {
+      return;
+    }
+    const existing = this.currentResolutionOptions();
+    if (existing.some((o) => o.toLowerCase() === trimmed.toLowerCase())) {
+      this.newResolutionOption.set('');
+      return;
+    }
+    if (existing.length >= 20) {
+      return;
+    }
+    this.featureSettings.update((current) => ({
+      ...current,
+      resolutionOptions: [...existing, trimmed],
+    }));
+    this.newResolutionOption.set('');
+  }
+
+  protected removeResolutionOption(option: string): void {
+    const existing = this.currentResolutionOptions();
+    if (existing.length <= 1) {
+      return;
+    }
+    this.featureSettings.update((current) => ({
+      ...current,
+      resolutionOptions: existing.filter((o) => o !== option),
+    }));
+  }
+
+  protected resetResolutionOptions(): void {
+    this.featureSettings.update((current) => ({
+      ...current,
+      resolutionOptions: [...DEFAULT_RESOLUTION_OPTIONS],
     }));
   }
 

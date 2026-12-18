@@ -40,6 +40,8 @@ public sealed class Card : IAuditable
 
     public string? CoverColor { get; set; }
 
+    public string? Resolution { get; set; }
+
     public Guid? CoverAttachmentId { get; set; }
 
     public CardRecurrenceFrequency RecurrenceFrequency { get; set; } = CardRecurrenceFrequency.None;

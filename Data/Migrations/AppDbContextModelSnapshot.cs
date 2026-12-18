@@ -765,6 +765,10 @@ namespace App.Data.Migrations
                     b.Property<Guid?>("RecurrenceTargetColumnId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
                     b.Property<DateTimeOffset?>("StartDate")
                         .HasColumnType("datetimeoffset");
 

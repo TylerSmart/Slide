@@ -192,8 +192,9 @@
               subscriptSizing="dynamic"
             >
               <mat-select
+                #treeColSelect
                 [value]="row.card.columnId"
-                (selectionChange)="onColumnSelect(row.card, $event.value)"
+                (selectionChange)="onColumnSelect(row.card, $event.value, treeColSelect)"
                 [attr.aria-label]="'Status for ' + row.card.cardKey"
                 data-testid="tree-col-select"
               >

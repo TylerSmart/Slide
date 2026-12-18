@@ -21,9 +21,52 @@ public sealed record BoardFeatureSettingsDto(
     bool Recurrence = false,
     bool TreeView = true,
     bool CalendarView = true,
-    bool AnalyticsView = true
+    bool AnalyticsView = true,
+    bool PromptForResolutionOnDone = false,
+    IReadOnlyList<string>? ResolutionOptions = null
 )
 {
+    public static IReadOnlyList<string> DefaultResolutionOptions { get; } =
+    ["Completed", "Won't Do", "Duplicate", "Cannot Reproduce"];
+
+    public static IReadOnlyList<string> NormalizeResolutionOptions(IReadOnlyList<string>? options)
+    {
+        if (options is null || options.Count == 0)
+        {
+            return DefaultResolutionOptions;
+        }
+
+        var normalized = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var raw in options)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                continue;
+            }
+
+            var trimmed = raw.Trim();
+            if (trimmed.Length > 80)
+            {
+                trimmed = trimmed[..80].Trim();
+            }
+
+            if (trimmed.Length == 0 || !seen.Add(trimmed))
+            {
+                continue;
+            }
+
+            normalized.Add(trimmed);
+            if (normalized.Count >= 20)
+            {
+                break;
+            }
+        }
+
+        return normalized.Count > 0 ? normalized : DefaultResolutionOptions;
+    }
+
     public static BoardFeatureSettingsDto FullDefault { get; } = new();
 
     public static BoardFeatureSettingsDto MinimalChores { get; } =
@@ -46,7 +89,9 @@ public sealed record BoardFeatureSettingsDto(
             Recurrence: true,
             TreeView: false,
             CalendarView: false,
-            AnalyticsView: false
+            AnalyticsView: false,
+            PromptForResolutionOnDone: false,
+            ResolutionOptions: null
         );
 }
 
@@ -54,8 +99,24 @@ public static class BoardFeatureSettingsSerializer
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    public static string? Serialize(BoardFeatureSettingsDto? settings) =>
-        settings is null ? null : JsonSerializer.Serialize(settings, JsonOptions);
+    public static string? Serialize(BoardFeatureSettingsDto? settings)
+    {
+        if (settings is null)
+        {
+            return null;
+        }
+
+        var sanitized = settings.ResolutionOptions is not null
+            ? settings with
+            {
+                ResolutionOptions = BoardFeatureSettingsDto.NormalizeResolutionOptions(
+                    settings.ResolutionOptions
+                ),
+            }
+            : settings;
+
+        return JsonSerializer.Serialize(sanitized, JsonOptions);
+    }
 
     public static BoardFeatureSettingsDto Deserialize(string? json)
     {
@@ -66,8 +127,18 @@ public static class BoardFeatureSettingsSerializer
 
         try
         {
-            return JsonSerializer.Deserialize<BoardFeatureSettingsDto>(json, JsonOptions)
+            var parsed =
+                JsonSerializer.Deserialize<BoardFeatureSettingsDto>(json, JsonOptions)
                 ?? BoardFeatureSettingsDto.FullDefault;
+
+            return parsed.ResolutionOptions is not null
+                ? parsed with
+                {
+                    ResolutionOptions = BoardFeatureSettingsDto.NormalizeResolutionOptions(
+                        parsed.ResolutionOptions
+                    ),
+                }
+                : parsed;
         }
         catch (JsonException)
         {

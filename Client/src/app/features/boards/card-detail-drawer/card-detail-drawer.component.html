@@ -68,9 +68,10 @@
         <mat-form-field appearance="outline" class="column-select" subscriptSizing="dynamic">
           <mat-label>Status</mat-label>
           <mat-select
+            #statusSelect
             [value]="card().columnId"
             [disabled]="busySubAction()"
-            (selectionChange)="onColumnChange($event.value)"
+            (selectionChange)="onColumnChange($event.value, statusSelect)"
             data-testid="drawer-status-select"
           >
             @for (col of allowedColumns(); track col.id) {
@@ -81,6 +82,17 @@
       } @else {
         <span class="view-status-pill" data-testid="drawer-status-pill">
           {{ currentColumnTitle() }}
+        </span>
+      }
+      @if (card().resolution; as res) {
+        <span
+          class="drawer-resolution-pill"
+          [class.is-resolution-warn]="resolutionBadgeTone() === 'warn'"
+          [class.is-resolution-muted]="resolutionBadgeTone() === 'muted'"
+          data-testid="drawer-resolution-badge"
+        >
+          <mat-icon aria-hidden="true">task_alt</mat-icon>
+          <span>{{ res }}</span>
         </span>
       }
       @if (features().columnAge) {
@@ -211,8 +223,21 @@
           }
         }
 
-        @if (features().priority || features().storyPoints || features().dates) {
+        @if (
+          features().priority || features().storyPoints || features().dates || showResolutionField()
+        ) {
           <div class="metadata-grid">
+            @if (showResolutionField()) {
+              <mat-form-field appearance="outline">
+                <mat-label>Resolution</mat-label>
+                <mat-select formControlName="resolution" data-testid="drawer-resolution-select">
+                  <mat-option value="">Unresolved</mat-option>
+                  @for (opt of resolutionSelectOptions(); track opt) {
+                    <mat-option [value]="opt">{{ opt }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
             @if (features().priority) {
               <mat-form-field appearance="outline">
                 <mat-label>Priority</mat-label>
@@ -478,12 +503,22 @@
 
         @if (
           features().priority ||
+          card().resolution ||
           (features().storyPoints && card().storyPoints !== null) ||
           (features().dates && (card().startDate || card().dueDate)) ||
           features().columnAge ||
           showRecurrenceSection()
         ) {
           <div class="card-view-meta-grid">
+            @if (card().resolution; as res) {
+              <div class="view-meta-item" data-testid="view-meta-resolution">
+                <span class="view-meta-label">Resolution</span>
+                <span class="view-meta-value">
+                  <mat-icon aria-hidden="true">task_alt</mat-icon>
+                  <span>{{ res }}</span>
+                </span>
+              </div>
+            }
             @if (features().priority) {
               <div class="view-meta-item">
                 <span class="view-meta-label">Priority</span>

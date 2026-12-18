@@ -1,0 +1,94 @@
+<div class="dialog-shell" data-testid="card-resolution-dialog">
+  <div mat-dialog-title class="dialog-header">
+    <div class="title-row">
+      <div class="badge-icon">
+        <mat-icon aria-hidden="true">task_alt</mat-icon>
+      </div>
+      <div>
+        <h2>Complete Work Item{{ (data.bulkCount ?? 0) > 1 ? 's' : '' }}</h2>
+        <p class="subtitle">
+          @if (data.bulkCount && data.bulkCount > 0) {
+            Moving {{ data.bulkCount }} selected items to
+            <strong>{{ data.targetColumnTitle }}</strong>
+          } @else {
+            Moving
+            @if (data.cardKey) {
+              <strong>{{ data.cardKey }}</strong>
+            }
+            to <strong>{{ data.targetColumnTitle }}</strong>
+          }
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <mat-dialog-content class="dialog-body">
+    @if (!data.bulkCount && data.cardTitle) {
+      <p class="card-summary-line">{{ data.cardTitle }}</p>
+    }
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Resolution</mat-label>
+      <mat-select
+        [value]="selectedResolution()"
+        (selectionChange)="onResolutionChange($event.value)"
+        required
+        data-testid="resolution-select"
+      >
+        @for (opt of options; track opt) {
+          <mat-option [value]="opt">{{ opt }}</mat-option>
+        }
+      </mat-select>
+    </mat-form-field>
+
+    @if (showDuplicatePicker()) {
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>Duplicate of (optional)</mat-label>
+        <mat-select
+          [value]="duplicateOfCardId()"
+          (selectionChange)="duplicateOfCardId.set($event.value)"
+          data-testid="resolution-duplicate-select"
+        >
+          <mat-option value="">None</mat-option>
+          @for (target of candidateTargets(); track target.id) {
+            <mat-option [value]="target.id">{{ target.cardKey }} · {{ target.title }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    }
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>Closing comment (optional)</mat-label>
+      <textarea
+        matInput
+        rows="3"
+        maxlength="10000"
+        [value]="closingComment()"
+        (input)="closingComment.set($any($event.target).value)"
+        placeholder="Add final notes, verification link, or reason for closing..."
+        data-testid="resolution-comment-input"
+      ></textarea>
+    </mat-form-field>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button
+      mat-button
+      type="button"
+      (click)="dialogRef.close()"
+      data-testid="resolution-cancel-btn"
+    >
+      Cancel
+    </button>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="!selectedResolution().trim()"
+      (click)="confirm()"
+      data-testid="resolution-confirm-btn"
+    >
+      Complete
+    </button>
+  </mat-dialog-actions>
+</div>

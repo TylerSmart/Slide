@@ -194,6 +194,67 @@
             </mat-checkbox>
           }
         </div>
+
+        @if (featureSettings().promptForResolutionOnDone) {
+          <div class="resolution-settings" data-testid="board-resolution-settings">
+            <div class="resolution-settings-header">
+              <span class="field-label">Resolution Options</span>
+              <button
+                mat-button
+                type="button"
+                class="compact-btn"
+                (click)="resetResolutionOptions()"
+                data-testid="resolution-option-reset-btn"
+              >
+                Reset defaults
+              </button>
+            </div>
+            <mat-chip-set aria-label="Configured resolution options" class="resolution-chips">
+              @for (opt of currentResolutionOptions(); track opt) {
+                <mat-chip
+                  [removable]="currentResolutionOptions().length > 1"
+                  (removed)="removeResolutionOption(opt)"
+                  data-testid="resolution-option-chip"
+                >
+                  {{ opt }}
+                  @if (currentResolutionOptions().length > 1) {
+                    <button matChipRemove [attr.aria-label]="'Remove ' + opt">
+                      <mat-icon>cancel</mat-icon>
+                    </button>
+                  }
+                </mat-chip>
+              }
+            </mat-chip-set>
+            <div class="resolution-add-row">
+              <mat-form-field
+                appearance="outline"
+                class="grow-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-label>Add resolution option</mat-label>
+                <input
+                  matInput
+                  maxlength="80"
+                  [value]="newResolutionOption()"
+                  (input)="newResolutionOption.set($any($event.target).value)"
+                  (keydown.enter)="$event.preventDefault(); addResolutionOption()"
+                  placeholder="e.g. Fixed in Upstream"
+                  data-testid="resolution-option-input"
+                />
+              </mat-form-field>
+              <button
+                mat-stroked-button
+                type="button"
+                class="compact-btn"
+                [disabled]="!newResolutionOption().trim()"
+                (click)="addResolutionOption()"
+                data-testid="resolution-option-add-btn"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+        }
       </section>
     </mat-dialog-content>
 

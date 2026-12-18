@@ -71,6 +71,8 @@ import {
   formatRecurrenceCadence,
   formatRequeueCountdown,
   resolveBoardFeatures,
+  resolveResolutionOptions,
+  resolutionTone,
 } from '../../../core/utils/board-features';
 import {
   ColumnAgeSeverity,
@@ -118,6 +120,11 @@ import {
   BoardPortabilityDialogResult,
 } from '../board-portability-dialog/board-portability-dialog.component';
 import { BoardShareDialogComponent } from '../board-share-dialog/board-share-dialog.component';
+import {
+  CardResolutionDialogComponent,
+  CardResolutionDialogData,
+  CardResolutionDialogResult,
+} from '../card-resolution-dialog/card-resolution-dialog.component';
 import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-drawer.component';
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
 import { CustomFieldManagerDialogComponent } from '../custom-field-manager-dialog/custom-field-manager-dialog.component';
@@ -1877,8 +1884,47 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected runBulkMove(targetColumnId: string): void {
+    const current = this.board();
+    const cardIds = Array.from(this.selectedCardIds());
+    if (!current || cardIds.length === 0) {
+      return;
+    }
+
+    const targetCol = current.columns.find((c) => c.id === targetColumnId);
+    const doneColIds = new Set(
+      current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
+    );
+    const hasNonDoneSelection = current.cards.some(
+      (c) => this.selectedCardIds().has(c.id) && !doneColIds.has(c.columnId),
+    );
+
+    if (
+      resolveBoardFeatures(current).promptForResolutionOnDone &&
+      targetCol?.stage === ColumnStages.Done &&
+      hasNonDoneSelection
+    ) {
+      const movingCount = current.cards.filter(
+        (c) => this.selectedCardIds().has(c.id) && c.columnId !== targetColumnId,
+      ).length;
+      this.openCardResolutionDialog(current, targetCol.title, {
+        bulkCount: Math.max(1, movingCount),
+      }).subscribe((res) => {
+        if (!res) {
+          return;
+        }
+        this.executeBulkAction({
+          cardIds,
+          action: BulkCardActionTypes.MoveToColumn,
+          targetColumnId,
+          resolution: res.resolution,
+          closingCommentMarkdown: res.closingCommentMarkdown,
+        });
+      });
+      return;
+    }
+
     this.executeBulkAction({
-      cardIds: Array.from(this.selectedCardIds()),
+      cardIds,
       action: BulkCardActionTypes.MoveToColumn,
       targetColumnId,
     });
@@ -2441,6 +2487,55 @@ export class BoardWorkspaceComponent implements OnInit {
           : null;
     const undoAfterId = prevIdx >= 0 ? (prevSiblings[prevIdx]?.id ?? null) : null;
 
+    const executeDrop = (resolutionResult?: CardResolutionDialogResult) =>
+      this.performCardDropMove(
+        current,
+        card,
+        targetBoardCol,
+        target,
+        targetStatusId,
+        targetSwimlaneId,
+        beforeCardId,
+        afterCardId,
+        prevColId,
+        prevLaneId,
+        undoBeforeId,
+        undoAfterId,
+        resolutionResult,
+      );
+
+    if (this.shouldPromptForResolution(current, prevColId, targetStatusId)) {
+      const targetStageCol = current.columns.find((c) => c.id === targetStatusId);
+      this.openCardResolutionDialog(current, targetStageCol?.title ?? targetBoardCol.title, {
+        card,
+      }).subscribe((res) => {
+        if (!res) {
+          return;
+        }
+        executeDrop(res);
+      });
+      return;
+    }
+
+    executeDrop();
+  }
+
+  private performCardDropMove(
+    current: BoardDetailDto,
+    card: CardSummaryDto,
+    targetBoardCol: ProjectBoardColumnDto,
+    target: DropTargetData,
+    targetStatusId: string,
+    targetSwimlaneId: string | null,
+    beforeCardId: string | null,
+    afterCardId: string | null,
+    prevColId: string,
+    prevLaneId: string | null,
+    undoBeforeId: string | null,
+    undoAfterId: string | null,
+    resolutionResult?: CardResolutionDialogResult,
+  ): void {
+    const mode = this.groupBy();
     if (prevColId !== targetStatusId || prevLaneId !== targetSwimlaneId) {
       this.board.update((b) =>
         b
@@ -2454,6 +2549,7 @@ export class BoardWorkspaceComponent implements OnInit {
                       swimlaneId: targetSwimlaneId,
                       columnEnteredAt:
                         prevColId !== targetStatusId ? new Date().toISOString() : c.columnEnteredAt,
+                      resolution: resolutionResult ? resolutionResult.resolution : c.resolution,
                     }
                   : c,
               ),
@@ -2467,6 +2563,13 @@ export class BoardWorkspaceComponent implements OnInit {
       targetSwimlaneId,
       beforeCardId,
       afterCardId,
+      ...(resolutionResult
+        ? {
+            resolution: resolutionResult.resolution,
+            closingCommentMarkdown: resolutionResult.closingCommentMarkdown,
+            duplicateOfCardId: resolutionResult.duplicateOfCardId,
+          }
+        : {}),
     });
 
     const needsDynamicUpdate =
@@ -2585,16 +2688,45 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    if (this.shouldPromptForResolution(current, card.columnId, targetColumnId)) {
+      const targetTitle =
+        displayTitle ?? current.columns.find((c) => c.id === targetColumnId)?.title ?? 'Done';
+      this.openCardResolutionDialog(current, targetTitle, { card }).subscribe((res) => {
+        if (!res) {
+          return;
+        }
+        this.performMoveCardToColumn(current, card, targetColumnId, displayTitle, res);
+      });
+      return;
+    }
+
+    this.performMoveCardToColumn(current, card, targetColumnId, displayTitle);
+  }
+
+  private performMoveCardToColumn(
+    current: BoardDetailDto,
+    card: CardSummaryDto,
+    targetColumnId: string,
+    displayTitle?: string,
+    resolutionResult?: CardResolutionDialogResult,
+  ): void {
     const prevColId = card.columnId;
     const prevLaneId = card.swimlaneId;
     this.cardService
       .moveCard(current.id, card.id, {
         targetColumnId,
         targetSwimlaneId: prevLaneId,
+        ...(resolutionResult
+          ? {
+              resolution: resolutionResult.resolution,
+              closingCommentMarkdown: resolutionResult.closingCommentMarkdown,
+              duplicateOfCardId: resolutionResult.duplicateOfCardId,
+            }
+          : {}),
       })
       .subscribe({
         next: () => {
-          this.loadBoard(current.id);
+          this.loadBoard(current.id, this.loadedCardKey, true);
           const colTitle =
             displayTitle ?? current.columns.find((c) => c.id === targetColumnId)?.title ?? 'column';
           const ref = this.snackBar.open(`Moved ${card.cardKey} to ${colTitle}`, 'Undo', {
@@ -2606,7 +2738,7 @@ export class BoardWorkspaceComponent implements OnInit {
                 targetColumnId: prevColId,
                 targetSwimlaneId: prevLaneId,
               })
-              .subscribe(() => this.loadBoard(current.id));
+              .subscribe(() => this.loadBoard(current.id, this.loadedCardKey, true));
           });
         },
         error: (err) =>
@@ -2614,6 +2746,53 @@ export class BoardWorkspaceComponent implements OnInit {
             duration: 4500,
           }),
       });
+  }
+
+  protected cardResolutionTone(resolution?: string | null): 'done' | 'warn' | 'muted' {
+    return resolutionTone(resolution);
+  }
+
+  private shouldPromptForResolution(
+    board: BoardDetailDto,
+    sourceColumnId: string,
+    targetColumnId: string,
+  ): boolean {
+    if (!resolveBoardFeatures(board).promptForResolutionOnDone) {
+      return false;
+    }
+    const sourceStage = board.columns.find((c) => c.id === sourceColumnId)?.stage;
+    const targetStage = board.columns.find((c) => c.id === targetColumnId)?.stage;
+    return sourceStage !== ColumnStages.Done && targetStage === ColumnStages.Done;
+  }
+
+  private openCardResolutionDialog(
+    board: BoardDetailDto,
+    targetColumnTitle: string,
+    options: {
+      card?: CardSummaryDto;
+      bulkCount?: number;
+    },
+  ) {
+    return this.dialog
+      .open<
+        CardResolutionDialogComponent,
+        CardResolutionDialogData,
+        CardResolutionDialogResult | undefined
+      >(CardResolutionDialogComponent, {
+        width: '480px',
+        maxWidth: '94vw',
+        data: {
+          cardKey: options.card?.cardKey,
+          cardTitle: options.card?.title,
+          bulkCount: options.bulkCount,
+          targetColumnTitle,
+          resolutionOptions: resolveResolutionOptions(board),
+          candidateCards: board.cards,
+          currentCardId: options.card?.id,
+          initialResolution: options.card?.resolution ?? null,
+        },
+      })
+      .afterClosed();
   }
 
   protected requeueCardFromBoard(card: CardSummaryDto): void {
