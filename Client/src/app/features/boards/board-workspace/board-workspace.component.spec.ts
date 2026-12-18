@@ -830,4 +830,37 @@ describe('BoardWorkspaceComponent', () => {
     expect(resBadge).toBeTruthy();
     expect(resBadge.textContent).toContain('Duplicate');
   });
+
+  it('renders collapsed kanban column as compact 48px rail with chevron_right icon and expands on click', () => {
+    const collapsedBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      columns: [{ ...mockBoard.columns[0], isCollapsed: true }, mockBoard.columns[1]],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(collapsedBoard));
+    mockBoardService.updateColumn.mockReturnValue(
+      of({ ...collapsedBoard.columns[0], isCollapsed: false }),
+    );
+    component['board'].set(collapsedBoard);
+    fixture.detectChanges();
+
+    const collapsedCol = fixture.nativeElement.querySelector(
+      '[data-testid="kanban-column-collapsed"]',
+    ) as HTMLElement;
+    expect(collapsedCol).toBeTruthy();
+    const styles = getComputedStyle(collapsedCol);
+    expect(styles.minWidth).toBe('48px');
+    expect(styles.maxWidth).toBe('48px');
+
+    const railBtn = collapsedCol.querySelector('.collapsed-rail-btn') as HTMLButtonElement;
+    const icon = railBtn.querySelector('mat-icon');
+    expect(icon?.textContent?.trim()).toBe('chevron_right');
+
+    railBtn.click();
+    expect(mockBoardService.updateColumn).toHaveBeenCalledWith(
+      'b-1',
+      'c-1',
+      expect.objectContaining({ isCollapsed: false }),
+    );
+  });
 });
