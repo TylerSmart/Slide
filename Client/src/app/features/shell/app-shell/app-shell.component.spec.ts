@@ -104,7 +104,8 @@ describe('AppShellComponent', () => {
 
     const text = fixture.nativeElement.textContent;
     expect(text).toContain(APP_NAME);
-    expect(text).toContain('Boards');
+    expect(text).toContain('Your Work');
+    expect(text).toContain('Projects');
     expect(text).toContain('Focus');
     expect(
       fixture.nativeElement.querySelector('[data-testid="command-palette-trigger"]'),

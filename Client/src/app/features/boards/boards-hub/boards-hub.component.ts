@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -9,22 +9,27 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, of } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardDetailDto,
   BoardFolderDto,
   BoardRoles,
   BoardSummaryDto,
+  CardPriority,
   FocusCardPreviewDto,
 } from '../../../core/models/board.models';
+import { FocusCardItemDto, MyFocusResponseDto } from '../../../core/models/workspace.models';
 import { BoardService } from '../../../core/services/board/board.service';
+import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import { BoardJsonImportDialogComponent } from '../board-json-import-dialog/board-json-import-dialog.component';
 import { BoardTemplatePickerDialogComponent } from '../board-template-picker-dialog/board-template-picker-dialog.component';
 import { FolderDialogComponent } from '../folder-dialog/folder-dialog.component';
 
+type HubTab = 'work' | 'projects';
 type HubFilter = 'all' | 'starred' | 'owned' | 'shared' | 'archived';
 
 interface FolderGroup {
@@ -32,10 +37,32 @@ interface FolderGroup {
   readonly boards: readonly BoardSummaryDto[];
 }
 
+export interface WorkItemPreviewRow {
+  readonly cardId: string;
+  readonly boardId: string;
+  readonly boardTitle: string;
+  readonly boardAccentColor: string;
+  readonly cardKey: string;
+  readonly title: string;
+  readonly columnTitle: string;
+  readonly priority: CardPriority;
+  readonly dueDate: string | null;
+  readonly isOverdue: boolean;
+}
+
+const PRIORITY_NAMES: Record<CardPriority, string> = {
+  0: 'None',
+  1: 'Low',
+  2: 'Medium',
+  3: 'High',
+  4: 'Urgent',
+};
+
 @Component({
   selector: 'app-boards-hub',
   imports: [
     DatePipe,
+    NgTemplateOutlet,
     RouterLink,
     MatButtonModule,
     MatFormFieldModule,
@@ -50,12 +77,16 @@ interface FolderGroup {
 })
 export class BoardsHubComponent implements OnInit {
   private readonly boardService = inject(BoardService);
+  private readonly workspaceQueryService = inject(WorkspaceQueryService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly routeMode = signal<HubTab>('work');
+  protected readonly activeHubTab = signal<HubTab>('work');
   protected readonly searchQuery = signal('');
   protected readonly activeFilter = signal<HubFilter>('all');
 
@@ -63,6 +94,17 @@ export class BoardsHubComponent implements OnInit {
   protected readonly activeBoards = signal<BoardSummaryDto[]>([]);
   protected readonly archivedBoards = signal<BoardSummaryDto[]>([]);
   protected readonly focusCards = signal<FocusCardPreviewDto[]>([]);
+  protected readonly myFocus = signal<MyFocusResponseDto | null>(null);
+
+  protected readonly recentBoards = computed(() =>
+    [...this.activeBoards()]
+      .sort((a, b) => Date.parse(b.updatedAt || '0') - Date.parse(a.updatedAt || '0'))
+      .slice(0, 4),
+  );
+
+  protected readonly starredQuickBoards = computed(() =>
+    this.activeBoards().filter((b) => b.isFavorite),
+  );
 
   protected readonly filteredBoards = computed(() => {
     const query = this.searchQuery().trim().toLowerCase();
@@ -117,8 +159,56 @@ export class BoardsHubComponent implements OnInit {
     return boards.filter((b) => !b.folderId || !folderIds.has(b.folderId));
   });
 
+  protected readonly assignedWorkRows = computed<{
+    overdue: WorkItemPreviewRow[];
+    upcoming: WorkItemPreviewRow[];
+    total: number;
+  }>(() => {
+    const detail = this.myFocus();
+    if (detail) {
+      const mapDetail = (item: FocusCardItemDto, isOverdue: boolean): WorkItemPreviewRow => ({
+        cardId: item.cardId,
+        boardId: item.boardId,
+        boardTitle: item.boardTitle,
+        boardAccentColor: item.boardAccentColor,
+        cardKey: item.cardKey,
+        title: item.title,
+        columnTitle: item.columnTitle,
+        priority: item.priority,
+        dueDate: item.dueDate,
+        isOverdue,
+      });
+      const overdue = detail.overdue.map((item) => mapDetail(item, true));
+      const upcoming = [...detail.dueToday, ...detail.upcoming, ...detail.inProgressAndOther].map(
+        (item) => mapDetail(item, false),
+      );
+      return {
+        overdue,
+        upcoming,
+        total: overdue.length + upcoming.length,
+      };
+    }
+
+    const fallback = this.focusCards();
+    const overdue = fallback.filter((fc) => fc.isOverdue);
+    const upcoming = fallback.filter((fc) => !fc.isOverdue);
+    return {
+      overdue,
+      upcoming,
+      total: fallback.length,
+    };
+  });
+
   ngOnInit(): void {
+    const initialMode: HubTab =
+      this.route.snapshot.data['mode'] === 'projects' ? 'projects' : 'work';
+    this.routeMode.set(initialMode);
+    this.activeHubTab.set(initialMode);
     this.loadHub();
+  }
+
+  protected setHubTab(tab: HubTab): void {
+    this.activeHubTab.set(tab);
   }
 
   protected setFilter(filter: HubFilter): void {
@@ -126,6 +216,10 @@ export class BoardsHubComponent implements OnInit {
     if (filter === 'archived') {
       this.loadArchivedBoards();
     }
+  }
+
+  protected priorityLabel(priority: CardPriority): string {
+    return PRIORITY_NAMES[priority] ?? 'None';
   }
 
   protected loadHub(): void {
@@ -141,9 +235,18 @@ export class BoardsHubComponent implements OnInit {
       },
       error: (err) => {
         this.loading.set(false);
-        this.errorMessage.set(apiErrorMessage(err, 'Unable to load boards.'));
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to load projects.'));
       },
     });
+
+    this.workspaceQueryService
+      .getMyFocus()
+      .pipe(catchError(() => of(null)))
+      .subscribe((focus) => {
+        if (focus) {
+          this.myFocus.set(focus);
+        }
+      });
   }
 
   protected openCreateBoard(defaultFolderId: string | null = null): void {
@@ -223,6 +326,8 @@ export class BoardsHubComponent implements OnInit {
 
     ref.afterClosed().subscribe((created?: BoardFolderDto) => {
       if (created) {
+        this.activeHubTab.set('projects');
+        this.activeFilter.set('all');
         this.loadHub();
       }
     });
@@ -247,7 +352,7 @@ export class BoardsHubComponent implements OnInit {
       width: '400px',
       data: {
         title: 'Delete Folder',
-        message: `Remove folder "${folder.name}"? Boards inside will stay intact as ungrouped boards.`,
+        message: `Remove folder "${folder.name}"? Projects inside will stay intact as ungrouped projects.`,
         confirmText: 'Delete Folder',
         isDestructive: true,
       },
@@ -296,10 +401,10 @@ export class BoardsHubComponent implements OnInit {
       .subscribe({
         next: (updated) => {
           this.activeBoards.update((list) => list.map((b) => (b.id === updated.id ? updated : b)));
-          this.snackBar.open('Updated board folder', 'Close', { duration: 2000 });
+          this.snackBar.open('Updated project folder', 'Close', { duration: 2000 });
         },
         error: (err) =>
-          this.snackBar.open(apiErrorMessage(err, 'Unable to move board to folder.'), 'Close', {
+          this.snackBar.open(apiErrorMessage(err, 'Unable to move project to folder.'), 'Close', {
             duration: 3500,
           }),
       });
@@ -315,7 +420,7 @@ export class BoardsHubComponent implements OnInit {
         });
       },
       error: (err) =>
-        this.snackBar.open(apiErrorMessage(err, 'Unable to archive board.'), 'Close', {
+        this.snackBar.open(apiErrorMessage(err, 'Unable to archive project.'), 'Close', {
           duration: 3500,
         }),
     });
@@ -331,7 +436,7 @@ export class BoardsHubComponent implements OnInit {
         this.snackBar.open(`Restored "${board.title}"`, 'Close', { duration: 2500 });
       },
       error: (err) =>
-        this.snackBar.open(apiErrorMessage(err, 'Unable to restore board.'), 'Close', {
+        this.snackBar.open(apiErrorMessage(err, 'Unable to restore project.'), 'Close', {
           duration: 3500,
         }),
     });
@@ -343,7 +448,7 @@ export class BoardsHubComponent implements OnInit {
       data: {
         title: `Delete "${board.title}"?`,
         message:
-          'Permanently delete this board and all columns, swimlanes, cards, checklists, and comments? This cannot be undone.',
+          'Permanently delete this project and all boards, statuses, work items, checklists, and comments? This cannot be undone.',
         confirmText: 'Delete Permanently',
         isDestructive: true,
       },
@@ -363,7 +468,7 @@ export class BoardsHubComponent implements OnInit {
           this.snackBar.open(`Deleted "${board.title}"`, 'Close', { duration: 2500 });
         },
         error: (err) =>
-          this.snackBar.open(apiErrorMessage(err, 'Unable to delete board.'), 'Close', {
+          this.snackBar.open(apiErrorMessage(err, 'Unable to delete project.'), 'Close', {
             duration: 3500,
           }),
       });
@@ -380,7 +485,7 @@ export class BoardsHubComponent implements OnInit {
         this.archivedBoards.set(all.filter((b) => b.isArchived));
       },
       error: (err) =>
-        this.errorMessage.set(apiErrorMessage(err, 'Unable to load archived boards.')),
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to load archived projects.')),
     });
   }
 }

@@ -617,3 +617,124 @@
 .time-entry-note {
   color: var(--mat-sys-on-surface-variant);
 }
+
+.drawer-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  background: color-mix(in srgb, var(--wit-color, #2563eb) 14%, transparent);
+  color: var(--mat-sys-on-surface);
+  font-size: 0.74rem;
+  font-weight: 700;
+  flex-shrink: 0;
+
+  mat-icon {
+    font-size: 15px;
+    width: 15px;
+    height: 15px;
+  }
+}
+
+.drawer-epic-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 190px;
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--epic-color, #9333ea) 35%, transparent);
+  background: color-mix(in srgb, var(--epic-color, #9333ea) 12%, transparent);
+  color: var(--mat-sys-on-surface);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+
+  mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    color: var(--epic-color, #9333ea);
+  }
+}
+
+.jira-classification-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.workflow-notice {
+  margin: -0.35rem 0 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 0.45rem;
+  background: var(--app-warning-container);
+  color: var(--app-on-warning-container);
+  font-size: 0.8rem;
+}
+
+.child-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.child-item-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  color: var(--mat-sys-on-surface);
+  font: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mat-sys-surface-container);
+  }
+}
+
+.child-type-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.child-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+
+.child-status-pill {
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.35rem;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+  font-size: 0.72rem;
+  font-weight: 650;
+  flex-shrink: 0;
+}
+
+.child-empty {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.drawer-key-row {
+  flex-wrap: wrap;
+}

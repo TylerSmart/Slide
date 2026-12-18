@@ -1,38 +1,17 @@
 <section class="hub-page">
   <header class="hub-header">
     <div class="hub-title-block">
-      <h1>Boards</h1>
-      <p class="hub-subtitle">Organize workflows, track priorities, and move work across stages.</p>
+      <h1>{{ routeMode() === 'projects' ? 'Projects' : 'Your Work' }}</h1>
+      <p class="hub-subtitle">
+        {{
+          routeMode() === 'projects'
+            ? 'Browse active projects, organize folders, and manage shared team workspaces.'
+            : 'Jump back into recent projects or pick up assigned work items across your workspace.'
+        }}
+      </p>
     </div>
 
     <div class="hub-actions">
-      <button
-        mat-stroked-button
-        type="button"
-        (click)="openCreateFolder()"
-        data-testid="new-folder-btn"
-      >
-        <mat-icon>create_new_folder</mat-icon>
-        <span>New Folder</span>
-      </button>
-      <button
-        mat-stroked-button
-        type="button"
-        (click)="openCreateFromTemplate()"
-        data-testid="new-from-template-btn"
-      >
-        <mat-icon>auto_awesome</mat-icon>
-        <span>From Template</span>
-      </button>
-      <button
-        mat-stroked-button
-        type="button"
-        (click)="openImportJsonBoard()"
-        data-testid="import-json-board-btn"
-      >
-        <mat-icon>upload_file</mat-icon>
-        <span>Import JSON</span>
-      </button>
       <button
         mat-flat-button
         color="primary"
@@ -41,68 +20,50 @@
         data-testid="new-board-btn"
       >
         <mat-icon>add</mat-icon>
-        <span>New Board</span>
+        <span>Create Project</span>
       </button>
+
+      <button
+        mat-icon-button
+        type="button"
+        [matMenuTriggerFor]="hubMoreMenu"
+        aria-label="More workspace actions"
+        matTooltip="Templates, Import JSON, Folders"
+        data-testid="hub-more-menu-btn"
+      >
+        <mat-icon>more_horiz</mat-icon>
+      </button>
+      <mat-menu #hubMoreMenu="matMenu">
+        <button
+          mat-menu-item
+          type="button"
+          (click)="openCreateFromTemplate()"
+          data-testid="new-from-template-btn"
+        >
+          <mat-icon>auto_awesome</mat-icon>
+          <span>Create from Template</span>
+        </button>
+        <button
+          mat-menu-item
+          type="button"
+          (click)="openImportJsonBoard()"
+          data-testid="import-json-board-btn"
+        >
+          <mat-icon>upload_file</mat-icon>
+          <span>Import Slide JSON</span>
+        </button>
+        <button
+          mat-menu-item
+          type="button"
+          (click)="openCreateFolder()"
+          data-testid="new-folder-btn"
+        >
+          <mat-icon>create_new_folder</mat-icon>
+          <span>New Folder</span>
+        </button>
+      </mat-menu>
     </div>
   </header>
-
-  <div class="hub-controls">
-    <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
-      <mat-icon matPrefix>search</mat-icon>
-      <mat-label>Search boards</mat-label>
-      <input
-        matInput
-        [value]="searchQuery()"
-        (input)="searchQuery.set($any($event.target).value)"
-        placeholder="Filter by title or prefix"
-        data-testid="board-search-input"
-      />
-    </mat-form-field>
-
-    <div class="filter-pills" role="group" aria-label="Filter boards">
-      <button
-        type="button"
-        class="filter-pill"
-        [class.active]="activeFilter() === 'all'"
-        (click)="setFilter('all')"
-      >
-        All
-      </button>
-      <button
-        type="button"
-        class="filter-pill"
-        [class.active]="activeFilter() === 'starred'"
-        (click)="setFilter('starred')"
-      >
-        Starred
-      </button>
-      <button
-        type="button"
-        class="filter-pill"
-        [class.active]="activeFilter() === 'owned'"
-        (click)="setFilter('owned')"
-      >
-        Owned
-      </button>
-      <button
-        type="button"
-        class="filter-pill"
-        [class.active]="activeFilter() === 'shared'"
-        (click)="setFilter('shared')"
-        data-testid="filter-shared-btn"
-      >
-        Shared with Me
-      </button>
-      <button
-        type="button"
-        class="filter-pill"
-        [class.active]="activeFilter() === 'archived'"
-        (click)="setFilter('archived')"
-      >
-        Archived
-      </button>
-    </div>
-  </div>
 
   @if (errorMessage()) {
     <div class="error-banner" role="alert">{{ errorMessage() }}</div>
@@ -111,416 +72,484 @@
   @if (loading()) {
     <div class="loading-state">
       <mat-spinner diameter="36"></mat-spinner>
-      <span>Loading your boards...</span>
+      <span>Loading workspace...</span>
     </div>
   } @else {
-    @if (focusCards().length > 0 && activeFilter() !== 'archived') {
-      <section class="hub-section focus-strip" aria-label="My Focus">
+    @if (recentBoards().length > 0 && activeHubTab() === 'work') {
+      <section class="hub-section recent-projects-strip" data-testid="recent-projects-strip">
         <div class="section-header">
           <h2 class="section-title">
-            <mat-icon aria-hidden="true">bolt</mat-icon>
-            <span>My Focus</span>
+            <mat-icon aria-hidden="true">history</mat-icon>
+            <span>Recent Projects</span>
           </h2>
+          <button
+            mat-button
+            type="button"
+            class="view-all-btn"
+            (click)="setHubTab('projects')"
+            data-testid="view-all-projects-btn"
+          >
+            <span>View all projects</span>
+            <mat-icon iconPositionEnd>arrow_forward</mat-icon>
+          </button>
         </div>
-        <div class="focus-cards-row">
-          @for (fc of focusCards(); track fc.cardId) {
-            <a
-              class="focus-card-chip"
-              [routerLink]="['/boards', fc.boardId, 'cards', fc.cardKey]"
-              [class.is-overdue]="fc.isOverdue"
-            >
-              <span class="focus-dot" [style.background-color]="fc.boardAccentColor"></span>
-              <span class="focus-key">{{ fc.cardKey }}</span>
-              <span class="focus-title">{{ fc.title }}</span>
-              @if (fc.dueDate) {
-                <span class="focus-due">
-                  {{ fc.isOverdue ? 'Overdue · ' : '' }}{{ fc.dueDate | date: 'MMM d' }}
-                </span>
-              }
-            </a>
+
+        <div class="recent-projects-grid">
+          @for (board of recentBoards(); track board.id) {
+            <ng-container
+              [ngTemplateOutlet]="projectCardTpl"
+              [ngTemplateOutletContext]="{ $implicit: board }"
+            />
           }
         </div>
       </section>
     }
 
-    @if (starredBoards().length > 0) {
-      <section class="hub-section">
-        <h2 class="section-title">
-          <mat-icon aria-hidden="true">star</mat-icon>
-          <span>Starred Boards</span>
-        </h2>
-        <div class="boards-grid">
-          @for (board of starredBoards(); track board.id) {
-            <article class="board-card" data-testid="board-card">
-              <div
-                class="board-accent-strip"
-                [style.background-color]="board.accentColor"
-                aria-hidden="true"
-              ></div>
-              <div class="board-card-top">
-                <a class="board-link" [routerLink]="['/boards', board.id]">
-                  <span
-                    class="board-icon-badge"
-                    [style.background-color]="board.accentColor"
-                    aria-hidden="true"
+    <div class="jira-tabs-bar" role="tablist" aria-label="Workspace sections">
+      <button
+        type="button"
+        role="tab"
+        class="jira-tab"
+        [class.active]="activeHubTab() === 'work'"
+        [attr.aria-selected]="activeHubTab() === 'work'"
+        (click)="setHubTab('work')"
+        data-testid="hub-tab-work"
+      >
+        <span>Assigned to Me</span>
+        @if (assignedWorkRows().total > 0) {
+          <span class="tab-count">{{ assignedWorkRows().total }}</span>
+        }
+      </button>
+
+      <button
+        type="button"
+        role="tab"
+        class="jira-tab"
+        [class.active]="activeHubTab() === 'projects'"
+        [attr.aria-selected]="activeHubTab() === 'projects'"
+        (click)="setHubTab('projects')"
+        data-testid="hub-tab-projects"
+      >
+        <span>All Projects</span>
+        <span class="tab-count">{{ activeBoards().length }}</span>
+      </button>
+    </div>
+
+    @if (activeHubTab() === 'work') {
+      <div class="work-workbench">
+        @if (assignedWorkRows().total > 0) {
+          @if (assignedWorkRows().overdue.length > 0) {
+            <section class="hub-section" aria-label="Overdue work items">
+              <div class="section-header">
+                <h2 class="section-title overdue-heading">
+                  <mat-icon aria-hidden="true">warning_amber</mat-icon>
+                  <span>Overdue</span>
+                  <span class="folder-count">({{ assignedWorkRows().overdue.length }})</span>
+                </h2>
+              </div>
+              <div class="work-item-list">
+                @for (item of assignedWorkRows().overdue; track item.cardId) {
+                  <a
+                    class="work-item-row is-overdue"
+                    [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
                   >
-                    <mat-icon>{{ board.icon }}</mat-icon>
-                  </span>
-                  <div class="board-meta">
-                    <h3 class="board-title">{{ board.title }}</h3>
-                    <span class="board-key-badge">{{ board.keyPrefix }}</span>
-                  </div>
+                    <span
+                      class="work-project-dot"
+                      [style.background-color]="item.boardAccentColor"
+                    ></span>
+                    <span class="work-item-key">{{ item.cardKey }}</span>
+                    <span class="work-item-title">{{ item.title }}</span>
+                    <span class="work-project-pill">{{ item.boardTitle }}</span>
+                    <span class="work-status-pill">{{ item.columnTitle }}</span>
+                    @if (item.dueDate) {
+                      <span class="work-due overdue"> Due {{ item.dueDate | date: 'MMM d' }} </span>
+                    }
+                  </a>
+                }
+              </div>
+            </section>
+          }
+
+          @if (assignedWorkRows().upcoming.length > 0) {
+            <section class="hub-section" aria-label="Assigned and active work items">
+              <div class="section-header">
+                <h2 class="section-title">
+                  <mat-icon aria-hidden="true">assignment_turned_in</mat-icon>
+                  <span>Assigned &amp; In Progress</span>
+                  <span class="folder-count">({{ assignedWorkRows().upcoming.length }})</span>
+                </h2>
+                <a mat-button routerLink="/focus" class="view-all-btn">
+                  <span>Open Focus Workbench</span>
+                  <mat-icon iconPositionEnd>open_in_new</mat-icon>
                 </a>
-                <div class="board-card-buttons">
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="toggleFavorite(board, $event)"
-                    [attr.aria-label]="'Unstar ' + board.title"
-                    data-testid="star-board-btn"
-                  >
-                    <mat-icon class="star-filled">star</mat-icon>
-                  </button>
-                  <button
-                    mat-icon-button
-                    type="button"
-                    [matMenuTriggerFor]="boardMenu"
-                    [attr.aria-label]="'Options for ' + board.title"
-                  >
-                    <mat-icon>more_vert</mat-icon>
-                  </button>
-                  <mat-menu #boardMenu="matMenu">
-                    @if (isOwner(board)) {
-                      <button mat-menu-item (click)="openEditBoard(board)">
-                        <mat-icon>settings</mat-icon>
-                        <span>Board Settings</span>
-                      </button>
-                    }
-                    <button mat-menu-item [matMenuTriggerFor]="moveFolderMenu">
-                      <mat-icon>drive_file_move</mat-icon>
-                      <span>Move to Folder</span>
-                    </button>
-                    @if (isOwner(board)) {
-                      <button mat-menu-item (click)="archiveBoard(board)">
-                        <mat-icon>archive</mat-icon>
-                        <span>Archive</span>
-                      </button>
-                      <button mat-menu-item (click)="deleteBoardPermanently(board)">
-                        <mat-icon>delete_forever</mat-icon>
-                        <span>Delete Permanently</span>
-                      </button>
-                    }
-                  </mat-menu>
-                  <mat-menu #moveFolderMenu="matMenu">
-                    <button mat-menu-item (click)="moveBoardToFolder(board, null)">
-                      <span>No Folder</span>
-                    </button>
-                    @for (f of folders(); track f.id) {
-                      <button mat-menu-item (click)="moveBoardToFolder(board, f.id)">
-                        <span>{{ f.name }}</span>
-                      </button>
-                    }
-                  </mat-menu>
-                </div>
               </div>
-              @if (board.description) {
-                <p class="board-desc">{{ board.description }}</p>
-              }
-              <div class="board-stats">
-                <span>{{ board.activeCardCount }} active cards</span>
-                <span>{{ board.columnCount }} columns</span>
-                @if (board.isSharedWithMe) {
-                  <span class="shared-pill">Shared</span>
-                } @else if (board.memberCount > 1) {
-                  <span class="shared-pill">{{ board.memberCount }} members</span>
-                }
-                @if (board.overdueCardCount > 0) {
-                  <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
+              <div class="work-item-list">
+                @for (item of assignedWorkRows().upcoming; track item.cardId) {
+                  <a
+                    class="work-item-row"
+                    [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
+                  >
+                    <span
+                      class="work-project-dot"
+                      [style.background-color]="item.boardAccentColor"
+                    ></span>
+                    <span class="work-item-key">{{ item.cardKey }}</span>
+                    <span class="work-item-title">{{ item.title }}</span>
+                    <span class="work-project-pill">{{ item.boardTitle }}</span>
+                    <span class="work-status-pill">{{ item.columnTitle }}</span>
+                    @if (item.priority > 0) {
+                      <span class="work-priority-pill">{{ priorityLabel(item.priority) }}</span>
+                    }
+                    @if (item.dueDate) {
+                      <span class="work-due">{{ item.dueDate | date: 'MMM d' }}</span>
+                    }
+                  </a>
                 }
               </div>
-            </article>
+            </section>
           }
-        </div>
-      </section>
-    }
+        } @else if (activeBoards().length === 0) {
+          <div class="empty-state">
+            <mat-icon class="empty-icon" aria-hidden="true">view_kanban</mat-icon>
+            <h2>Welcome to Slide</h2>
+            <p>
+              Create your first Jira-style project with custom work item types, multi-board views,
+              and mapped workflow columns.
+            </p>
+            <div class="empty-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="openCreateBoard()"
+                data-testid="empty-create-board-btn"
+              >
+                <mat-icon>add</mat-icon>
+                <span>Create Project</span>
+              </button>
+              <button mat-stroked-button type="button" (click)="openCreateFromTemplate()">
+                <mat-icon>auto_awesome</mat-icon>
+                <span>Start from Template</span>
+              </button>
+            </div>
+          </div>
+        } @else {
+          <div class="empty-state compact-empty">
+            <mat-icon class="empty-icon" aria-hidden="true">check_circle_outline</mat-icon>
+            <h2>All caught up</h2>
+            <p>
+              No overdue or assigned items are waiting right now. Open a recent project above or
+              create new work items on a board.
+            </p>
+          </div>
+        }
 
-    @for (group of folderGroups(); track group.folder.id) {
-      <section class="hub-section" data-testid="folder-section">
-        <div class="section-header">
-          <h2 class="section-title">
-            <span
-              class="folder-dot"
-              [style.background-color]="group.folder.color || '#2563eb'"
-              aria-hidden="true"
-            ></span>
-            <span>{{ group.folder.name }}</span>
-            <span class="folder-count">({{ group.boards.length }})</span>
-          </h2>
-          <div class="folder-actions">
+        @if (starredQuickBoards().length > 0) {
+          <section class="hub-section">
+            <h2 class="section-title">
+              <mat-icon aria-hidden="true">star</mat-icon>
+              <span>Starred Projects</span>
+            </h2>
+            <div class="boards-grid">
+              @for (board of starredQuickBoards(); track board.id) {
+                <ng-container
+                  [ngTemplateOutlet]="projectCardTpl"
+                  [ngTemplateOutletContext]="{ $implicit: board }"
+                />
+              }
+            </div>
+          </section>
+        }
+      </div>
+    } @else {
+      <div class="projects-directory">
+        <div class="hub-controls">
+          <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+            <mat-icon matPrefix>search</mat-icon>
+            <mat-label>Search projects</mat-label>
+            <input
+              matInput
+              [value]="searchQuery()"
+              (input)="searchQuery.set($any($event.target).value)"
+              placeholder="Filter by project name or key"
+              data-testid="board-search-input"
+            />
+          </mat-form-field>
+
+          <div class="filter-pills" role="group" aria-label="Filter projects">
             <button
-              mat-button
               type="button"
-              class="compact-btn"
-              (click)="openCreateBoard(group.folder.id)"
+              class="filter-pill"
+              [class.active]="activeFilter() === 'all'"
+              (click)="setFilter('all')"
             >
-              <mat-icon>add</mat-icon>
-              <span>Add Board</span>
+              All
             </button>
             <button
-              mat-icon-button
               type="button"
-              [matMenuTriggerFor]="folderMenu"
-              [attr.aria-label]="'Options for folder ' + group.folder.name"
+              class="filter-pill"
+              [class.active]="activeFilter() === 'starred'"
+              (click)="setFilter('starred')"
             >
-              <mat-icon>more_vert</mat-icon>
+              Starred
             </button>
-            <mat-menu #folderMenu="matMenu">
-              <button mat-menu-item (click)="openEditFolder(group.folder)">
-                <mat-icon>edit</mat-icon>
-                <span>Edit Folder</span>
-              </button>
-              <button mat-menu-item (click)="deleteFolder(group.folder)">
-                <mat-icon>delete</mat-icon>
-                <span>Delete Folder</span>
-              </button>
-            </mat-menu>
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="activeFilter() === 'owned'"
+              (click)="setFilter('owned')"
+            >
+              Owned
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="activeFilter() === 'shared'"
+              (click)="setFilter('shared')"
+              data-testid="filter-shared-btn"
+            >
+              Shared with Me
+            </button>
+            <button
+              type="button"
+              class="filter-pill"
+              [class.active]="activeFilter() === 'archived'"
+              (click)="setFilter('archived')"
+            >
+              Archived
+            </button>
           </div>
         </div>
 
-        @if (group.boards.length === 0) {
-          <p class="folder-empty">No boards in this folder yet.</p>
-        } @else {
-          <div class="boards-grid">
-            @for (board of group.boards; track board.id) {
-              <article class="board-card" data-testid="board-card">
-                <div
-                  class="board-accent-strip"
-                  [style.background-color]="board.accentColor"
+        @if (starredBoards().length > 0) {
+          <section class="hub-section">
+            <h2 class="section-title">
+              <mat-icon aria-hidden="true">star</mat-icon>
+              <span>Starred Projects</span>
+            </h2>
+            <div class="boards-grid">
+              @for (board of starredBoards(); track board.id) {
+                <ng-container
+                  [ngTemplateOutlet]="projectCardTpl"
+                  [ngTemplateOutletContext]="{ $implicit: board }"
+                />
+              }
+            </div>
+          </section>
+        }
+
+        @for (group of folderGroups(); track group.folder.id) {
+          <section class="hub-section" data-testid="folder-section">
+            <div class="section-header">
+              <h2 class="section-title">
+                <span
+                  class="folder-dot"
+                  [style.background-color]="group.folder.color || '#2563eb'"
                   aria-hidden="true"
-                ></div>
-                <div class="board-card-top">
-                  <a class="board-link" [routerLink]="['/boards', board.id]">
-                    <span
-                      class="board-icon-badge"
-                      [style.background-color]="board.accentColor"
-                      aria-hidden="true"
-                    >
-                      <mat-icon>{{ board.icon }}</mat-icon>
-                    </span>
-                    <div class="board-meta">
-                      <h3 class="board-title">{{ board.title }}</h3>
-                      <span class="board-key-badge">{{ board.keyPrefix }}</span>
-                    </div>
-                  </a>
-                  <div class="board-card-buttons">
-                    <button
-                      mat-icon-button
-                      type="button"
-                      (click)="toggleFavorite(board, $event)"
-                      [attr.aria-label]="(board.isFavorite ? 'Unstar ' : 'Star ') + board.title"
-                      data-testid="star-board-btn"
-                    >
-                      <mat-icon [class.star-filled]="board.isFavorite">
-                        {{ board.isFavorite ? 'star' : 'star_border' }}
-                      </mat-icon>
-                    </button>
-                    <button
-                      mat-icon-button
-                      type="button"
-                      [matMenuTriggerFor]="folderBoardMenu"
-                      [attr.aria-label]="'Options for ' + board.title"
-                    >
-                      <mat-icon>more_vert</mat-icon>
-                    </button>
-                    <mat-menu #folderBoardMenu="matMenu">
-                      @if (isOwner(board)) {
-                        <button mat-menu-item (click)="openEditBoard(board)">
-                          <mat-icon>settings</mat-icon>
-                          <span>Board Settings</span>
-                        </button>
-                      }
-                      <button mat-menu-item [matMenuTriggerFor]="folderBoardMoveMenu">
-                        <mat-icon>drive_file_move</mat-icon>
-                        <span>Move to Folder</span>
-                      </button>
-                      @if (isOwner(board)) {
-                        <button mat-menu-item (click)="archiveBoard(board)">
-                          <mat-icon>archive</mat-icon>
-                          <span>Archive</span>
-                        </button>
-                        <button mat-menu-item (click)="deleteBoardPermanently(board)">
-                          <mat-icon>delete_forever</mat-icon>
-                          <span>Delete Permanently</span>
-                        </button>
-                      }
-                    </mat-menu>
-                    <mat-menu #folderBoardMoveMenu="matMenu">
-                      <button mat-menu-item (click)="moveBoardToFolder(board, null)">
-                        <span>No Folder</span>
-                      </button>
-                      @for (f of folders(); track f.id) {
-                        <button mat-menu-item (click)="moveBoardToFolder(board, f.id)">
-                          <span>{{ f.name }}</span>
-                        </button>
-                      }
-                    </mat-menu>
-                  </div>
-                </div>
-                @if (board.description) {
-                  <p class="board-desc">{{ board.description }}</p>
+                ></span>
+                <span>{{ group.folder.name }}</span>
+                <span class="folder-count">({{ group.boards.length }})</span>
+              </h2>
+              <div class="folder-actions">
+                <button
+                  mat-button
+                  type="button"
+                  class="compact-btn"
+                  (click)="openCreateBoard(group.folder.id)"
+                  data-testid="folder-add-project-btn"
+                >
+                  <mat-icon>add</mat-icon>
+                  <span>Add Project</span>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  [matMenuTriggerFor]="folderMenu"
+                  [attr.aria-label]="'Options for folder ' + group.folder.name"
+                >
+                  <mat-icon>more_vert</mat-icon>
+                </button>
+                <mat-menu #folderMenu="matMenu">
+                  <button mat-menu-item (click)="openEditFolder(group.folder)">
+                    <mat-icon>edit</mat-icon>
+                    <span>Edit Folder</span>
+                  </button>
+                  <button mat-menu-item (click)="deleteFolder(group.folder)">
+                    <mat-icon>delete</mat-icon>
+                    <span>Delete Folder</span>
+                  </button>
+                </mat-menu>
+              </div>
+            </div>
+
+            @if (group.boards.length === 0) {
+              <p class="folder-empty">No projects in this folder yet.</p>
+            } @else {
+              <div class="boards-grid">
+                @for (board of group.boards; track board.id) {
+                  <ng-container
+                    [ngTemplateOutlet]="projectCardTpl"
+                    [ngTemplateOutletContext]="{ $implicit: board }"
+                  />
                 }
-                <div class="board-stats">
-                  <span>{{ board.activeCardCount }} active cards</span>
-                  <span>{{ board.columnCount }} columns</span>
-                  @if (board.overdueCardCount > 0) {
-                    <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
-                  }
-                </div>
-              </article>
+              </div>
+            }
+          </section>
+        }
+
+        @if (ungroupedBoards().length > 0) {
+          <section class="hub-section">
+            @if (folderGroups().length > 0) {
+              <h2 class="section-title">
+                <mat-icon aria-hidden="true">view_kanban</mat-icon>
+                <span>All Projects</span>
+              </h2>
+            }
+            <div class="boards-grid">
+              @for (board of ungroupedBoards(); track board.id) {
+                <ng-container
+                  [ngTemplateOutlet]="projectCardTpl"
+                  [ngTemplateOutletContext]="{ $implicit: board }"
+                />
+              }
+            </div>
+          </section>
+        } @else if (folderGroups().length === 0) {
+          <div class="empty-state">
+            <mat-icon class="empty-icon" aria-hidden="true">view_kanban</mat-icon>
+            <h2>
+              {{ activeFilter() === 'archived' ? 'No archived projects' : 'No projects found' }}
+            </h2>
+            <p>
+              {{
+                activeFilter() === 'archived'
+                  ? 'Archived projects appear here and can be restored anytime.'
+                  : 'Create a project or adjust your search filter to view projects.'
+              }}
+            </p>
+            @if (activeFilter() !== 'archived') {
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="openCreateBoard()"
+                data-testid="empty-create-board-btn"
+              >
+                <mat-icon>add</mat-icon>
+                <span>Create Project</span>
+              </button>
             }
           </div>
-        }
-      </section>
-    }
-
-    @if (ungroupedBoards().length > 0) {
-      <section class="hub-section">
-        @if (folderGroups().length > 0) {
-          <h2 class="section-title">
-            <mat-icon aria-hidden="true">view_kanban</mat-icon>
-            <span>Other Boards</span>
-          </h2>
-        }
-        <div class="boards-grid">
-          @for (board of ungroupedBoards(); track board.id) {
-            <article class="board-card" data-testid="board-card">
-              <div
-                class="board-accent-strip"
-                [style.background-color]="board.accentColor"
-                aria-hidden="true"
-              ></div>
-              <div class="board-card-top">
-                <a class="board-link" [routerLink]="['/boards', board.id]">
-                  <span
-                    class="board-icon-badge"
-                    [style.background-color]="board.accentColor"
-                    aria-hidden="true"
-                  >
-                    <mat-icon>{{ board.icon }}</mat-icon>
-                  </span>
-                  <div class="board-meta">
-                    <h3 class="board-title">{{ board.title }}</h3>
-                    <span class="board-key-badge">{{ board.keyPrefix }}</span>
-                  </div>
-                </a>
-                <div class="board-card-buttons">
-                  @if (!board.isArchived) {
-                    <button
-                      mat-icon-button
-                      type="button"
-                      (click)="toggleFavorite(board, $event)"
-                      [attr.aria-label]="(board.isFavorite ? 'Unstar ' : 'Star ') + board.title"
-                      data-testid="star-board-btn"
-                    >
-                      <mat-icon [class.star-filled]="board.isFavorite">
-                        {{ board.isFavorite ? 'star' : 'star_border' }}
-                      </mat-icon>
-                    </button>
-                  }
-                  <button
-                    mat-icon-button
-                    type="button"
-                    [matMenuTriggerFor]="ungroupedMenu"
-                    [attr.aria-label]="'Options for ' + board.title"
-                  >
-                    <mat-icon>more_vert</mat-icon>
-                  </button>
-                  <mat-menu #ungroupedMenu="matMenu">
-                    @if (!board.isArchived && isOwner(board)) {
-                      <button mat-menu-item (click)="openEditBoard(board)">
-                        <mat-icon>settings</mat-icon>
-                        <span>Board Settings</span>
-                      </button>
-                    }
-                    @if (!board.isArchived && folders().length > 0) {
-                      <button mat-menu-item [matMenuTriggerFor]="ungroupedMoveMenu">
-                        <mat-icon>drive_file_move</mat-icon>
-                        <span>Move to Folder</span>
-                      </button>
-                    }
-                    @if (isOwner(board)) {
-                      @if (board.isArchived) {
-                        <button mat-menu-item (click)="restoreBoard(board)">
-                          <mat-icon>unarchive</mat-icon>
-                          <span>Restore</span>
-                        </button>
-                      } @else {
-                        <button mat-menu-item (click)="archiveBoard(board)">
-                          <mat-icon>archive</mat-icon>
-                          <span>Archive</span>
-                        </button>
-                      }
-                      <button mat-menu-item (click)="deleteBoardPermanently(board)">
-                        <mat-icon>delete_forever</mat-icon>
-                        <span>Delete Permanently</span>
-                      </button>
-                    }
-                  </mat-menu>
-                  <mat-menu #ungroupedMoveMenu="matMenu">
-                    <button mat-menu-item (click)="moveBoardToFolder(board, null)">
-                      <span>No Folder</span>
-                    </button>
-                    @for (f of folders(); track f.id) {
-                      <button mat-menu-item (click)="moveBoardToFolder(board, f.id)">
-                        <span>{{ f.name }}</span>
-                      </button>
-                    }
-                  </mat-menu>
-                </div>
-              </div>
-              @if (board.description) {
-                <p class="board-desc">{{ board.description }}</p>
-              }
-              <div class="board-stats">
-                <span>{{ board.activeCardCount }} active cards</span>
-                <span>{{ board.columnCount }} columns</span>
-                @if (board.isSharedWithMe) {
-                  <span class="shared-pill">Shared</span>
-                } @else if (board.memberCount > 1) {
-                  <span class="shared-pill">{{ board.memberCount }} members</span>
-                }
-                @if (board.overdueCardCount > 0) {
-                  <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
-                }
-              </div>
-            </article>
-          }
-        </div>
-      </section>
-    } @else if (folderGroups().length === 0) {
-      <div class="empty-state">
-        <mat-icon class="empty-icon" aria-hidden="true">view_kanban</mat-icon>
-        <h2>{{ activeFilter() === 'archived' ? 'No archived boards' : 'No boards yet' }}</h2>
-        <p>
-          {{
-            activeFilter() === 'archived'
-              ? 'Archived boards appear here and can be restored anytime.'
-              : 'Create your first Kanban board to organize tasks, columns, and priorities.'
-          }}
-        </p>
-        @if (activeFilter() !== 'archived') {
-          <button
-            mat-flat-button
-            color="primary"
-            type="button"
-            (click)="openCreateBoard()"
-            data-testid="empty-create-board-btn"
-          >
-            <mat-icon>add</mat-icon>
-            <span>Create Board</span>
-          </button>
         }
       </div>
     }
   }
 </section>
+
+<ng-template #projectCardTpl let-board>
+  <article class="board-card" [style.--project-accent]="board.accentColor" data-testid="board-card">
+    <div class="board-card-top">
+      <a class="board-link" [routerLink]="['/boards', board.id]">
+        <span
+          class="board-icon-badge"
+          [style.background-color]="board.accentColor"
+          aria-hidden="true"
+        >
+          <mat-icon>{{ board.icon }}</mat-icon>
+        </span>
+        <div class="board-meta">
+          <div class="board-title-row">
+            <h3 class="board-title">{{ board.title }}</h3>
+          </div>
+          <span class="board-sub-meta">
+            <span class="board-key-badge">{{ board.keyPrefix }}</span>
+            <span>
+              · {{ board.activeCardCount }} open · {{ board.subBoardCount ?? 1 }}
+              {{ (board.subBoardCount ?? 1) === 1 ? 'board' : 'boards' }}
+            </span>
+          </span>
+        </div>
+      </a>
+
+      <div class="board-card-buttons">
+        @if (!board.isArchived) {
+          <button
+            mat-icon-button
+            type="button"
+            (click)="toggleFavorite(board, $event)"
+            [attr.aria-label]="(board.isFavorite ? 'Unstar ' : 'Star ') + board.title"
+            data-testid="star-board-btn"
+          >
+            <mat-icon [class.star-filled]="board.isFavorite">
+              {{ board.isFavorite ? 'star' : 'star_border' }}
+            </mat-icon>
+          </button>
+        }
+        <button
+          mat-icon-button
+          type="button"
+          [matMenuTriggerFor]="projectMenu"
+          [attr.aria-label]="'Options for ' + board.title"
+        >
+          <mat-icon>more_vert</mat-icon>
+        </button>
+        <mat-menu #projectMenu="matMenu">
+          @if (!board.isArchived && isOwner(board)) {
+            <button mat-menu-item (click)="openEditBoard(board)">
+              <mat-icon>settings</mat-icon>
+              <span>Project Settings</span>
+            </button>
+          }
+          @if (!board.isArchived && folders().length > 0) {
+            <button mat-menu-item [matMenuTriggerFor]="projectMoveMenu">
+              <mat-icon>drive_file_move</mat-icon>
+              <span>Move to Folder</span>
+            </button>
+          }
+          @if (isOwner(board)) {
+            @if (board.isArchived) {
+              <button mat-menu-item (click)="restoreBoard(board)">
+                <mat-icon>unarchive</mat-icon>
+                <span>Restore</span>
+              </button>
+            } @else {
+              <button mat-menu-item (click)="archiveBoard(board)">
+                <mat-icon>archive</mat-icon>
+                <span>Archive</span>
+              </button>
+            }
+            <button mat-menu-item (click)="deleteBoardPermanently(board)">
+              <mat-icon>delete_forever</mat-icon>
+              <span>Delete Permanently</span>
+            </button>
+          }
+        </mat-menu>
+        <mat-menu #projectMoveMenu="matMenu">
+          <button mat-menu-item (click)="moveBoardToFolder(board, null)">
+            <span>No Folder</span>
+          </button>
+          @for (f of folders(); track f.id) {
+            <button mat-menu-item (click)="moveBoardToFolder(board, f.id)">
+              <span>{{ f.name }}</span>
+            </button>
+          }
+        </mat-menu>
+      </div>
+    </div>
+
+    @if (board.description) {
+      <p class="board-desc">{{ board.description }}</p>
+    }
+
+    <div class="board-stats">
+      @if (board.isSharedWithMe) {
+        <span class="shared-pill">Shared with me</span>
+      } @else if (board.memberCount > 1) {
+        <span class="shared-pill">{{ board.memberCount }} members</span>
+      }
+      @if (board.overdueCardCount > 0) {
+        <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
+      }
+    </div>
+  </article>
+</ng-template>

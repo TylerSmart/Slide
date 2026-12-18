@@ -1,4 +1,5 @@
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { switchMap } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import {
   Component,
@@ -30,6 +31,7 @@ import {
   CardPriorities,
   CardPriority,
   CustomFieldTypes,
+  WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import {
   CardAttachmentDto,
@@ -49,6 +51,7 @@ import {
   formatDurationSeconds,
 } from '../../../core/services/time-tracking/time-tracking.service';
 import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 
 const COVER_COLORS = ['#2563eb', '#0ea5e9', '#16a34a', '#d97706', '#dc2626', '#9333ea'];
@@ -144,6 +147,9 @@ export class CardDetailDrawerComponent {
 
   protected readonly selectedLabelIds = signal<string[]>([]);
   protected readonly selectedAssigneeIds = signal<string[]>([]);
+  protected readonly selectedWorkItemTypeId = signal<string | null>(null);
+  protected readonly selectedParentCardId = signal<string | null>(null);
+  protected readonly newChildTitle = signal('');
   protected readonly newChecklistTitle = signal('');
   protected readonly newItemDrafts = signal<Record<string, string>>({});
   protected readonly newCommentBody = signal('');
@@ -159,6 +165,56 @@ export class CardDetailDrawerComponent {
     this.boardCards()
       .filter((c) => !c.isArchived && c.id !== this.card().id)
       .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
+  );
+
+  protected readonly workItemTypes = computed<readonly WorkItemTypeDto[]>(
+    () => this.board().workItemTypes ?? [],
+  );
+
+  protected readonly activeWorkType = computed<WorkItemTypeDto | null>(() => {
+    const typeId = this.selectedWorkItemTypeId() ?? this.card().workItemTypeId;
+    return this.workItemTypes().find((t) => t.id === typeId) ?? null;
+  });
+
+  protected readonly allowedColumns = computed(() => {
+    const cols = [...this.board().columns]
+      .filter((c) => !c.isArchived)
+      .sort((a, b) => compareOrdinal(a.position, b.position));
+    const wit = this.activeWorkType();
+    if (!wit || wit.allowedStatusIds.length === 0) {
+      return cols;
+    }
+    const allowedSet = new Set(wit.allowedStatusIds);
+    return cols.filter((c) => allowedSet.has(c.id));
+  });
+
+  protected readonly needsStatusTransitionForType = computed(() => {
+    const allowed = this.allowedColumns();
+    if (allowed.length === 0) {
+      return false;
+    }
+    return !allowed.some((c) => c.id === this.card().columnId);
+  });
+
+  protected readonly availableParentEpics = computed(() =>
+    this.boardCards()
+      .filter(
+        (c) =>
+          !c.isArchived &&
+          c.id !== this.card().id &&
+          ((c.workItemTypeHierarchyLevel ?? 0) >= 1 || c.id === this.selectedParentCardId()),
+      )
+      .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
+  );
+
+  protected readonly showChildItemsSection = computed(
+    () =>
+      (this.card().childCards?.length ?? 0) > 0 ||
+      (this.activeWorkType()?.hierarchyLevel ?? 0) >= 1,
+  );
+
+  protected readonly completedChildrenCount = computed(
+    () => (this.card().childCards ?? []).filter((c) => c.columnStage === 2).length,
   );
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
@@ -243,6 +299,8 @@ export class CardDetailDrawerComponent {
       }
       this.selectedLabelIds.set([...current.labelIds]);
       this.selectedAssigneeIds.set(current.assignees.map((a) => a.userId));
+      this.selectedWorkItemTypeId.set(current.workItemTypeId ?? null);
+      this.selectedParentCardId.set(current.parentCardId ?? null);
       const drafts: Record<string, CustomFieldDraft> = {};
       for (const field of customFields) {
         const existing = current.customFieldValues.find((v) => v.customFieldId === field.id);
@@ -353,27 +411,103 @@ export class CardDetailDrawerComponent {
     this.saving.set(true);
     this.errorMessage.set(null);
 
+    const current = this.card();
+    const chosenTypeId = this.selectedWorkItemTypeId();
+    const chosenParentId = this.selectedParentCardId();
+    const typeChanged = Boolean(chosenTypeId && chosenTypeId !== current.workItemTypeId);
+    const parentChanged = chosenParentId !== (current.parentCardId ?? null);
+
+    const updatePayload = {
+      title: raw.title.trim(),
+      descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
+      priority: raw.priority,
+      startDate: fromDateInputValue(raw.startDate),
+      dueDate: fromDateInputValue(raw.dueDate),
+      storyPoints,
+      coverColor: raw.coverColor || null,
+      labelIds: this.selectedLabelIds(),
+      assigneeIds: this.selectedAssigneeIds(),
+      ...(typeChanged ? { workItemTypeId: chosenTypeId } : {}),
+      ...(parentChanged
+        ? chosenParentId
+          ? { parentCardId: chosenParentId }
+          : { clearParentCard: true }
+        : {}),
+    };
+
+    const allowedCols = this.allowedColumns();
+    const transitionCol =
+      typeChanged && allowedCols.length > 0 && !allowedCols.some((c) => c.id === current.columnId)
+        ? allowedCols[0]
+        : null;
+
+    const save$ = transitionCol
+      ? this.cardService
+          .moveCard(this.board().id, current.id, {
+            targetColumnId: transitionCol.id,
+            targetSwimlaneId: current.swimlaneId,
+          })
+          .pipe(
+            switchMap(() =>
+              this.cardService.updateCard(this.board().id, current.id, updatePayload),
+            ),
+          )
+      : this.cardService.updateCard(this.board().id, current.id, updatePayload);
+
+    save$.subscribe({
+      next: (updated) => {
+        this.saving.set(false);
+        this.cardUpdated.emit(updated);
+        this.snackBar.open(`Saved ${updated.cardKey}`, 'Close', { duration: 2000 });
+      },
+      error: (err) => {
+        this.saving.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to update card.'));
+      },
+    });
+  }
+
+  protected addChildWorkItem(): void {
+    const title = this.newChildTitle().trim();
+    if (!this.canEdit() || !title || this.busySubAction()) {
+      return;
+    }
+
+    const types = this.workItemTypes();
+    const childType =
+      types.find((t) => t.hierarchyLevel === 0 && t.name === 'Story') ??
+      types.find((t) => t.hierarchyLevel === 0 && t.isDefault) ??
+      types.find((t) => t.hierarchyLevel === 0) ??
+      types[0];
+    const targetCol =
+      this.board().columns.find(
+        (c) =>
+          !c.isArchived &&
+          (!childType ||
+            childType.allowedStatusIds.length === 0 ||
+            childType.allowedStatusIds.includes(c.id)),
+      ) ?? this.board().columns[0];
+    if (!targetCol) {
+      return;
+    }
+
+    this.busySubAction.set(true);
     this.cardService
-      .updateCard(this.board().id, this.card().id, {
-        title: raw.title.trim(),
-        descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
-        priority: raw.priority,
-        startDate: fromDateInputValue(raw.startDate),
-        dueDate: fromDateInputValue(raw.dueDate),
-        storyPoints,
-        coverColor: raw.coverColor || null,
-        labelIds: this.selectedLabelIds(),
-        assigneeIds: this.selectedAssigneeIds(),
+      .createCard(this.board().id, {
+        columnId: targetCol.id,
+        title,
+        workItemTypeId: childType?.id ?? null,
+        parentCardId: this.card().id,
       })
       .subscribe({
-        next: (updated) => {
-          this.saving.set(false);
-          this.cardUpdated.emit(updated);
-          this.snackBar.open(`Saved ${updated.cardKey}`, 'Close', { duration: 2000 });
+        next: () => {
+          this.newChildTitle.set('');
+          this.busySubAction.set(false);
+          this.reloadCard();
         },
         error: (err) => {
-          this.saving.set(false);
-          this.errorMessage.set(apiErrorMessage(err, 'Unable to update card.'));
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to create child work item.'));
         },
       });
   }

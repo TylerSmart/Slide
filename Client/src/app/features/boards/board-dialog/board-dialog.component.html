@@ -11,10 +11,10 @@
       </div>
       <div class="header-titles">
         <h2 mat-dialog-title class="dialog-title">
-          {{ isEdit ? 'Board Settings' : 'Create Board' }}
+          {{ isEdit ? 'Project Settings' : 'Create Project' }}
         </h2>
         <p class="dialog-subtitle">
-          Customize board identity, card key prefix, surface, and default density.
+          Configure project key prefix, icon, accent palette, and default card density.
         </p>
       </div>
     </div>
@@ -37,15 +37,15 @@
 
       <div class="two-col">
         <mat-form-field appearance="outline" class="grow-field">
-          <mat-label>Board title</mat-label>
+          <mat-label>Project name</mat-label>
           <input
             matInput
             formControlName="title"
-            placeholder="e.g. Product Launch"
+            placeholder="e.g. Platform Core"
             maxlength="160"
           />
           @if (form.controls.title.hasError('required') && form.controls.title.touched) {
-            <mat-error>Board title is required.</mat-error>
+            <mat-error>Project name is required.</mat-error>
           }
         </mat-form-field>
 
@@ -107,7 +107,7 @@
 
       <div class="two-col">
         <mat-form-field appearance="outline" class="grow-field">
-          <mat-label>Board surface</mat-label>
+          <mat-label>Project surface</mat-label>
           <mat-select formControlName="backgroundType">
             @for (bg of backgroundTypes; track bg.value) {
               <mat-option [value]="bg.value">{{ bg.label }}</mat-option>
@@ -152,7 +152,7 @@
     <mat-dialog-actions align="end" class="dialog-actions">
       <button mat-button type="button" (click)="dialogRef.close()">Cancel</button>
       <button mat-flat-button color="primary" type="submit" [disabled]="saving()">
-        {{ saving() ? 'Saving...' : isEdit ? 'Save Settings' : 'Create Board' }}
+        {{ saving() ? 'Saving...' : isEdit ? 'Save Settings' : 'Create Project' }}
       </button>
     </mat-dialog-actions>
   </form>

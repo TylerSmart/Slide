@@ -157,6 +157,20 @@ export interface BulkCardActionResultDto {
   readonly affectedCardIds: readonly string[];
 }
 
+export interface ChildCardSummaryDto {
+  readonly id: string;
+  readonly cardKey: string;
+  readonly title: string;
+  readonly columnId: string;
+  readonly columnTitle: string;
+  readonly columnStage: ColumnStage;
+  readonly priority: CardPriority;
+  readonly workItemTypeId: string | null;
+  readonly workItemTypeName: string | null;
+  readonly workItemTypeIcon: string | null;
+  readonly workItemTypeColor: string | null;
+}
+
 export interface CardSummaryDto {
   readonly id: string;
   readonly boardId: string;
@@ -188,6 +202,15 @@ export interface CardSummaryDto {
   readonly modifiedAt: string;
   readonly customFieldValues: readonly CardCustomFieldValueDto[];
   readonly totalTrackedSeconds: number;
+  readonly workItemTypeId?: string | null;
+  readonly workItemTypeName?: string | null;
+  readonly workItemTypeIcon?: string | null;
+  readonly workItemTypeColor?: string | null;
+  readonly workItemTypeHierarchyLevel?: number;
+  readonly parentCardId?: string | null;
+  readonly parentCardKey?: string | null;
+  readonly parentCardTitle?: string | null;
+  readonly parentCardColor?: string | null;
 }
 
 export interface CardDetailDto {
@@ -223,6 +246,16 @@ export interface CardDetailDto {
   readonly customFieldValues: readonly CardCustomFieldValueDto[];
   readonly timeEntries: readonly CardTimeEntryDto[];
   readonly totalTrackedSeconds: number;
+  readonly workItemTypeId?: string | null;
+  readonly workItemTypeName?: string | null;
+  readonly workItemTypeIcon?: string | null;
+  readonly workItemTypeColor?: string | null;
+  readonly workItemTypeHierarchyLevel?: number;
+  readonly parentCardId?: string | null;
+  readonly parentCardKey?: string | null;
+  readonly parentCardTitle?: string | null;
+  readonly parentCardColor?: string | null;
+  readonly childCards?: readonly ChildCardSummaryDto[];
 }
 
 export interface CreateCardRequest {
@@ -238,6 +271,8 @@ export interface CreateCardRequest {
   readonly labelIds?: readonly string[];
   readonly assigneeIds?: readonly string[];
   readonly insertAtTop?: boolean;
+  readonly workItemTypeId?: string | null;
+  readonly parentCardId?: string | null;
 }
 
 export interface UpdateCardRequest {
@@ -250,6 +285,9 @@ export interface UpdateCardRequest {
   readonly coverColor?: string | null;
   readonly labelIds?: readonly string[];
   readonly assigneeIds?: readonly string[];
+  readonly workItemTypeId?: string | null;
+  readonly parentCardId?: string | null;
+  readonly clearParentCard?: boolean;
 }
 
 export interface MoveCardRequest {

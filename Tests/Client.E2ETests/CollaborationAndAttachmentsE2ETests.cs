@@ -37,8 +37,9 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
         await shareDialog.Locator("button", new() { HasText = "Done" }).ClickAsync();
         await Expect(shareDialog).Not.ToBeVisibleAsync();
 
-        // Viewer sees board under "Shared with Me" and gets read-only workspace
+        // Viewer sees project under "Shared with Me" in All Projects tab and gets read-only workspace
         await viewerPage.ReloadAsync();
+        await viewerPage.GetByTestId("hub-tab-projects").ClickAsync();
         await Expect(viewerPage.GetByTestId("filter-shared-btn")).ToBeVisibleAsync();
         await viewerPage.GetByTestId("filter-shared-btn").ClickAsync();
 

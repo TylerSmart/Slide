@@ -89,11 +89,30 @@
                 ></mat-checkbox>
               </td>
               <td>
-                <button type="button" class="key-link-btn" (click)="openCard.emit(card.cardKey)">
-                  {{ card.cardKey }}
-                </button>
+                <div class="list-key-cell">
+                  @if (card.workItemTypeIcon) {
+                    <mat-icon
+                      class="list-type-icon"
+                      [style.color]="card.workItemTypeColor || '#2563eb'"
+                      [attr.title]="card.workItemTypeName || 'Task'"
+                    >
+                      {{ card.workItemTypeIcon }}
+                    </mat-icon>
+                  }
+                  <button type="button" class="key-link-btn" (click)="openCard.emit(card.cardKey)">
+                    {{ card.cardKey }}
+                  </button>
+                </div>
               </td>
               <td class="title-cell">
+                @if (card.parentCardKey) {
+                  <span
+                    class="list-epic-pill"
+                    [style.--epic-color]="card.parentCardColor || '#9333ea'"
+                  >
+                    {{ card.parentCardKey }}
+                  </span>
+                }
                 <button type="button" class="title-link-btn" (click)="openCard.emit(card.cardKey)">
                   {{ card.title }}
                 </button>

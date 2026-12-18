@@ -25,7 +25,29 @@
 
   <header class="drawer-header">
     <div class="drawer-key-row">
+      @if (activeWorkType(); as wit) {
+        <span
+          class="drawer-type-pill"
+          [style.--wit-color]="wit.color"
+          data-testid="drawer-type-badge"
+        >
+          <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
+          <span>{{ wit.name }}</span>
+        </span>
+      }
       <span class="card-key-pill">{{ card().cardKey }}</span>
+      @if (card().parentCardKey) {
+        <button
+          type="button"
+          class="drawer-epic-crumb"
+          [style.--epic-color]="card().parentCardColor || '#9333ea'"
+          (click)="openLinkedCard.emit(card().parentCardKey!)"
+          data-testid="drawer-parent-epic-crumb"
+        >
+          <mat-icon aria-hidden="true">bolt</mat-icon>
+          <span>{{ card().parentCardKey }} · {{ card().parentCardTitle }}</span>
+        </button>
+      }
       @if (card().isBlocked) {
         <span class="drawer-blocked-pill" data-testid="drawer-blocked-badge">
           <mat-icon aria-hidden="true">block</mat-icon>
@@ -33,13 +55,14 @@
         </span>
       }
       <mat-form-field appearance="outline" class="column-select" subscriptSizing="dynamic">
-        <mat-label>Column</mat-label>
+        <mat-label>Status</mat-label>
         <mat-select
           [value]="card().columnId"
           [disabled]="!canEdit() || busySubAction()"
           (selectionChange)="onColumnChange($event.value)"
+          data-testid="drawer-status-select"
         >
-          @for (col of board().columns; track col.id) {
+          @for (col of allowedColumns(); track col.id) {
             <mat-option [value]="col.id">{{ col.title }}</mat-option>
           }
         </mat-select>
@@ -97,6 +120,49 @@
         <mat-label>Card title</mat-label>
         <input matInput formControlName="title" [readonly]="!canEdit()" maxlength="300" />
       </mat-form-field>
+
+      @if (workItemTypes().length > 0 || availableParentEpics().length > 0) {
+        <div class="jira-classification-grid">
+          @if (workItemTypes().length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Work item type</mat-label>
+              <mat-select
+                [value]="selectedWorkItemTypeId() ?? ''"
+                [disabled]="!canEdit()"
+                (selectionChange)="selectedWorkItemTypeId.set($event.value || null)"
+                data-testid="drawer-work-type-select"
+              >
+                @for (wit of workItemTypes(); track wit.id) {
+                  <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+
+          @if ((activeWorkType()?.hierarchyLevel ?? 0) === 0 && availableParentEpics().length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Parent Epic</mat-label>
+              <mat-select
+                [value]="selectedParentCardId() ?? ''"
+                [disabled]="!canEdit()"
+                (selectionChange)="selectedParentCardId.set($event.value || null)"
+                data-testid="drawer-parent-epic-select"
+              >
+                <mat-option value="">None</mat-option>
+                @for (epic of availableParentEpics(); track epic.id) {
+                  <mat-option [value]="epic.id"> {{ epic.cardKey }} · {{ epic.title }} </mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+        </div>
+        @if (needsStatusTransitionForType() && allowedColumns().length > 0) {
+          <p class="workflow-notice">
+            Saving this work type will transition status to
+            <strong>{{ allowedColumns()[0].title }}</strong> to match project workflow rules.
+          </p>
+        }
+      }
 
       <div class="metadata-grid">
         <mat-form-field appearance="outline">
@@ -240,6 +306,67 @@
         </div>
       }
     </form>
+
+    @if (showChildItemsSection()) {
+      <section class="sub-section" data-testid="drawer-child-items">
+        <div class="sub-section-header">
+          <h3 class="sub-heading">
+            Child Work Items ({{ completedChildrenCount() }}/{{ card().childCards?.length ?? 0 }}
+            done)
+          </h3>
+        </div>
+
+        @if ((card().childCards?.length ?? 0) > 0) {
+          <div class="child-items-list">
+            @for (child of card().childCards ?? []; track child.id) {
+              <button
+                type="button"
+                class="child-item-row"
+                (click)="openLinkedCard.emit(child.cardKey)"
+              >
+                <mat-icon
+                  class="child-type-icon"
+                  [style.color]="child.workItemTypeColor || '#2563eb'"
+                  aria-hidden="true"
+                >
+                  {{ child.workItemTypeIcon || 'check_box' }}
+                </mat-icon>
+                <span class="link-key">{{ child.cardKey }}</span>
+                <span class="child-title">{{ child.title }}</span>
+                <span class="child-status-pill">{{ child.columnTitle }}</span>
+              </button>
+            }
+          </div>
+        } @else {
+          <p class="child-empty">No child work items linked to this Epic yet.</p>
+        }
+
+        @if (canEdit()) {
+          <div class="inline-composer">
+            <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+              <mat-label>Add child work item</mat-label>
+              <input
+                matInput
+                [value]="newChildTitle()"
+                (input)="newChildTitle.set($any($event.target).value)"
+                (keydown.enter)="$event.preventDefault(); addChildWorkItem()"
+                placeholder="e.g. Implement backend handler"
+                data-testid="drawer-add-child-input"
+              />
+            </mat-form-field>
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="!newChildTitle().trim() || busySubAction()"
+              (click)="addChildWorkItem()"
+              data-testid="drawer-add-child-btn"
+            >
+              Add Child
+            </button>
+          </div>
+        }
+      </section>
+    }
 
     @if (board().customFields.length > 0) {
       <section class="sub-section" data-testid="card-custom-fields-section">

@@ -8,6 +8,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   ActivatedRouteSnapshot,
+  ActivationEnd,
   NavigationEnd,
   Router,
   RouterLink,
@@ -35,10 +36,10 @@ const THEME_LABELS: Record<ThemeMode, string> = {
   system: 'System',
 };
 
-function hasFullWidthData(route: ActivatedRouteSnapshot): boolean {
+function hasRouteDataFlag(route: ActivatedRouteSnapshot, key: string): boolean {
   let current: ActivatedRouteSnapshot | null = route;
   while (current) {
-    if (current.data['fullWidth'] === true) {
+    if (current.data[key] === true) {
       return true;
     }
     current = current.firstChild;
@@ -112,9 +113,19 @@ export class AppShellComponent {
   /** Routes opt out of the centered max-width layout with `data: { fullWidth: true }`. */
   protected readonly isFullWidthRoute = toSignal(
     this.router.events.pipe(
-      filter((event) => event instanceof NavigationEnd),
+      filter((event) => event instanceof ActivationEnd || event instanceof NavigationEnd),
       startWith(null),
-      map(() => hasFullWidthData(this.router.routerState.snapshot.root)),
+      map(() => hasRouteDataFlag(this.router.routerState.snapshot.root, 'fullWidth')),
+    ),
+    { initialValue: false },
+  );
+
+  /** Workspace routes opt into edge-to-edge full-bleed canvas with `data: { fullBleed: true }`. */
+  protected readonly isFullBleedRoute = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof ActivationEnd || event instanceof NavigationEnd),
+      startWith(null),
+      map(() => hasRouteDataFlag(this.router.routerState.snapshot.root, 'fullBleed')),
     ),
     { initialValue: false },
   );

@@ -43,6 +43,15 @@ export const routes: Routes = [
           import('./features/boards/boards-hub/boards-hub.component').then(
             (m) => m.BoardsHubComponent,
           ),
+        data: { mode: 'work' },
+      },
+      {
+        path: 'projects',
+        loadComponent: () =>
+          import('./features/boards/boards-hub/boards-hub.component').then(
+            (m) => m.BoardsHubComponent,
+          ),
+        data: { mode: 'projects' },
       },
       {
         path: 'focus',
@@ -55,7 +64,7 @@ export const routes: Routes = [
           import('./features/boards/board-workspace/board-workspace.component').then(
             (m) => m.BoardWorkspaceComponent,
           ),
-        data: { fullWidth: true },
+        data: { fullWidth: true, fullBleed: true },
       },
       {
         path: 'boards/:boardId/cards/:cardKey',
@@ -63,7 +72,7 @@ export const routes: Routes = [
           import('./features/boards/board-workspace/board-workspace.component').then(
             (m) => m.BoardWorkspaceComponent,
           ),
-        data: { fullWidth: true },
+        data: { fullWidth: true, fullBleed: true },
       },
     ],
   },

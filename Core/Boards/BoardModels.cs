@@ -52,7 +52,8 @@ public sealed record BoardSummaryDto(
     int ActiveCardCount,
     int OverdueCardCount,
     int ColumnCount,
-    DateTimeOffset UpdatedAt
+    DateTimeOffset UpdatedAt,
+    int SubBoardCount = 1
 );
 
 public sealed record BoardColumnDto(
@@ -106,7 +107,9 @@ public sealed record BoardDetailDto(
     IReadOnlyList<BoardLabelDto> Labels,
     IReadOnlyList<CardSummaryDto> Cards,
     IReadOnlyList<BoardCustomFieldDto> CustomFields,
-    IReadOnlyList<SavedBoardViewDto> SavedViews
+    IReadOnlyList<SavedBoardViewDto> SavedViews,
+    IReadOnlyList<WorkItemTypeDto>? WorkItemTypes = null,
+    IReadOnlyList<ProjectBoardDto>? ProjectBoards = null
 );
 
 public sealed record FocusCardPreviewDto(

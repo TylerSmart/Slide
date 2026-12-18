@@ -12,6 +12,10 @@ public sealed class Card : IAuditable
 
     public Guid? SwimlaneId { get; set; }
 
+    public Guid? WorkItemTypeId { get; set; }
+
+    public Guid? ParentCardId { get; set; }
+
     public int CardNumber { get; set; }
 
     public string CardKey { get; set; } = string.Empty;
@@ -53,6 +57,12 @@ public sealed class Card : IAuditable
     public BoardColumn Column { get; set; } = null!;
 
     public BoardSwimlane? Swimlane { get; set; }
+
+    public WorkItemType? WorkItemType { get; set; }
+
+    public Card? ParentCard { get; set; }
+
+    public ICollection<Card> ChildCards { get; set; } = new List<Card>();
 
     public ICollection<CardLabel> Labels { get; set; } = new List<CardLabel>();
 

@@ -79,6 +79,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<UserCalendarFeedToken> UserCalendarFeedTokens => Set<UserCalendarFeedToken>();
 
+    public DbSet<WorkItemType> WorkItemTypes => Set<WorkItemType>();
+
+    public DbSet<WorkItemTypeStatus> WorkItemTypeStatuses => Set<WorkItemTypeStatus>();
+
+    public DbSet<ProjectBoard> ProjectBoards => Set<ProjectBoard>();
+
+    public DbSet<ProjectBoardWorkItemType> ProjectBoardWorkItemTypes =>
+        Set<ProjectBoardWorkItemType>();
+
+    public DbSet<ProjectBoardColumn> ProjectBoardColumns => Set<ProjectBoardColumn>();
+
+    public DbSet<ProjectBoardColumnStatus> ProjectBoardColumnStatuses =>
+        Set<ProjectBoardColumnStatus>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

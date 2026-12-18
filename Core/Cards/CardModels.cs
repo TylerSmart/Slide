@@ -50,6 +50,19 @@ public sealed record CardActivityDto(
     DateTimeOffset OccurredAt
 );
 
+public sealed record ChildCardSummaryDto(
+    Guid Id,
+    string CardKey,
+    string Title,
+    Guid ColumnId,
+    string ColumnTitle,
+    ColumnStage Stage,
+    string WorkItemTypeName,
+    string WorkItemTypeIcon,
+    string WorkItemTypeColor,
+    CardPriority Priority
+);
+
 public sealed record CardSummaryDto(
     Guid Id,
     Guid BoardId,
@@ -80,7 +93,16 @@ public sealed record CardSummaryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset ModifiedAt,
     IReadOnlyList<CardCustomFieldValueDto> CustomFieldValues,
-    int TotalTrackedSeconds
+    int TotalTrackedSeconds,
+    Guid? WorkItemTypeId = null,
+    string WorkItemTypeName = "Task",
+    string WorkItemTypeIcon = "check_box",
+    string WorkItemTypeColor = "#2563eb",
+    int WorkItemTypeHierarchyLevel = 0,
+    Guid? ParentCardId = null,
+    string? ParentCardKey = null,
+    string? ParentCardTitle = null,
+    string? ParentCardColor = null
 );
 
 public sealed record CardDetailDto(
@@ -115,7 +137,17 @@ public sealed record CardDetailDto(
     DateTimeOffset ModifiedAt,
     IReadOnlyList<CardCustomFieldValueDto> CustomFieldValues,
     IReadOnlyList<CardTimeEntryDto> TimeEntries,
-    int TotalTrackedSeconds
+    int TotalTrackedSeconds,
+    Guid? WorkItemTypeId = null,
+    string WorkItemTypeName = "Task",
+    string WorkItemTypeIcon = "check_box",
+    string WorkItemTypeColor = "#2563eb",
+    int WorkItemTypeHierarchyLevel = 0,
+    Guid? ParentCardId = null,
+    string? ParentCardKey = null,
+    string? ParentCardTitle = null,
+    string? ParentCardColor = null,
+    IReadOnlyList<ChildCardSummaryDto>? ChildCards = null
 );
 
 public sealed record CreateCardRequest(
@@ -130,7 +162,9 @@ public sealed record CreateCardRequest(
     [MaxLength(32)] string? CoverColor = null,
     IReadOnlyList<Guid>? LabelIds = null,
     IReadOnlyList<Guid>? AssigneeIds = null,
-    bool InsertAtTop = false
+    bool InsertAtTop = false,
+    Guid? WorkItemTypeId = null,
+    Guid? ParentCardId = null
 );
 
 public sealed record UpdateCardRequest(
@@ -142,7 +176,10 @@ public sealed record UpdateCardRequest(
     [Range(0, 9999)] decimal? StoryPoints = null,
     [MaxLength(32)] string? CoverColor = null,
     IReadOnlyList<Guid>? LabelIds = null,
-    IReadOnlyList<Guid>? AssigneeIds = null
+    IReadOnlyList<Guid>? AssigneeIds = null,
+    Guid? WorkItemTypeId = null,
+    Guid? ParentCardId = null,
+    bool ClearParentCard = false
 );
 
 public sealed record MoveCardRequest(

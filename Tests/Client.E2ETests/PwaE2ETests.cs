@@ -105,7 +105,7 @@ public sealed class PwaE2ETests : E2ETestBase
 
             await Expect(Page).ToHaveURLAsync(new Regex(".*/boards.*"));
             await Expect(Page.Locator("h1"))
-                .ToContainTextAsync("Boards", new() { Timeout = 15000 });
+                .ToContainTextAsync("Your Work", new() { Timeout = 15000 });
             await Expect(Page.Locator("body")).ToContainTextAsync(boardTitle);
             await Expect(Page.Locator(".user-name")).ToContainTextAsync(username);
 

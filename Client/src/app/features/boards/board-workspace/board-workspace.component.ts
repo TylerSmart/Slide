@@ -1,8 +1,7 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
-import { DatePipe } from '@angular/common';
-import { DestroyRef, Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { debounceTime, fromEvent, switchMap } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
@@ -15,6 +14,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { debounceTime, fromEvent, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardBackgroundTypes,
@@ -30,7 +30,10 @@ import {
   CardPriority,
   ColumnStages,
   CustomFieldTypes,
+  ProjectBoardColumnDto,
+  ProjectBoardDto,
   SavedBoardViewDto,
+  WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import {
   BulkCardActionRequest,
@@ -45,12 +48,13 @@ import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import { compareOrdinal } from '../../../core/utils/ordinal';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
+import { BoardAnalyticsViewComponent } from '../board-analytics-view/board-analytics-view.component';
 import {
   BoardAutomationDialogComponent,
   BoardAutomationDialogResult,
 } from '../board-automation-dialog/board-automation-dialog.component';
-import { BoardAnalyticsViewComponent } from '../board-analytics-view/board-analytics-view.component';
 import { BoardCalendarViewComponent } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import { BoardListViewComponent } from '../board-list-view/board-list-view.component';
@@ -63,15 +67,21 @@ import { CardDetailDrawerComponent } from '../card-detail-drawer/card-detail-dra
 import { ColumnDialogComponent } from '../column-dialog/column-dialog.component';
 import { CustomFieldManagerDialogComponent } from '../custom-field-manager-dialog/custom-field-manager-dialog.component';
 import { LabelManagerDialogComponent } from '../label-manager-dialog/label-manager-dialog.component';
+import {
+  ProjectBoardDialogComponent,
+  ProjectBoardDialogResult,
+} from '../project-board-dialog/project-board-dialog.component';
 import { ShortcutsHelpDialogComponent } from '../shortcuts-help-dialog/shortcuts-help-dialog.component';
 import { SwimlaneDialogComponent } from '../swimlane-dialog/swimlane-dialog.component';
+import { WorkItemTypesDialogComponent } from '../work-item-types-dialog/work-item-types-dialog.component';
 
-export type GroupByMode = 'none' | 'custom' | 'priority' | 'assignee' | 'label';
+export type GroupByMode =
+  'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
 export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics';
 export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
 
 interface DropTargetData {
-  readonly columnId: string;
+  readonly boardColumnId: string;
   readonly swimlaneId: string | null;
   readonly dynamicValue?: string | number | null;
 }
@@ -80,6 +90,7 @@ interface SwimlaneRowView {
   readonly id: string;
   readonly title: string;
   readonly color: string | null;
+  readonly icon?: string | null;
   readonly swimlaneId: string | null;
   readonly dynamicValue?: string | number | null;
   readonly isCustom: boolean;
@@ -102,10 +113,19 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
   4: '#dc2626',
 };
 
+const PRIORITY_ICONS: Record<CardPriority, string> = {
+  0: 'remove',
+  1: 'keyboard_arrow_down',
+  2: 'drag_handle',
+  3: 'keyboard_arrow_up',
+  4: 'keyboard_double_arrow_up',
+};
+
 @Component({
   selector: 'app-board-workspace',
   imports: [
     DatePipe,
+    NgTemplateOutlet,
     RouterLink,
     CdkDropListGroup,
     CdkDropList,
@@ -151,11 +171,18 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly presenceUsers = this.boardRealtimeService.presence;
   protected readonly coverThumbUrls = signal<Record<string, string>>({});
 
+  protected readonly sidebarCollapsed = signal(false);
+  protected readonly mobileSidebarOpen = signal(false);
+  protected readonly activeSubBoardId = signal<string | null>(null);
+  protected readonly draggingCard = signal<CardSummaryDto | null>(null);
+
   protected readonly viewMode = signal<BoardViewMode>('board');
   protected readonly searchQuery = signal('');
   protected readonly filterPriority = signal<CardPriority | null>(null);
   protected readonly filterLabelId = signal<string | null>(null);
   protected readonly filterAssigneeId = signal<string | null>(null);
+  protected readonly filterWorkTypeId = signal<string | null>(null);
+  protected readonly filterParentCardId = signal<string | null>(null);
   protected readonly filterDueState = signal<DueFilterState>('all');
   protected readonly showSaveViewComposer = signal(false);
   protected readonly newSavedViewName = signal('');
@@ -174,6 +201,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly archivedCards = signal<CardSummaryDto[]>([]);
   protected readonly quickAddTargetKey = signal<string | null>(null);
   protected readonly quickAddTitle = signal('');
+  protected readonly quickAddWorkTypeId = signal<string | null>(null);
   protected readonly quickAddBusy = signal(false);
 
   protected readonly cardDensityConstants = CardDensities;
@@ -220,11 +248,107 @@ export class BoardWorkspaceComponent implements OnInit {
   });
 
   protected readonly orderedColumns = computed(() => {
-    return [...(this.board()?.columns ?? [])].sort((a, b) => a.position.localeCompare(b.position));
+    return [...(this.board()?.columns ?? [])]
+      .filter((c) => !c.isArchived)
+      .sort((a, b) => compareOrdinal(a.position, b.position));
   });
 
-  protected readonly activeMobileColumn = computed(() => {
+  protected readonly statusColumnLookup = computed(() => {
+    const map = new Map<string, BoardColumnDto>();
+    for (const col of this.board()?.columns ?? []) {
+      map.set(col.id, col);
+    }
+    return map;
+  });
+
+  protected readonly workItemTypes = computed<readonly WorkItemTypeDto[]>(() => {
+    return [...(this.board()?.workItemTypes ?? [])].sort((a, b) =>
+      compareOrdinal(a.position, b.position),
+    );
+  });
+
+  protected readonly workItemTypeLookup = computed(() => {
+    const map = new Map<string, WorkItemTypeDto>();
+    for (const wit of this.workItemTypes()) {
+      map.set(wit.id, wit);
+    }
+    return map;
+  });
+
+  protected readonly availableSubBoards = computed<readonly ProjectBoardDto[]>(() => {
+    const current = this.board();
+    if (!current) {
+      return [];
+    }
+    if (current.projectBoards && current.projectBoards.length > 0) {
+      return [...current.projectBoards].sort((a, b) => compareOrdinal(a.position, b.position));
+    }
+
+    // Fallback virtual sub-board when legacy/unit mock DTO omits projectBoards
     const cols = this.orderedColumns();
+    return [
+      {
+        id: `virtual-main-${current.id}`,
+        boardId: current.id,
+        name: 'Main Board',
+        description: null,
+        icon: 'view_kanban',
+        isDefault: true,
+        position: 'V',
+        filteredWorkItemTypeIds: [],
+        columns: cols.map((c) => ({
+          id: c.id,
+          projectBoardId: `virtual-main-${current.id}`,
+          title: c.title,
+          position: c.position,
+          wipLimit: c.wipLimit,
+          enforceWipLimit: c.enforceWipLimit,
+          isCollapsed: c.isCollapsed,
+          mappedStatusIds: [c.id],
+        })),
+      },
+    ];
+  });
+
+  protected readonly activeSubBoard = computed<ProjectBoardDto | null>(() => {
+    const boards = this.availableSubBoards();
+    if (boards.length === 0) {
+      return null;
+    }
+    const chosenId = this.activeSubBoardId();
+    return (
+      (chosenId ? boards.find((b) => b.id === chosenId) : null) ??
+      boards.find((b) => b.isDefault) ??
+      boards[0]
+    );
+  });
+
+  protected readonly visibleBoardColumns = computed<readonly ProjectBoardColumnDto[]>(() => {
+    const sb = this.activeSubBoard();
+    if (!sb) {
+      return [];
+    }
+    return [...sb.columns].sort((a, b) => compareOrdinal(a.position, b.position));
+  });
+
+  protected readonly boardPermittedWorkTypes = computed<readonly WorkItemTypeDto[]>(() => {
+    const all = this.workItemTypes();
+    const filterIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    if (filterIds.length === 0) {
+      return all;
+    }
+    const allowed = new Set(filterIds);
+    return all.filter((t) => allowed.has(t.id));
+  });
+
+  protected readonly epicCards = computed(() =>
+    (this.board()?.cards ?? [])
+      .filter((c) => !c.isArchived && (c.workItemTypeHierarchyLevel ?? 0) >= 1)
+      .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
+  );
+
+  protected readonly activeMobileColumn = computed(() => {
+    const cols = this.visibleBoardColumns();
     if (cols.length === 0) {
       return null;
     }
@@ -241,7 +365,12 @@ export class BoardWorkspaceComponent implements OnInit {
     const prio = this.filterPriority();
     const labelId = this.filterLabelId();
     const assigneeId = this.filterAssigneeId();
+    const workTypeFilterId = this.filterWorkTypeId();
+    const parentCardId = this.filterParentCardId();
     const dueState = this.filterDueState();
+    const subBoardTypeScope = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    const subBoardTypeSet = subBoardTypeScope.length > 0 ? new Set(subBoardTypeScope) : null;
+
     const doneColIds = new Set(
       current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
     );
@@ -252,10 +381,21 @@ export class BoardWorkspaceComponent implements OnInit {
       if (c.isArchived) {
         return false;
       }
+      if (subBoardTypeSet && (!c.workItemTypeId || !subBoardTypeSet.has(c.workItemTypeId))) {
+        return false;
+      }
+      if (workTypeFilterId && c.workItemTypeId !== workTypeFilterId) {
+        return false;
+      }
+      if (parentCardId && c.parentCardId !== parentCardId) {
+        return false;
+      }
       if (
         query &&
         !c.title.toLowerCase().includes(query) &&
         !c.cardKey.toLowerCase().includes(query) &&
+        !(c.parentCardKey?.toLowerCase().includes(query) ?? false) &&
+        !(c.parentCardTitle?.toLowerCase().includes(query) ?? false) &&
         !c.assignees.some((a) => a.username.toLowerCase().includes(query))
       ) {
         return false;
@@ -296,6 +436,8 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterPriority() !== null ||
       this.filterLabelId() !== null ||
       this.filterAssigneeId() !== null ||
+      this.filterWorkTypeId() !== null ||
+      this.filterParentCardId() !== null ||
       this.filterDueState() !== 'all',
   );
 
@@ -310,7 +452,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
     if (mode === 'custom') {
       const customLanes = [...current.swimlanes]
-        .sort((a, b) => a.position.localeCompare(b.position))
+        .sort((a, b) => compareOrdinal(a.position, b.position))
         .map<SwimlaneRowView>((lane) => ({
           id: lane.id,
           title: lane.title,
@@ -330,6 +472,42 @@ export class BoardWorkspaceComponent implements OnInit {
           isCustom: false,
         },
       ];
+    }
+
+    if (mode === 'epic') {
+      const epics = this.epicCards().map<SwimlaneRowView>((epic) => ({
+        id: `epic-${epic.id}`,
+        title: `${epic.cardKey} · ${epic.title}`,
+        color: epic.workItemTypeColor ?? '#9333ea',
+        icon: epic.workItemTypeIcon ?? 'bolt',
+        swimlaneId: null,
+        dynamicValue: epic.id,
+        isCustom: false,
+      }));
+      return [
+        ...epics,
+        {
+          id: 'epic-none',
+          title: 'No Parent Epic',
+          color: '#64748b',
+          swimlaneId: null,
+          dynamicValue: null,
+          isCustom: false,
+        },
+      ];
+    }
+
+    if (mode === 'workType') {
+      const types = this.boardPermittedWorkTypes().map<SwimlaneRowView>((wit) => ({
+        id: `type-${wit.id}`,
+        title: wit.name,
+        color: wit.color,
+        icon: wit.icon,
+        swimlaneId: null,
+        dynamicValue: wit.id,
+        isCustom: false,
+      }));
+      return types;
     }
 
     if (mode === 'priority') {
@@ -371,7 +549,6 @@ export class BoardWorkspaceComponent implements OnInit {
       ];
     }
 
-    // mode === 'label'
     const labelRows: SwimlaneRowView[] = current.labels.map((l) => ({
       id: `label-${l.id}`,
       title: l.name,
@@ -402,6 +579,8 @@ export class BoardWorkspaceComponent implements OnInit {
       if (boardId && boardId !== this.loadedBoardId) {
         this.loadedBoardId = boardId;
         this.loadedCardKey = cardKey;
+        this.activeSubBoardId.set(null);
+        this.mobileSidebarOpen.set(false);
         this.loadBoard(boardId, cardKey);
         void this.boardRealtimeService.connectBoard(boardId);
         return;
@@ -467,12 +646,13 @@ export class BoardWorkspaceComponent implements OnInit {
         if (detail.swimlanes.length > 0 && this.groupBy() === 'none') {
           this.groupBy.set('custom');
         }
+        const subBoardCols = this.visibleBoardColumns();
         if (
-          detail.columns.length > 0 &&
+          subBoardCols.length > 0 &&
           (!this.mobileActiveColumnId() ||
-            !detail.columns.some((c) => c.id === this.mobileActiveColumnId()))
+            !subBoardCols.some((c) => c.id === this.mobileActiveColumnId()))
         ) {
-          this.mobileActiveColumnId.set(detail.columns[0].id);
+          this.mobileActiveColumnId.set(subBoardCols[0].id);
         }
         this.loading.set(false);
         this.loadCoverThumbnails(detail);
@@ -483,10 +663,267 @@ export class BoardWorkspaceComponent implements OnInit {
       error: (err) => {
         this.loading.set(false);
         if (!silent) {
-          this.errorMessage.set(apiErrorMessage(err, 'Unable to load board.'));
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to load project.'));
         }
       },
     });
+  }
+
+  protected selectSubBoard(subBoard: ProjectBoardDto): void {
+    this.activeSubBoardId.set(subBoard.id);
+    this.filterWorkTypeId.set(null);
+    this.viewMode.set('board');
+    this.mobileSidebarOpen.set(false);
+    const cols = [...subBoard.columns].sort((a, b) => compareOrdinal(a.position, b.position));
+    this.mobileActiveColumnId.set(cols[0]?.id ?? null);
+    this.cancelQuickAdd();
+  }
+
+  protected selectViewMode(mode: BoardViewMode): void {
+    this.viewMode.set(mode);
+    this.mobileSidebarOpen.set(false);
+  }
+
+  protected openCreateSubBoard(): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    const ref = this.dialog.open(ProjectBoardDialogComponent, {
+      width: '680px',
+      maxWidth: '95vw',
+      data: {
+        boardId: current.id,
+        statuses: this.orderedColumns(),
+        workItemTypes: this.workItemTypes(),
+      },
+    });
+
+    ref.afterClosed().subscribe((result?: ProjectBoardDialogResult) => {
+      if (result?.board) {
+        this.activeSubBoardId.set(result.board.id);
+        this.viewMode.set('board');
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
+  protected openConfigureSubBoard(subBoard: ProjectBoardDto | null = this.activeSubBoard()): void {
+    const current = this.board();
+    if (!current || !subBoard || !this.canEdit()) {
+      return;
+    }
+    if (subBoard.id.startsWith('virtual-main-')) {
+      return;
+    }
+
+    const ref = this.dialog.open(ProjectBoardDialogComponent, {
+      width: '680px',
+      maxWidth: '95vw',
+      data: {
+        boardId: current.id,
+        statuses: this.orderedColumns(),
+        workItemTypes: this.workItemTypes(),
+        projectBoard: subBoard,
+      },
+    });
+
+    ref.afterClosed().subscribe((result?: ProjectBoardDialogResult) => {
+      if (result?.deletedBoardId) {
+        this.activeSubBoardId.set(null);
+        this.loadBoard(current.id);
+      } else if (result?.board) {
+        this.activeSubBoardId.set(result.board.id);
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
+  protected openWorkItemTypesDialog(): void {
+    const current = this.board();
+    if (!current) {
+      return;
+    }
+
+    const ref = this.dialog.open(WorkItemTypesDialogComponent, {
+      width: '760px',
+      maxWidth: '95vw',
+      data: {
+        boardId: current.id,
+        columns: this.orderedColumns(),
+        types: this.workItemTypes(),
+        canManageTypes: this.isOwner(),
+      },
+    });
+
+    ref.afterClosed().subscribe((changed) => {
+      if (changed || ref.componentInstance?.changed()) {
+        this.loadBoard(current.id);
+      }
+    });
+  }
+
+  protected headerCreateCard(): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    this.viewMode.set('board');
+    const firstCol = this.visibleBoardColumns()[0];
+    if (firstCol) {
+      this.openQuickAdd(firstCol);
+    }
+  }
+
+  protected toggleWorkTypeFilter(typeId: string): void {
+    this.filterWorkTypeId.update((prev) => (prev === typeId ? null : typeId));
+  }
+
+  protected toggleMemberFilter(userId: string): void {
+    this.filterAssigneeId.update((prev) => (prev === userId ? null : userId));
+  }
+
+  protected boardColumnStatusTitles(col: ProjectBoardColumnDto): string {
+    const lookup = this.statusColumnLookup();
+    return col.mappedStatusIds
+      .map((id) => lookup.get(id)?.title)
+      .filter((t): t is string => Boolean(t))
+      .join(' · ');
+  }
+
+  protected getUnderlyingStatusColumn(boardCol: ProjectBoardColumnDto): BoardColumnDto | null {
+    if (boardCol.mappedStatusIds.length !== 1) {
+      return null;
+    }
+    return this.statusColumnLookup().get(boardCol.mappedStatusIds[0]) ?? null;
+  }
+
+  protected isSingleStatusDefaultColumn(boardCol: ProjectBoardColumnDto): boolean {
+    return (
+      this.activeSubBoard()?.isDefault === true &&
+      boardCol.mappedStatusIds.length === 1 &&
+      Boolean(this.getUnderlyingStatusColumn(boardCol))
+    );
+  }
+
+  protected getBoardColumnCards(
+    boardCol: ProjectBoardColumnDto,
+    row?: SwimlaneRowView,
+  ): readonly CardSummaryDto[] {
+    const mappedSet = new Set(boardCol.mappedStatusIds);
+    const mode = this.groupBy();
+
+    return this.filteredCards()
+      .filter((card) => {
+        if (!mappedSet.has(card.columnId)) {
+          return false;
+        }
+        if (!row || mode === 'none') {
+          return true;
+        }
+        if (mode === 'custom') {
+          return card.swimlaneId === row.swimlaneId;
+        }
+        if (mode === 'epic') {
+          return row.dynamicValue ? card.parentCardId === row.dynamicValue : !card.parentCardId;
+        }
+        if (mode === 'workType') {
+          return card.workItemTypeId === row.dynamicValue;
+        }
+        if (mode === 'priority') {
+          return card.priority === row.dynamicValue;
+        }
+        if (mode === 'assignee') {
+          return row.dynamicValue
+            ? card.assignees.some((a) => a.userId === row.dynamicValue)
+            : card.assignees.length === 0;
+        }
+        if (mode === 'label') {
+          return row.dynamicValue
+            ? card.labelIds.includes(String(row.dynamicValue))
+            : card.labelIds.length === 0;
+        }
+        return true;
+      })
+      .sort((a, b) => compareOrdinal(a.position, b.position));
+  }
+
+  protected boardColumnActiveCount(boardCol: ProjectBoardColumnDto): number {
+    const mappedSet = new Set(boardCol.mappedStatusIds);
+    const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    const scopeSet = scopeIds.length > 0 ? new Set(scopeIds) : null;
+
+    return (this.board()?.cards ?? []).filter(
+      (c) =>
+        !c.isArchived &&
+        mappedSet.has(c.columnId) &&
+        (!scopeSet || (c.workItemTypeId && scopeSet.has(c.workItemTypeId))),
+    ).length;
+  }
+
+  protected isBoardColumnOverWip(col: ProjectBoardColumnDto): boolean {
+    return col.wipLimit !== null && this.boardColumnActiveCount(col) > col.wipLimit;
+  }
+
+  protected isCardOverdue(card: CardSummaryDto, mappedCol?: ProjectBoardColumnDto): boolean {
+    if (!card.dueDate) {
+      return false;
+    }
+    const statusCol = this.statusColumnLookup().get(card.columnId);
+    if (statusCol?.stage === ColumnStages.Done) {
+      return false;
+    }
+    void mappedCol;
+    return new Date(card.dueDate).getTime() < Date.now();
+  }
+
+  protected resolveTargetStatusForCard(
+    card: CardSummaryDto,
+    targetBoardCol: ProjectBoardColumnDto,
+  ): { statusId: string | null; disallowedReason?: string } {
+    if (targetBoardCol.mappedStatusIds.length === 0) {
+      return {
+        statusId: null,
+        disallowedReason: `Column "${targetBoardCol.title}" has no mapped statuses.`,
+      };
+    }
+
+    const wit = card.workItemTypeId ? this.workItemTypeLookup().get(card.workItemTypeId) : null;
+    if (!wit || wit.allowedStatusIds.length === 0) {
+      return { statusId: targetBoardCol.mappedStatusIds[0] };
+    }
+
+    const allowedSet = new Set(wit.allowedStatusIds);
+    const match = targetBoardCol.mappedStatusIds.find((sid) => allowedSet.has(sid));
+    if (match) {
+      return { statusId: match };
+    }
+
+    return {
+      statusId: null,
+      disallowedReason: `${wit.name} items cannot move to "${targetBoardCol.title}" under project workflow rules.`,
+    };
+  }
+
+  protected isColumnWorkflowDisallowedForDrag(col: ProjectBoardColumnDto): boolean {
+    const dragging = this.draggingCard();
+    if (!dragging) {
+      return false;
+    }
+    return this.resolveTargetStatusForCard(dragging, col).statusId === null;
+  }
+
+  protected quickAddTypesForColumn(col: ProjectBoardColumnDto): readonly WorkItemTypeDto[] {
+    const permitted = this.boardPermittedWorkTypes();
+    if (permitted.length === 0) {
+      return [];
+    }
+    const colStatuses = new Set(col.mappedStatusIds);
+    return permitted.filter(
+      (wit) =>
+        wit.allowedStatusIds.length === 0 ||
+        wit.allowedStatusIds.some((sid) => colStatuses.has(sid)),
+    );
   }
 
   protected openShareDialog(): void {
@@ -525,59 +962,16 @@ export class BoardWorkspaceComponent implements OnInit {
     this.density.set(density);
   }
 
-  protected getColumnCards(columnId: string, row?: SwimlaneRowView): readonly CardSummaryDto[] {
-    const mode = this.groupBy();
-    return this.filteredCards()
-      .filter((card) => {
-        if (card.columnId !== columnId) {
-          return false;
-        }
-        if (!row || mode === 'none') {
-          return true;
-        }
-        if (mode === 'custom') {
-          return card.swimlaneId === row.swimlaneId;
-        }
-        if (mode === 'priority') {
-          return card.priority === row.dynamicValue;
-        }
-        if (mode === 'assignee') {
-          return row.dynamicValue
-            ? card.assignees.some((a) => a.userId === row.dynamicValue)
-            : card.assignees.length === 0;
-        }
-        if (mode === 'label') {
-          return row.dynamicValue
-            ? card.labelIds.includes(String(row.dynamicValue))
-            : card.labelIds.length === 0;
-        }
-        return true;
-      })
-      .sort((a, b) => a.position.localeCompare(b.position));
-  }
-
-  protected columnActiveCount(columnId: string): number {
-    return (this.board()?.cards ?? []).filter((c) => c.columnId === columnId && !c.isArchived)
-      .length;
-  }
-
-  protected isOverWip(col: BoardColumnDto): boolean {
-    return col.wipLimit !== null && this.columnActiveCount(col.id) > col.wipLimit;
-  }
-
-  protected isCardOverdue(card: CardSummaryDto, col: BoardColumnDto): boolean {
-    if (!card.dueDate || col.stage === ColumnStages.Done) {
-      return false;
-    }
-    return new Date(card.dueDate).getTime() < Date.now();
-  }
-
   protected priorityLabel(priority: CardPriority): string {
     return PRIORITY_LABELS[priority];
   }
 
   protected priorityColor(priority: CardPriority): string {
     return PRIORITY_COLORS[priority];
+  }
+
+  protected priorityIcon(priority: CardPriority): string {
+    return PRIORITY_ICONS[priority];
   }
 
   protected cardLabels(card: CardSummaryDto): BoardLabelDto[] {
@@ -625,6 +1019,15 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
+  protected openEditBoardColumn(boardCol: ProjectBoardColumnDto): void {
+    const statusCol = this.getUnderlyingStatusColumn(boardCol);
+    if (this.isSingleStatusDefaultColumn(boardCol) && statusCol) {
+      this.openEditColumn(statusCol);
+    } else {
+      this.openConfigureSubBoard();
+    }
+  }
+
   protected openEditColumn(column: BoardColumnDto): void {
     const current = this.board();
     if (!current || !this.canEdit()) {
@@ -661,11 +1064,7 @@ export class BoardWorkspaceComponent implements OnInit {
         isCollapsed: !column.isCollapsed,
       })
       .subscribe({
-        next: (updated) => {
-          this.board.update((b) =>
-            b ? { ...b, columns: b.columns.map((c) => (c.id === updated.id ? updated : c)) } : null,
-          );
-        },
+        next: () => this.loadBoard(current.id),
         error: (err) =>
           this.snackBar.open(apiErrorMessage(err, 'Unable to update column.'), 'Close', {
             duration: 3500,
@@ -735,7 +1134,7 @@ export class BoardWorkspaceComponent implements OnInit {
       width: '400px',
       data: {
         title: `Delete "${column.title}"?`,
-        message: 'Permanently delete this column? All cards inside must be moved or deleted first.',
+        message: 'Permanently delete this status column? All cards inside must be moved first.',
         confirmText: 'Delete Column',
         isDestructive: true,
       },
@@ -949,6 +1348,8 @@ export class BoardWorkspaceComponent implements OnInit {
     this.filterPriority.set(null);
     this.filterLabelId.set(null);
     this.filterAssigneeId.set(null);
+    this.filterWorkTypeId.set(null);
+    this.filterParentCardId.set(null);
     this.filterDueState.set('all');
   }
 
@@ -967,6 +1368,8 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterPriority.set(preset.priority ?? null);
       this.filterLabelId.set(preset.labelId ?? null);
       this.filterAssigneeId.set(preset.assigneeId ?? null);
+      this.filterWorkTypeId.set(preset.workTypeId ?? null);
+      this.filterParentCardId.set(preset.parentCardId ?? null);
       this.filterDueState.set(preset.dueState ?? 'all');
       if (preset.groupBy) {
         this.groupBy.set(preset.groupBy);
@@ -988,6 +1391,8 @@ export class BoardWorkspaceComponent implements OnInit {
       priority: this.filterPriority(),
       labelId: this.filterLabelId(),
       assigneeId: this.filterAssigneeId(),
+      workTypeId: this.filterWorkTypeId(),
+      parentCardId: this.filterParentCardId(),
       dueState: this.filterDueState(),
       groupBy: this.groupBy(),
     };
@@ -1124,7 +1529,7 @@ export class BoardWorkspaceComponent implements OnInit {
       width: '400px',
       data: {
         title: `Delete ${count} card(s)?`,
-        message: 'Permanently delete the selected cards? This cannot be undone.',
+        message: 'Permanently delete the selected work items? This cannot be undone.',
         confirmText: 'Delete Cards',
         isDestructive: true,
       },
@@ -1307,11 +1712,11 @@ export class BoardWorkspaceComponent implements OnInit {
     } else if (event.key === '4') {
       this.viewMode.set('analytics');
     } else if (event.key === 'n' && this.canEdit()) {
-      const firstCol = this.orderedColumns()[0];
+      const firstCol = this.visibleBoardColumns()[0];
       if (firstCol) {
         event.preventDefault();
         this.viewMode.set('board');
-        this.openQuickAdd(firstCol.id);
+        this.openQuickAdd(firstCol);
       }
     } else if (event.key === '/') {
       event.preventDefault();
@@ -1350,20 +1755,27 @@ export class BoardWorkspaceComponent implements OnInit {
     return `${columnId}:${swimlaneId ?? 'none'}`;
   }
 
-  protected openQuickAdd(columnId: string, swimlaneId: string | null = null): void {
+  protected openQuickAdd(col: ProjectBoardColumnDto, swimlaneId: string | null = null): void {
     if (!this.canEdit()) {
       return;
     }
-    this.quickAddTargetKey.set(this.quickAddKey(columnId, swimlaneId));
+    this.quickAddTargetKey.set(this.quickAddKey(col.id, swimlaneId));
     this.quickAddTitle.set('');
+    const allowedTypes = this.quickAddTypesForColumn(col);
+    const defaultType =
+      allowedTypes.find((t) => t.isDefault) ??
+      (allowedTypes.length === 1 ? allowedTypes[0] : allowedTypes[0]) ??
+      null;
+    this.quickAddWorkTypeId.set(defaultType?.id ?? null);
   }
 
   protected cancelQuickAdd(): void {
     this.quickAddTargetKey.set(null);
     this.quickAddTitle.set('');
+    this.quickAddWorkTypeId.set(null);
   }
 
-  protected submitQuickAdd(columnId: string, row?: SwimlaneRowView): void {
+  protected submitQuickAdd(col: ProjectBoardColumnDto, row?: SwimlaneRowView): void {
     const current = this.board();
     const title = this.quickAddTitle().trim();
     if (!current || !title || this.quickAddBusy()) {
@@ -1380,16 +1792,48 @@ export class BoardWorkspaceComponent implements OnInit {
       mode === 'assignee' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
     const labelIds =
       mode === 'label' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
+    const parentCardId =
+      mode === 'epic' && typeof row?.dynamicValue === 'string' ? row.dynamicValue : undefined;
+
+    let chosenTypeId =
+      mode === 'workType' && typeof row?.dynamicValue === 'string'
+        ? row.dynamicValue
+        : this.quickAddWorkTypeId();
+    const chosenType = chosenTypeId ? this.workItemTypeLookup().get(chosenTypeId) : null;
+    if (!chosenType && chosenTypeId) {
+      chosenTypeId = null;
+    }
+
+    let resolvedStatusId = col.mappedStatusIds[0] ?? '';
+    if (chosenType && chosenType.allowedStatusIds.length > 0) {
+      const allowedSet = new Set(chosenType.allowedStatusIds);
+      const valid = col.mappedStatusIds.find((sid) => allowedSet.has(sid));
+      if (!valid) {
+        this.snackBar.open(
+          `${chosenType.name} cannot be created in column "${col.title}".`,
+          'Close',
+          { duration: 3500 },
+        );
+        return;
+      }
+      resolvedStatusId = valid;
+    }
+
+    if (!resolvedStatusId) {
+      return;
+    }
 
     this.quickAddBusy.set(true);
     this.cardService
       .createCard(current.id, {
-        columnId,
+        columnId: resolvedStatusId,
         swimlaneId,
         title,
         priority,
         assigneeIds,
         labelIds,
+        ...(chosenTypeId ? { workItemTypeId: chosenTypeId } : {}),
+        ...(parentCardId ? { parentCardId } : {}),
       })
       .subscribe({
         next: () => {
@@ -1407,14 +1851,15 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected dropTarget(
-    columnId: string,
+    boardColumnId: string,
     swimlaneId: string | null = null,
     dynamicValue?: string | number | null,
   ): DropTargetData {
-    return { columnId, swimlaneId, dynamicValue };
+    return { boardColumnId, swimlaneId, dynamicValue };
   }
 
   protected onCardDrop(event: CdkDragDrop<DropTargetData>): void {
+    this.draggingCard.set(null);
     const current = this.board();
     if (!current || !this.canEdit()) {
       return;
@@ -1422,6 +1867,22 @@ export class BoardWorkspaceComponent implements OnInit {
 
     const card = event.item.data as CardSummaryDto;
     const target = event.container.data;
+    const targetBoardCol = this.visibleBoardColumns().find((c) => c.id === target.boardColumnId);
+    if (!targetBoardCol) {
+      return;
+    }
+
+    const resolution = this.resolveTargetStatusForCard(card, targetBoardCol);
+    if (!resolution.statusId) {
+      this.snackBar.open(
+        resolution.disallowedReason ?? 'Move blocked by project workflow rules.',
+        'Close',
+        { duration: 4000 },
+      );
+      return;
+    }
+
+    const targetStatusId = resolution.statusId;
     const mode = this.groupBy();
     const targetRow =
       mode === 'none'
@@ -1429,7 +1890,7 @@ export class BoardWorkspaceComponent implements OnInit {
         : this.swimlaneRows().find(
             (r) => r.swimlaneId === target.swimlaneId && r.dynamicValue === target.dynamicValue,
           );
-    const targetCards = this.getColumnCards(target.columnId, targetRow).filter(
+    const targetCards = this.getBoardColumnCards(targetBoardCol, targetRow).filter(
       (c) => c.id !== card.id,
     );
 
@@ -1444,8 +1905,8 @@ export class BoardWorkspaceComponent implements OnInit {
     const prevLaneId = card.swimlaneId;
     const prevSiblings = current.cards
       .filter((c) => c.columnId === prevColId && c.swimlaneId === prevLaneId && c.id !== card.id)
-      .sort((a, b) => a.position.localeCompare(b.position));
-    const prevIdx = prevSiblings.findIndex((c) => c.position.localeCompare(card.position) > 0);
+      .sort((a, b) => compareOrdinal(a.position, b.position));
+    const prevIdx = prevSiblings.findIndex((c) => compareOrdinal(c.position, card.position) > 0);
     const undoBeforeId =
       prevIdx === -1
         ? (prevSiblings.at(-1)?.id ?? null)
@@ -1455,7 +1916,7 @@ export class BoardWorkspaceComponent implements OnInit {
     const undoAfterId = prevIdx >= 0 ? (prevSiblings[prevIdx]?.id ?? null) : null;
 
     const move$ = this.cardService.moveCard(current.id, card.id, {
-      targetColumnId: target.columnId,
+      targetColumnId: targetStatusId,
       targetSwimlaneId: mode === 'custom' ? target.swimlaneId : card.swimlaneId,
       beforeCardId,
       afterCardId,
@@ -1472,7 +1933,13 @@ export class BoardWorkspaceComponent implements OnInit {
       (mode === 'label' &&
         ((typeof target.dynamicValue === 'string' &&
           !card.labelIds.includes(target.dynamicValue)) ||
-          (target.dynamicValue === null && card.labelIds.length > 0)));
+          (target.dynamicValue === null && card.labelIds.length > 0))) ||
+      (mode === 'epic' &&
+        ((typeof target.dynamicValue === 'string' && card.parentCardId !== target.dynamicValue) ||
+          (target.dynamicValue === null && Boolean(card.parentCardId)))) ||
+      (mode === 'workType' &&
+        typeof target.dynamicValue === 'string' &&
+        card.workItemTypeId !== target.dynamicValue);
 
     const operation$ = needsDynamicUpdate
       ? this.cardService.getCard(current.id, card.id).pipe(
@@ -1500,6 +1967,14 @@ export class BoardWorkspaceComponent implements OnInit {
                     ? [target.dynamicValue]
                     : []
                   : detail.assignees.map((a) => a.userId),
+              ...(mode === 'epic'
+                ? typeof target.dynamicValue === 'string'
+                  ? { parentCardId: target.dynamicValue }
+                  : { clearParentCard: true }
+                : {}),
+              ...(mode === 'workType' && typeof target.dynamicValue === 'string'
+                ? { workItemTypeId: target.dynamicValue }
+                : {}),
             }),
           ),
           switchMap(() => move$),
@@ -1509,12 +1984,12 @@ export class BoardWorkspaceComponent implements OnInit {
     operation$.subscribe({
       next: () => {
         this.loadBoard(current.id);
-        if (prevColId !== target.columnId) {
-          const targetColTitle =
-            current.columns.find((c) => c.id === target.columnId)?.title ?? 'column';
-          const ref = this.snackBar.open(`Moved ${card.cardKey} to ${targetColTitle}`, 'Undo', {
-            duration: 5000,
-          });
+        if (prevColId !== targetStatusId) {
+          const ref = this.snackBar.open(
+            `Moved ${card.cardKey} to ${targetBoardCol.title}`,
+            'Undo',
+            { duration: 5000 },
+          );
           ref.onAction().subscribe(() => {
             this.cardService
               .moveCard(current.id, card.id, {
@@ -1536,7 +2011,27 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
-  protected moveCardToColumn(card: CardSummaryDto, targetColumnId: string): void {
+  protected moveCardToBoardColumn(
+    card: CardSummaryDto,
+    targetBoardCol: ProjectBoardColumnDto,
+  ): void {
+    const resolution = this.resolveTargetStatusForCard(card, targetBoardCol);
+    if (!resolution.statusId) {
+      this.snackBar.open(
+        resolution.disallowedReason ?? 'Move blocked by project workflow rules.',
+        'Close',
+        { duration: 4000 },
+      );
+      return;
+    }
+    this.moveCardToColumn(card, resolution.statusId, targetBoardCol.title);
+  }
+
+  protected moveCardToColumn(
+    card: CardSummaryDto,
+    targetColumnId: string,
+    displayTitle?: string,
+  ): void {
     const current = this.board();
     if (!current || !this.canEdit() || card.columnId === targetColumnId) {
       return;
@@ -1552,7 +2047,8 @@ export class BoardWorkspaceComponent implements OnInit {
       .subscribe({
         next: () => {
           this.loadBoard(current.id);
-          const colTitle = current.columns.find((c) => c.id === targetColumnId)?.title ?? 'column';
+          const colTitle =
+            displayTitle ?? current.columns.find((c) => c.id === targetColumnId)?.title ?? 'column';
           const ref = this.snackBar.open(`Moved ${card.cardKey} to ${colTitle}`, 'Undo', {
             duration: 5000,
           });
@@ -1661,7 +2157,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.activeCard.set(updated);
     const current = this.board();
     if (current) {
-      this.loadBoard(current.id, updated.cardKey);
+      this.loadBoard(current.id, updated.cardKey, true);
     }
   }
 
@@ -1690,7 +2186,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected onDrawerCardMoved(_moved: CardSummaryDto): void {
     const current = this.board();
     if (current) {
-      this.loadBoard(current.id, this.loadedCardKey);
+      this.loadBoard(current.id, this.loadedCardKey, true);
     }
   }
 

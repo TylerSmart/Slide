@@ -1,0 +1,228 @@
+<div class="dialog-shell" data-testid="project-board-dialog">
+  <div class="dialog-header">
+    <div class="header-title-group">
+      <div class="header-icon-badge" aria-hidden="true">
+        <mat-icon>{{ form.controls.icon.value }}</mat-icon>
+      </div>
+      <div class="header-titles">
+        <h2 mat-dialog-title class="dialog-title">
+          {{ isEdit ? 'Configure Board' : 'Create Project Board' }}
+        </h2>
+        <p class="dialog-subtitle">
+          Scope a board to specific work item types and map workflow statuses to custom columns.
+        </p>
+      </div>
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close()"
+      aria-label="Close board builder dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <mat-dialog-content class="dialog-content pb-content">
+      @if (errorMessage()) {
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+      }
+
+      <div class="top-fields">
+        <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+          <mat-label>Board name</mat-label>
+          <input
+            matInput
+            formControlName="name"
+            placeholder="e.g. Bug Triage, Sprint Delivery"
+            data-testid="sub-board-name-input"
+          />
+          @if (form.controls.name.hasError('required') && form.controls.name.touched) {
+            <mat-error>Board name is required.</mat-error>
+          }
+        </mat-form-field>
+
+        <div class="icon-strip">
+          @for (icon of iconOptions; track icon) {
+            <button
+              type="button"
+              class="icon-choice"
+              [class.selected]="form.controls.icon.value === icon"
+              [attr.aria-label]="'Board icon ' + icon"
+              (click)="form.controls.icon.setValue(icon)"
+            >
+              <mat-icon>{{ icon }}</mat-icon>
+            </button>
+          }
+        </div>
+      </div>
+
+      <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+        <mat-label>Description (optional)</mat-label>
+        <input
+          matInput
+          formControlName="description"
+          placeholder="What this view tracks and how columns map to project statuses"
+        />
+      </mat-form-field>
+
+      <section class="scope-section">
+        <div class="section-head">
+          <span class="field-label">Work Item Type Scope</span>
+          @if (selectedTypeIds().size > 0) {
+            <button mat-button type="button" class="compact-btn" (click)="clearTypeFilter()">
+              Show All Types
+            </button>
+          }
+        </div>
+        <p class="section-hint">
+          Leave unselected to show every work item type, or select types to filter this board.
+        </p>
+        <div class="type-chips-row">
+          @for (wit of data.workItemTypes; track wit.id) {
+            <button
+              type="button"
+              class="type-scope-chip"
+              [class.selected]="isTypeSelected(wit.id)"
+              [style.--wit-color]="wit.color"
+              (click)="toggleType(wit.id)"
+              data-testid="sub-board-type-chip"
+              [attr.data-type-name]="wit.name"
+            >
+              <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
+              <span>{{ wit.name }}</span>
+            </button>
+          }
+        </div>
+      </section>
+
+      <section class="columns-section">
+        <div class="section-head">
+          <span class="field-label">Columns &amp; Mapped Workflow Statuses</span>
+          <button
+            mat-stroked-button
+            type="button"
+            class="compact-btn"
+            (click)="addColumn()"
+            data-testid="sub-board-add-col-btn"
+          >
+            <mat-icon>add</mat-icon>
+            <span>Add Column</span>
+          </button>
+        </div>
+
+        <div class="columns-builder-list">
+          @for (col of columns(); track col.key; let idx = $index) {
+            <div class="column-builder-card" data-testid="sub-board-column-row">
+              <div class="col-card-top">
+                <mat-form-field
+                  appearance="outline"
+                  class="col-title-field"
+                  subscriptSizing="dynamic"
+                >
+                  <mat-label>Column {{ idx + 1 }} title</mat-label>
+                  <input
+                    matInput
+                    [value]="col.title"
+                    (input)="updateColumnTitle(col.key, $any($event.target).value)"
+                    data-testid="sub-board-col-title-input"
+                  />
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" class="wip-field" subscriptSizing="dynamic">
+                  <mat-label>WIP</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    [value]="col.wipLimit ?? ''"
+                    (input)="updateColumnWip(col.key, $any($event.target).value)"
+                  />
+                </mat-form-field>
+
+                <div class="col-order-actions">
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    [disabled]="idx === 0"
+                    (click)="moveColumn(idx, -1)"
+                    aria-label="Move column up"
+                  >
+                    <mat-icon>arrow_upward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    [disabled]="idx === columns().length - 1"
+                    (click)="moveColumn(idx, 1)"
+                    aria-label="Move column down"
+                  >
+                    <mat-icon>arrow_downward</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    [disabled]="columns().length <= 1"
+                    (click)="removeColumn(col.key)"
+                    aria-label="Remove column"
+                    data-testid="sub-board-remove-col-btn"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </div>
+              </div>
+
+              <div class="mapped-statuses-row">
+                <span class="mapped-label">Statuses in this column:</span>
+                <div class="status-toggles">
+                  @for (status of activeStatuses; track status.id) {
+                    <mat-checkbox
+                      [checked]="col.mappedStatusIds.includes(status.id)"
+                      (change)="toggleMappedStatus(col.key, status.id, $event.checked)"
+                      data-testid="sub-board-col-status-toggle"
+                      [attr.data-status-title]="status.title"
+                    >
+                      {{ status.title }}
+                    </mat-checkbox>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    </mat-dialog-content>
+
+    <mat-dialog-actions class="dialog-actions">
+      @if (existing && !existing.isDefault) {
+        <button
+          mat-button
+          color="warn"
+          type="button"
+          [disabled]="saving()"
+          (click)="deleteBoard()"
+          data-testid="sub-board-delete-btn"
+        >
+          <mat-icon>delete</mat-icon>
+          <span>Delete Board</span>
+        </button>
+      }
+      <span class="spacer"></span>
+      <button mat-button type="button" (click)="dialogRef.close()">Cancel</button>
+      <button
+        mat-flat-button
+        color="primary"
+        type="submit"
+        [disabled]="saving()"
+        data-testid="sub-board-save-btn"
+      >
+        {{ saving() ? 'Saving...' : isEdit ? 'Save Board' : 'Create Board' }}
+      </button>
+    </mat-dialog-actions>
+  </form>
+</div>

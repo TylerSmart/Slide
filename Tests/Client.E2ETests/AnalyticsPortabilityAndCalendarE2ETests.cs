@@ -146,6 +146,7 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
         Assert.IsTrue(exportedJson.Contains("Migrate DNS", StringComparison.Ordinal));
 
         await Page.GotoAsync($"{ServerUrl}/boards");
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
         await Page.GetByTestId("import-json-board-btn").ClickAsync();
 
         var importDialog = Page.Locator("app-board-json-import-dialog");

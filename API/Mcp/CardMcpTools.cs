@@ -74,6 +74,8 @@ public sealed class CardMcpTools(
         [Description("Optional label IDs")] IReadOnlyList<Guid>? labelIds = null,
         [Description("Optional assignee user IDs")] IReadOnlyList<Guid>? assigneeIds = null,
         [Description("Insert at top of column when true")] bool insertAtTop = false,
+        [Description("Optional Work Item Type ID (Guid)")] Guid? workItemTypeId = null,
+        [Description("Optional parent Epic/Card ID (Guid)")] Guid? parentCardId = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
@@ -98,7 +100,9 @@ public sealed class CardMcpTools(
                     coverColor,
                     labelIds,
                     assigneeIds,
-                    insertAtTop
+                    insertAtTop,
+                    workItemTypeId,
+                    parentCardId
                 ),
                 cancellationToken
             );
@@ -127,6 +131,9 @@ public sealed class CardMcpTools(
             IReadOnlyList<Guid>? labelIds = null,
         [Description("Optional full replacement list of assignee user IDs")]
             IReadOnlyList<Guid>? assigneeIds = null,
+        [Description("Optional updated Work Item Type ID (Guid)")] Guid? workItemTypeId = null,
+        [Description("Optional updated parent Epic/Card ID (Guid)")] Guid? parentCardId = null,
+        [Description("Clear parent card link when true")] bool clearParentCard = false,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
@@ -159,7 +166,10 @@ public sealed class CardMcpTools(
                     clearStoryPoints ? null : (storyPoints ?? existing.StoryPoints),
                     clearCoverColor ? null : (coverColor ?? existing.CoverColor),
                     labelIds ?? existing.LabelIds,
-                    assigneeIds ?? existing.Assignees.Select(a => a.UserId).ToList()
+                    assigneeIds ?? existing.Assignees.Select(a => a.UserId).ToList(),
+                    workItemTypeId,
+                    parentCardId,
+                    clearParentCard
                 ),
                 cancellationToken
             );
