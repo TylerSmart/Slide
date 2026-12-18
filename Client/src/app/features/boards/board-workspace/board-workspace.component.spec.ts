@@ -604,4 +604,29 @@ describe('BoardWorkspaceComponent', () => {
       expect.objectContaining({ clearParentCard: true }),
     );
   });
+
+  it('toggles project sidebar collapsed state and hides title metadata cleanly', () => {
+    const shell = fixture.nativeElement.querySelector('.jira-workspace-shell') as HTMLElement;
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-project-sidebar-btn"]',
+    ) as HTMLButtonElement;
+
+    expect(shell.classList.contains('sidebar-collapsed')).toBe(false);
+    expect(fixture.nativeElement.querySelector('.sidebar-title-col')).toBeTruthy();
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Collapse project sidebar');
+
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    expect(shell.classList.contains('sidebar-collapsed')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.sidebar-title-col')).toBeNull();
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Expand project sidebar');
+
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    expect(shell.classList.contains('sidebar-collapsed')).toBe(false);
+    expect(fixture.nativeElement.querySelector('.sidebar-title-col')).toBeTruthy();
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Collapse project sidebar');
+  });
 });

@@ -32,6 +32,7 @@
           <span
             class="board-badge-icon"
             [style.background-color]="b.accentColor"
+            [matTooltip]="sidebarCollapsed() ? b.title + ' (' + b.keyPrefix + ')' : ''"
             aria-hidden="true"
           >
             <mat-icon>{{ b.icon }}</mat-icon>
