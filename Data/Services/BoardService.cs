@@ -284,6 +284,7 @@ public sealed class BoardService(
             BackgroundType = request.BackgroundType,
             BackgroundValue = NormalizeOptional(request.BackgroundValue),
             DefaultCardDensity = request.DefaultCardDensity,
+            FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(request.FeatureSettings),
             OwnerId = userId,
         };
 
@@ -449,6 +450,12 @@ public sealed class BoardService(
         board.BackgroundType = request.BackgroundType;
         board.BackgroundValue = NormalizeOptional(request.BackgroundValue);
         board.DefaultCardDensity = request.DefaultCardDensity;
+        if (request.FeatureSettings is not null)
+        {
+            board.FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(
+                request.FeatureSettings
+            );
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -1766,7 +1773,8 @@ public sealed class BoardService(
             overdueCount,
             columnCount,
             board.ModifiedAt,
-            Math.Max(1, board.ProjectBoards.Count)
+            Math.Max(1, board.ProjectBoards.Count),
+            BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson)
         );
     }
 

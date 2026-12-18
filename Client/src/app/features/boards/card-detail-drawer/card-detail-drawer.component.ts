@@ -36,6 +36,11 @@ import {
   CardLinkDirections,
   CardPriorities,
   CardPriority,
+  CardRecurrenceFrequencies,
+  CardRecurrenceFrequency,
+  CardRecurrenceMode,
+  CardRecurrenceModes,
+  ColumnStages,
   CustomFieldTypes,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
@@ -56,6 +61,13 @@ import {
   TimeTrackingService,
   formatDurationSeconds,
 } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  CARD_RECURRENCE_MODE_OPTIONS,
+  CARD_RECURRENCE_OPTIONS,
+  formatRecurrenceCadence,
+  formatRequeueCountdown,
+  resolveBoardFeatures,
+} from '../../../core/utils/board-features';
 import {
   formatColumnAgeLong,
   formatColumnAgeTooltip,
@@ -208,8 +220,21 @@ export class CardDetailDrawerComponent {
       .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
   );
 
+  protected readonly features = computed(() => resolveBoardFeatures(this.board()));
+  protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
+  protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
+  protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
+  protected readonly recurrenceModeConstants = CardRecurrenceModes;
+  protected readonly columnStageConstants = ColumnStages;
+
   protected readonly workItemTypes = computed<readonly WorkItemTypeDto[]>(
     () => this.board().workItemTypes ?? [],
+  );
+
+  protected readonly requeueTargetColumns = computed(() =>
+    [...this.board().columns]
+      .filter((c) => !c.isArchived && c.stage !== ColumnStages.Done)
+      .sort((a, b) => compareOrdinal(a.position, b.position)),
   );
 
   protected readonly activeWorkType = computed<WorkItemTypeDto | null>(() => {
@@ -279,7 +304,8 @@ export class CardDetailDrawerComponent {
   });
 
   protected readonly showChildItemsSection = computed(
-    () => this.isEditMode() || (this.card().childCards?.length ?? 0) > 0,
+    () =>
+      this.features().hierarchy && (this.isEditMode() || (this.card().childCards?.length ?? 0) > 0),
   );
 
   protected readonly completedChildrenCount = computed(
@@ -302,7 +328,30 @@ export class CardDetailDrawerComponent {
     dueDate: [null as Date | null],
     storyPoints: ['' as string | number | null],
     coverColor: [''],
+    recurrenceFrequency: [CardRecurrenceFrequencies.None as CardRecurrenceFrequency],
+    recurrenceIntervalDays: [7, [Validators.min(1), Validators.max(3650)]],
+    recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
+    recurrenceTargetColumnId: [null as string | null],
+    recurrenceResetChecklists: [true],
   });
+
+  protected readonly showRecurrenceSection = computed(
+    () =>
+      this.features().recurrence ||
+      (this.card().recurrenceFrequency ?? CardRecurrenceFrequencies.None) !==
+        CardRecurrenceFrequencies.None,
+  );
+
+  protected readonly recurrenceCadenceSummary = computed(() =>
+    formatRecurrenceCadence(
+      this.card().recurrenceFrequency ?? CardRecurrenceFrequencies.None,
+      this.card().recurrenceIntervalDays,
+    ),
+  );
+
+  protected readonly nextRequeueSummary = computed(() =>
+    formatRequeueCountdown(this.card().nextRequeueAt, this.nowTickMs()),
+  );
 
   protected readonly viewDescriptionHtml = computed(() =>
     renderMarkdownPreview(this.card().descriptionMarkdown ?? ''),
@@ -504,6 +553,11 @@ export class CardDetailDrawerComponent {
         dueDate: fromIsoDateString(current.dueDate),
         storyPoints: current.storyPoints !== null ? String(current.storyPoints) : '',
         coverColor: current.coverColor ?? '',
+        recurrenceFrequency: current.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
+        recurrenceIntervalDays: current.recurrenceIntervalDays ?? 7,
+        recurrenceMode: current.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
+        recurrenceTargetColumnId: current.recurrenceTargetColumnId ?? null,
+        recurrenceResetChecklists: current.recurrenceResetChecklists ?? true,
       });
       if (this.canEdit()) {
         this.form.enable({ emitEvent: false });
@@ -615,6 +669,8 @@ export class CardDetailDrawerComponent {
         return { icon: 'bolt', label: 'Automation', tone: 'warning' };
       case CardActivityTypes.RecurringCreated:
         return { icon: 'repeat', label: 'Recurring', tone: 'tertiary' };
+      case CardActivityTypes.Requeued:
+        return { icon: 'autorenew', label: 'Requeued', tone: 'primary' };
       default:
         return { icon: 'history', label: 'Activity', tone: 'neutral' };
     }
@@ -731,6 +787,12 @@ export class CardDetailDrawerComponent {
     const typeChanged = Boolean(chosenTypeId && chosenTypeId !== current.workItemTypeId);
     const parentChanged = chosenParentId !== (current.parentCardId ?? null);
 
+    const rawInterval = Number(raw.recurrenceIntervalDays);
+    const intervalDays =
+      Number.isFinite(rawInterval) && rawInterval >= 1
+        ? Math.min(3650, Math.round(rawInterval))
+        : 7;
+
     const updatePayload = {
       title: raw.title.trim(),
       descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
@@ -741,6 +803,11 @@ export class CardDetailDrawerComponent {
       coverColor: raw.coverColor || null,
       labelIds: this.selectedLabelIds(),
       assigneeIds: this.selectedAssigneeIds(),
+      recurrenceFrequency: raw.recurrenceFrequency,
+      recurrenceIntervalDays: intervalDays,
+      recurrenceMode: raw.recurrenceMode,
+      recurrenceTargetColumnId: raw.recurrenceTargetColumnId || null,
+      recurrenceResetChecklists: raw.recurrenceResetChecklists,
       ...(typeChanged ? { workItemTypeId: chosenTypeId } : {}),
       ...(parentChanged
         ? chosenParentId
@@ -777,6 +844,27 @@ export class CardDetailDrawerComponent {
       error: (err) => {
         this.saving.set(false);
         this.errorMessage.set(apiErrorMessage(err, 'Unable to update card.'));
+      },
+    });
+  }
+
+  protected requeueNow(): void {
+    const current = this.card();
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.cardService.requeueCard(this.board().id, current.id).subscribe({
+      next: (updated) => {
+        this.busySubAction.set(false);
+        this.cardUpdated.emit(updated);
+        this.snackBar.open(`Requeued ${updated.cardKey}`, 'Close', { duration: 2500 });
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, 'Unable to requeue card.'));
       },
     });
   }

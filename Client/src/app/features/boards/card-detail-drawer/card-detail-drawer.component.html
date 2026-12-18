@@ -9,13 +9,17 @@
   (paste)="onDrawerPaste($event)"
   data-testid="card-detail-drawer"
 >
-  @if (card().coverAttachmentId && attachmentThumbUrls()[card().coverAttachmentId!]) {
+  @if (
+    features().coverBanner &&
+    card().coverAttachmentId &&
+    attachmentThumbUrls()[card().coverAttachmentId!]
+  ) {
     <img
       class="card-cover-banner-img"
       [src]="attachmentThumbUrls()[card().coverAttachmentId!]"
       [alt]="'Cover image for ' + card().cardKey"
     />
-  } @else if (form.controls.coverColor.value) {
+  } @else if (features().coverBanner && form.controls.coverColor.value) {
     <div
       class="card-cover-banner"
       [style.background-color]="form.controls.coverColor.value"
@@ -25,7 +29,7 @@
 
   <header class="drawer-header">
     <div class="drawer-key-row">
-      @if (activeWorkType(); as wit) {
+      @if (features().workItemTypes && activeWorkType(); as wit) {
         <span
           class="drawer-type-pill"
           [style.--wit-color]="wit.color"
@@ -36,7 +40,7 @@
         </span>
       }
       <span class="card-key-pill">{{ card().cardKey }}</span>
-      @if (card().parentCardKey) {
+      @if (features().hierarchy && card().parentCardKey) {
         <button
           mat-stroked-button
           type="button"
@@ -79,16 +83,18 @@
           {{ currentColumnTitle() }}
         </span>
       }
-      <span
-        class="drawer-column-age-pill"
-        [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
-        [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
-        [matTooltip]="columnAgeTooltip()"
-        data-testid="drawer-column-age"
-      >
-        <mat-icon aria-hidden="true">hourglass_top</mat-icon>
-        <span>{{ columnAgeLabel() }} in column</span>
-      </span>
+      @if (features().columnAge) {
+        <span
+          class="drawer-column-age-pill"
+          [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+          [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+          [matTooltip]="columnAgeTooltip()"
+          data-testid="drawer-column-age"
+        >
+          <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+          <span>{{ columnAgeLabel() }} in column</span>
+        </span>
+      }
     </div>
 
     <div class="drawer-header-actions">
@@ -157,9 +163,12 @@
           <input matInput formControlName="title" maxlength="300" />
         </mat-form-field>
 
-        @if (workItemTypes().length > 0 || availableParentCards().length > 0) {
+        @if (
+          (features().workItemTypes && workItemTypes().length > 0) ||
+          (features().hierarchy && availableParentCards().length > 0)
+        ) {
           <div class="jira-classification-grid">
-            @if (workItemTypes().length > 0) {
+            @if (features().workItemTypes && workItemTypes().length > 0) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Work item type</mat-label>
                 <mat-select
@@ -174,7 +183,7 @@
               </mat-form-field>
             }
 
-            @if (availableParentCards().length > 0) {
+            @if (features().hierarchy && availableParentCards().length > 0) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>Parent Work Item</mat-label>
                 <mat-select
@@ -202,80 +211,93 @@
           }
         }
 
-        <div class="metadata-grid">
-          <mat-form-field appearance="outline">
-            <mat-label>Priority</mat-label>
-            <mat-select formControlName="priority">
-              @for (opt of priorityOptions; track opt.value) {
-                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Story points</mat-label>
-            <input
-              matInput
-              type="number"
-              min="0"
-              max="9999"
-              step="0.5"
-              formControlName="storyPoints"
-            />
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Start date</mat-label>
-            <input
-              matInput
-              [matDatepicker]="startDatePicker"
-              formControlName="startDate"
-              data-testid="drawer-start-date-input"
-            />
-            <mat-datepicker-toggle matIconSuffix [for]="startDatePicker"></mat-datepicker-toggle>
-            <mat-datepicker #startDatePicker></mat-datepicker>
-          </mat-form-field>
-
-          <mat-form-field appearance="outline">
-            <mat-label>Due date</mat-label>
-            <input
-              matInput
-              [matDatepicker]="dueDatePicker"
-              formControlName="dueDate"
-              data-testid="drawer-due-date-input"
-            />
-            <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker"></mat-datepicker-toggle>
-            <mat-datepicker #dueDatePicker></mat-datepicker>
-          </mat-form-field>
-        </div>
-
-        <section class="chip-section">
-          <span class="section-label">Cover banner</span>
-          <div class="swatch-row">
-            @for (color of coverColors; track color) {
-              <button
-                type="button"
-                matRipple
-                class="color-swatch"
-                [style.background-color]="color"
-                [class.selected]="form.controls.coverColor.value === color"
-                [attr.aria-label]="'Cover color ' + color"
-                (click)="selectCoverColor(color)"
-              >
-                @if (form.controls.coverColor.value === color) {
-                  <mat-icon>check</mat-icon>
-                }
-              </button>
+        @if (features().priority || features().storyPoints || features().dates) {
+          <div class="metadata-grid">
+            @if (features().priority) {
+              <mat-form-field appearance="outline">
+                <mat-label>Priority</mat-label>
+                <mat-select formControlName="priority">
+                  @for (opt of priorityOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
             }
-            @if (form.controls.coverColor.value) {
-              <button mat-button type="button" (click)="form.controls.coverColor.setValue('')">
-                Clear
-              </button>
+
+            @if (features().storyPoints) {
+              <mat-form-field appearance="outline">
+                <mat-label>Story points</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="0"
+                  max="9999"
+                  step="0.5"
+                  formControlName="storyPoints"
+                />
+              </mat-form-field>
+            }
+
+            @if (features().dates) {
+              <mat-form-field appearance="outline">
+                <mat-label>Start date</mat-label>
+                <input
+                  matInput
+                  [matDatepicker]="startDatePicker"
+                  formControlName="startDate"
+                  data-testid="drawer-start-date-input"
+                />
+                <mat-datepicker-toggle
+                  matIconSuffix
+                  [for]="startDatePicker"
+                ></mat-datepicker-toggle>
+                <mat-datepicker #startDatePicker></mat-datepicker>
+              </mat-form-field>
+
+              <mat-form-field appearance="outline">
+                <mat-label>Due date</mat-label>
+                <input
+                  matInput
+                  [matDatepicker]="dueDatePicker"
+                  formControlName="dueDate"
+                  data-testid="drawer-due-date-input"
+                />
+                <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker"></mat-datepicker-toggle>
+                <mat-datepicker #dueDatePicker></mat-datepicker>
+              </mat-form-field>
             }
           </div>
-        </section>
+        }
 
-        @if (board().labels.length > 0) {
+        @if (features().coverBanner) {
+          <section class="chip-section">
+            <span class="section-label">Cover banner</span>
+            <div class="swatch-row">
+              @for (color of coverColors; track color) {
+                <button
+                  type="button"
+                  matRipple
+                  class="color-swatch"
+                  [style.background-color]="color"
+                  [class.selected]="form.controls.coverColor.value === color"
+                  [attr.aria-label]="'Cover color ' + color"
+                  (click)="selectCoverColor(color)"
+                >
+                  @if (form.controls.coverColor.value === color) {
+                    <mat-icon>check</mat-icon>
+                  }
+                </button>
+              }
+              @if (form.controls.coverColor.value) {
+                <button mat-button type="button" (click)="form.controls.coverColor.setValue('')">
+                  Clear
+                </button>
+              }
+            </div>
+          </section>
+        }
+
+        @if (features().labels && board().labels.length > 0) {
           <section class="chip-section">
             <span class="section-label">Labels</span>
             <mat-chip-listbox class="chip-list compact-mat-chips" multiple aria-label="Card labels">
@@ -297,7 +319,7 @@
           </section>
         }
 
-        @if (board().members.length > 0) {
+        @if (features().assignees && board().members.length > 0) {
           <section class="chip-section">
             <span class="section-label">Assignees</span>
             <mat-chip-listbox
@@ -317,6 +339,100 @@
                 </mat-chip-option>
               }
             </mat-chip-listbox>
+          </section>
+        }
+
+        @if (showRecurrenceSection()) {
+          <section class="recurrence-section" data-testid="drawer-recurrence-section">
+            <div class="recurrence-header">
+              <span class="section-label">Repeat / Requeue</span>
+              @if (currentColumnStage() === columnStageConstants.Done && canEdit()) {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="compact-btn"
+                  [disabled]="busySubAction()"
+                  (click)="requeueNow()"
+                  data-testid="drawer-requeue-now-btn"
+                >
+                  <mat-icon>autorenew</mat-icon>
+                  <span>Requeue Now</span>
+                </button>
+              }
+            </div>
+            <div class="metadata-grid">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Cadence</mat-label>
+                <mat-select
+                  formControlName="recurrenceFrequency"
+                  data-testid="drawer-recurrence-frequency-select"
+                >
+                  @for (opt of recurrenceOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Every N days</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    max="3650"
+                    formControlName="recurrenceIntervalDays"
+                    data-testid="drawer-recurrence-interval-input"
+                  />
+                </mat-form-field>
+              }
+
+              @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Requeue timing</mat-label>
+                  <mat-select
+                    formControlName="recurrenceMode"
+                    data-testid="drawer-recurrence-mode-select"
+                  >
+                    @for (m of recurrenceModeOptions; track m.value) {
+                      <mat-option [value]="m.value">{{ m.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+
+                @if (requeueTargetColumns().length > 0) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Requeue to column</mat-label>
+                    <mat-select
+                      formControlName="recurrenceTargetColumnId"
+                      data-testid="drawer-recurrence-target-select"
+                    >
+                      <mat-option [value]="null">First open column (Auto)</mat-option>
+                      @for (col of requeueTargetColumns(); track col.id) {
+                        <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                }
+              }
+            </div>
+
+            @if (
+              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+              features().checklists
+            ) {
+              <mat-checkbox formControlName="recurrenceResetChecklists">
+                Uncheck checklist items when requeued
+              </mat-checkbox>
+            }
+
+            @if (card().nextRequeueAt) {
+              <p class="recurrence-status-note" data-testid="drawer-recurrence-next-run">
+                Next requeue: {{ nextRequeueSummary() }} ({{
+                  card().nextRequeueAt | date: 'medium'
+                }})
+              </p>
+            }
           </section>
         }
 
@@ -360,55 +476,82 @@
           }
         </div>
 
-        <div class="card-view-meta-grid">
-          <div class="view-meta-item">
-            <span class="view-meta-label">Priority</span>
-            <span class="view-meta-value" [style.color]="priorityColor(card().priority)">
-              <mat-icon aria-hidden="true">{{ priorityIcon(card().priority) }}</mat-icon>
-              <span>{{ priorityLabel(card().priority) }}</span>
-            </span>
+        @if (
+          features().priority ||
+          (features().storyPoints && card().storyPoints !== null) ||
+          (features().dates && (card().startDate || card().dueDate)) ||
+          features().columnAge ||
+          showRecurrenceSection()
+        ) {
+          <div class="card-view-meta-grid">
+            @if (features().priority) {
+              <div class="view-meta-item">
+                <span class="view-meta-label">Priority</span>
+                <span class="view-meta-value" [style.color]="priorityColor(card().priority)">
+                  <mat-icon aria-hidden="true">{{ priorityIcon(card().priority) }}</mat-icon>
+                  <span>{{ priorityLabel(card().priority) }}</span>
+                </span>
+              </div>
+            }
+
+            @if (features().storyPoints && card().storyPoints !== null) {
+              <div class="view-meta-item">
+                <span class="view-meta-label">Story Points</span>
+                <span class="view-meta-value">{{ card().storyPoints }}</span>
+              </div>
+            }
+
+            @if (features().dates && card().startDate) {
+              <div class="view-meta-item">
+                <span class="view-meta-label">Start Date</span>
+                <span class="view-meta-value">{{ card().startDate | date: 'mediumDate' }}</span>
+              </div>
+            }
+
+            @if (features().dates && card().dueDate) {
+              <div class="view-meta-item" [class.is-overdue]="isOverdue()">
+                <span class="view-meta-label">Due Date</span>
+                <span class="view-meta-value">
+                  <mat-icon aria-hidden="true">event</mat-icon>
+                  <span>{{ card().dueDate | date: 'mediumDate' }}</span>
+                </span>
+              </div>
+            }
+
+            @if (features().columnAge) {
+              <div
+                class="view-meta-item"
+                [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+                [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+                [matTooltip]="columnAgeTooltip()"
+                data-testid="view-meta-column-age"
+              >
+                <span class="view-meta-label">In Column</span>
+                <span class="view-meta-value">
+                  <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+                  <span>{{ columnAgeLabel() }}</span>
+                </span>
+              </div>
+            }
+
+            @if (showRecurrenceSection() && recurrenceCadenceSummary()) {
+              <div class="view-meta-item" data-testid="view-meta-recurrence">
+                <span class="view-meta-label">Repeats</span>
+                <span class="view-meta-value">
+                  <mat-icon aria-hidden="true">autorenew</mat-icon>
+                  <span>
+                    {{ recurrenceCadenceSummary() }}
+                    @if (nextRequeueSummary()) {
+                      · {{ nextRequeueSummary() }}
+                    }
+                  </span>
+                </span>
+              </div>
+            }
           </div>
+        }
 
-          @if (card().storyPoints !== null) {
-            <div class="view-meta-item">
-              <span class="view-meta-label">Story Points</span>
-              <span class="view-meta-value">{{ card().storyPoints }}</span>
-            </div>
-          }
-
-          @if (card().startDate) {
-            <div class="view-meta-item">
-              <span class="view-meta-label">Start Date</span>
-              <span class="view-meta-value">{{ card().startDate | date: 'mediumDate' }}</span>
-            </div>
-          }
-
-          @if (card().dueDate) {
-            <div class="view-meta-item" [class.is-overdue]="isOverdue()">
-              <span class="view-meta-label">Due Date</span>
-              <span class="view-meta-value">
-                <mat-icon aria-hidden="true">event</mat-icon>
-                <span>{{ card().dueDate | date: 'mediumDate' }}</span>
-              </span>
-            </div>
-          }
-
-          <div
-            class="view-meta-item"
-            [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
-            [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
-            [matTooltip]="columnAgeTooltip()"
-            data-testid="view-meta-column-age"
-          >
-            <span class="view-meta-label">In Column</span>
-            <span class="view-meta-value">
-              <mat-icon aria-hidden="true">hourglass_top</mat-icon>
-              <span>{{ columnAgeLabel() }}</span>
-            </span>
-          </div>
-        </div>
-
-        @if (assignedLabels().length > 0) {
+        @if (features().labels && assignedLabels().length > 0) {
           <section class="chip-section">
             <span class="section-label">Labels</span>
             <div class="view-pill-list">
@@ -422,7 +565,7 @@
           </section>
         }
 
-        @if (card().assignees.length > 0) {
+        @if (features().assignees && card().assignees.length > 0) {
           <section class="chip-section">
             <span class="section-label">Assignees</span>
             <div class="view-pill-list">
@@ -648,7 +791,7 @@
       </section>
     }
 
-    @if (isEditMode() || card().timeEntries.length > 0) {
+    @if (features().timeTracking && (isEditMode() || card().timeEntries.length > 0)) {
       <section class="sub-section" data-testid="time-tracking-section">
         <div class="sub-section-header">
           <h3 class="sub-heading">
@@ -752,7 +895,7 @@
       </section>
     }
 
-    @if (isEditMode() || card().attachments.length > 0) {
+    @if (features().attachments && (isEditMode() || card().attachments.length > 0)) {
       <section class="sub-section" data-testid="attachments-section">
         <div class="sub-section-header">
           <h3 class="sub-heading">Attachments ({{ card().attachments.length }})</h3>
@@ -860,7 +1003,7 @@
       </section>
     }
 
-    @if (isEditMode() || card().links.length > 0) {
+    @if (features().links && (isEditMode() || card().links.length > 0)) {
       <section class="sub-section" data-testid="links-section">
         <h3 class="sub-heading">Links &amp; Dependencies ({{ card().links.length }})</h3>
 
@@ -942,7 +1085,7 @@
       </section>
     }
 
-    @if (isEditMode() || card().checklists.length > 0) {
+    @if (features().checklists && (isEditMode() || card().checklists.length > 0)) {
       <section class="sub-section">
         <h3 class="sub-heading">Checklists</h3>
 
@@ -1055,128 +1198,134 @@
       </section>
     }
 
-    <section class="sub-section">
-      <h3 class="sub-heading">Comments ({{ card().comments.length }})</h3>
+    @if (features().comments || card().comments.length > 0) {
+      <section class="sub-section" data-testid="comments-section">
+        <h3 class="sub-heading">Comments ({{ card().comments.length }})</h3>
 
-      @if (isEditMode()) {
-        <div class="comment-composer">
-          <app-markdown-editor
-            [value]="newCommentBody()"
-            (valueChange)="newCommentBody.set($event)"
-            [compact]="true"
-            [minRows]="3"
-            [maxLength]="10000"
-            inputTestId="comment-input"
-            submitHint="Ctrl+Enter to post"
-            placeholder="Write a comment... (@mention teammates, format with Rich Text or Markdown)"
-            (submitShortcut)="postComment()"
-          ></app-markdown-editor>
-          <div class="save-row">
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="!newCommentBody().trim() || busySubAction()"
-              (click)="postComment()"
-              data-testid="post-comment-btn"
-            >
-              Post Comment
-            </button>
-          </div>
-        </div>
-      }
-
-      @if (card().comments.length === 0 && !isEditMode()) {
-        <p class="view-empty-text">No comments yet.</p>
-      }
-
-      @for (comment of card().comments; track comment.id) {
-        <div class="comment-card">
-          <div class="comment-meta">
-            <strong>{{ comment.authorUsername }}</strong>
-            <span>{{ comment.createdAt | date: 'short' }}</span>
-            @if (comment.isEdited) {
-              <span class="edited-tag">(edited)</span>
-            }
-          </div>
-
-          @if (isEditMode() && editingCommentId() === comment.id) {
+        @if (isEditMode()) {
+          <div class="comment-composer">
             <app-markdown-editor
-              [value]="editingCommentBody()"
-              (valueChange)="editingCommentBody.set($event)"
+              [value]="newCommentBody()"
+              (valueChange)="newCommentBody.set($event)"
               [compact]="true"
               [minRows]="3"
               [maxLength]="10000"
-              inputTestId="edit-comment-input"
-              placeholder="Edit comment..."
-              (submitShortcut)="saveCommentEdit(comment.id)"
+              inputTestId="comment-input"
+              submitHint="Ctrl+Enter to post"
+              placeholder="Write a comment... (@mention teammates, format with Rich Text or Markdown)"
+              (submitShortcut)="postComment()"
             ></app-markdown-editor>
-            <div class="comment-actions">
-              <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
+            <div class="save-row">
               <button
-                mat-flat-button
-                color="primary"
+                mat-stroked-button
                 type="button"
-                (click)="saveCommentEdit(comment.id)"
+                [disabled]="!newCommentBody().trim() || busySubAction()"
+                (click)="postComment()"
+                data-testid="post-comment-btn"
               >
-                Save
+                Post Comment
               </button>
             </div>
-          } @else {
-            <div
-              class="markdown-preview"
-              [innerHTML]="renderCommentHtml(comment.bodyMarkdown)"
-            ></div>
-            @if (isEditMode() && canManageComment(comment)) {
-              <div class="comment-actions">
-                <button mat-button type="button" (click)="startEditComment(comment)">Edit</button>
-                <button mat-button type="button" (click)="deleteComment(comment.id)">Delete</button>
-              </div>
-            }
-          }
-        </div>
-      }
-    </section>
+          </div>
+        }
 
-    <section class="sub-section" data-testid="activity-section">
-      <h3 class="sub-heading">Activity ({{ card().activities.length }})</h3>
-      @if (card().activities.length === 0) {
-        <p class="view-empty-text">No activity recorded yet.</p>
-      } @else {
-        <div class="activity-list">
-          @for (act of card().activities; track act.id) {
-            @let meta = activityVisual(act.eventType);
-            <article class="activity-card" data-testid="activity-card">
-              <div class="activity-icon-badge" [class]="'activity-icon-badge tone-' + meta.tone">
-                <mat-icon aria-hidden="true">{{ meta.icon }}</mat-icon>
+        @if (card().comments.length === 0 && !isEditMode()) {
+          <p class="view-empty-text">No comments yet.</p>
+        }
+
+        @for (comment of card().comments; track comment.id) {
+          <div class="comment-card">
+            <div class="comment-meta">
+              <strong>{{ comment.authorUsername }}</strong>
+              <span>{{ comment.createdAt | date: 'short' }}</span>
+              @if (comment.isEdited) {
+                <span class="edited-tag">(edited)</span>
+              }
+            </div>
+
+            @if (isEditMode() && editingCommentId() === comment.id) {
+              <app-markdown-editor
+                [value]="editingCommentBody()"
+                (valueChange)="editingCommentBody.set($event)"
+                [compact]="true"
+                [minRows]="3"
+                [maxLength]="10000"
+                inputTestId="edit-comment-input"
+                placeholder="Edit comment..."
+                (submitShortcut)="saveCommentEdit(comment.id)"
+              ></app-markdown-editor>
+              <div class="comment-actions">
+                <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="saveCommentEdit(comment.id)"
+                >
+                  Save
+                </button>
               </div>
-              <div class="activity-card-body">
-                <div class="activity-card-header">
-                  <div class="activity-actor-wrap">
-                    <span class="activity-actor-avatar" aria-hidden="true">
-                      {{ act.actorUsername.charAt(0).toUpperCase() }}
-                    </span>
-                    <strong class="activity-actor-name">{{ act.actorUsername }}</strong>
+            } @else {
+              <div
+                class="markdown-preview"
+                [innerHTML]="renderCommentHtml(comment.bodyMarkdown)"
+              ></div>
+              @if (isEditMode() && canManageComment(comment)) {
+                <div class="comment-actions">
+                  <button mat-button type="button" (click)="startEditComment(comment)">Edit</button>
+                  <button mat-button type="button" (click)="deleteComment(comment.id)">
+                    Delete
+                  </button>
+                </div>
+              }
+            }
+          </div>
+        }
+      </section>
+    }
+
+    @if (features().activity) {
+      <section class="sub-section" data-testid="activity-section">
+        <h3 class="sub-heading">Activity ({{ card().activities.length }})</h3>
+        @if (card().activities.length === 0) {
+          <p class="view-empty-text">No activity recorded yet.</p>
+        } @else {
+          <div class="activity-list">
+            @for (act of card().activities; track act.id) {
+              @let meta = activityVisual(act.eventType);
+              <article class="activity-card" data-testid="activity-card">
+                <div class="activity-icon-badge" [class]="'activity-icon-badge tone-' + meta.tone">
+                  <mat-icon aria-hidden="true">{{ meta.icon }}</mat-icon>
+                </div>
+                <div class="activity-card-body">
+                  <div class="activity-card-header">
+                    <div class="activity-actor-wrap">
+                      <span class="activity-actor-avatar" aria-hidden="true">
+                        {{ act.actorUsername.charAt(0).toUpperCase() }}
+                      </span>
+                      <strong class="activity-actor-name">{{ act.actorUsername }}</strong>
+                      <span
+                        class="activity-type-pill"
+                        [class]="'activity-type-pill tone-' + meta.tone"
+                      >
+                        {{ meta.label }}
+                      </span>
+                    </div>
                     <span
-                      class="activity-type-pill"
-                      [class]="'activity-type-pill tone-' + meta.tone"
+                      class="activity-time"
+                      [matTooltip]="(act.occurredAt | date: 'medium') ?? ''"
                     >
-                      {{ meta.label }}
+                      {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
                     </span>
                   </div>
-                  <span
-                    class="activity-time"
-                    [matTooltip]="(act.occurredAt | date: 'medium') ?? ''"
-                  >
-                    {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
-                  </span>
+                  <p class="activity-card-summary">{{ act.summary }}</p>
                 </div>
-                <p class="activity-card-summary">{{ act.summary }}</p>
-              </div>
-            </article>
-          }
-        </div>
-      }
-    </section>
+              </article>
+            }
+          </div>
+        }
+      </section>
+    }
   </div>
 
   @if (isEditMode()) {

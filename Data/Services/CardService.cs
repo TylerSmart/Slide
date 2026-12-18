@@ -180,6 +180,11 @@ public sealed class CardService(
             request.AssigneeIds,
             cancellationToken
         );
+        var recurrenceTargetColumnId = await ValidateRequeueTargetColumnAsync(
+            boardId,
+            request.RecurrenceTargetColumnId,
+            cancellationToken
+        );
 
         await ProjectWorkflowDefaultsHelper.EnsureProjectDefaultsAsync(
             dbContext,
@@ -266,6 +271,31 @@ public sealed class CardService(
         var cardKey = $"{board.KeyPrefix}-{cardNumber}";
 
         var now = DateTimeOffset.UtcNow;
+        var recurrenceIntervalDays = CardRecurrenceHelper.NormalizeIntervalDays(
+            request.RecurrenceFrequency,
+            request.RecurrenceIntervalDays
+        );
+        var initialNextRequeueAt =
+            request.RecurrenceFrequency == CardRecurrenceFrequency.None
+                ? null
+                : (
+                    request.RecurrenceMode == CardRecurrenceMode.AfterCompletion
+                        ? (
+                            column.Stage == ColumnStage.Done
+                                ? CardRecurrenceHelper.CalculateNextRequeueAt(
+                                    request.RecurrenceFrequency,
+                                    recurrenceIntervalDays,
+                                    now
+                                )
+                                : null
+                        )
+                        : CardRecurrenceHelper.CalculateNextRequeueAt(
+                            request.RecurrenceFrequency,
+                            recurrenceIntervalDays,
+                            now
+                        )
+                );
+
         var card = new Card
         {
             Id = Guid.NewGuid(),
@@ -286,6 +316,12 @@ public sealed class CardService(
             ColumnEnteredAt = now,
             StoryPoints = request.StoryPoints,
             CoverColor = NormalizeOptional(request.CoverColor),
+            RecurrenceFrequency = request.RecurrenceFrequency,
+            RecurrenceIntervalDays = recurrenceIntervalDays,
+            RecurrenceMode = request.RecurrenceMode,
+            RecurrenceTargetColumnId = recurrenceTargetColumnId,
+            NextRequeueAt = initialNextRequeueAt,
+            RecurrenceResetChecklists = request.RecurrenceResetChecklists,
         };
 
         dbContext.Cards.Add(card);
@@ -422,10 +458,28 @@ public sealed class CardService(
         var card =
             await dbContext
                 .Cards.AsSplitQuery()
+                .Include(c => c.Column)
                 .Include(c => c.Labels)
                 .Include(c => c.Assignees)
                 .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        var recurrenceTargetColumnId = await ValidateRequeueTargetColumnAsync(
+            boardId,
+            request.RecurrenceTargetColumnId,
+            cancellationToken
+        );
+        var normalizedIntervalDays = CardRecurrenceHelper.NormalizeIntervalDays(
+            request.RecurrenceFrequency,
+            request.RecurrenceIntervalDays
+        );
+        var recurrenceChanged =
+            card.RecurrenceFrequency != request.RecurrenceFrequency
+            || card.RecurrenceIntervalDays != normalizedIntervalDays
+            || card.RecurrenceMode != request.RecurrenceMode
+            || card.RecurrenceTargetColumnId != recurrenceTargetColumnId;
+
+        var now = DateTimeOffset.UtcNow;
 
         card.Title = request.Title.Trim();
         card.DescriptionMarkdown = NormalizeOptional(request.DescriptionMarkdown);
@@ -434,6 +488,35 @@ public sealed class CardService(
         card.DueDate = request.DueDate;
         card.StoryPoints = request.StoryPoints;
         card.CoverColor = NormalizeOptional(request.CoverColor);
+        card.RecurrenceFrequency = request.RecurrenceFrequency;
+        card.RecurrenceIntervalDays = normalizedIntervalDays;
+        card.RecurrenceMode = request.RecurrenceMode;
+        card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
+        card.RecurrenceResetChecklists = request.RecurrenceResetChecklists;
+
+        if (card.RecurrenceFrequency == CardRecurrenceFrequency.None)
+        {
+            card.NextRequeueAt = null;
+        }
+        else if (recurrenceChanged || !card.NextRequeueAt.HasValue)
+        {
+            card.NextRequeueAt =
+                card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
+                    ? (
+                        card.Column.Stage == ColumnStage.Done
+                            ? CardRecurrenceHelper.CalculateNextRequeueAt(
+                                card.RecurrenceFrequency,
+                                card.RecurrenceIntervalDays,
+                                card.CompletedAt ?? now
+                            )
+                            : null
+                    )
+                    : CardRecurrenceHelper.CalculateNextRequeueAt(
+                        card.RecurrenceFrequency,
+                        card.RecurrenceIntervalDays,
+                        now
+                    );
+        }
 
         if (request.WorkItemTypeId.HasValue && request.WorkItemTypeId.Value != card.WorkItemTypeId)
         {
@@ -544,7 +627,6 @@ public sealed class CardService(
             var toRemove = card.Assignees.Where(a => !desiredAssignees.Contains(a.UserId)).ToList();
             dbContext.CardAssignees.RemoveRange(toRemove);
 
-            var now = DateTimeOffset.UtcNow;
             foreach (
                 var assigneeId in desiredAssignees.Where(id => !existingAssignees.Contains(id))
             )
@@ -765,6 +847,11 @@ public sealed class CardService(
         else
         {
             card.CompletedAt = null;
+        }
+
+        if (columnChanged)
+        {
+            ApplyCardMoveRecurrenceState(card, sourceColumn.Stage, targetColumn.Stage, now);
         }
 
         if (columnChanged || swimlaneChanged)
@@ -1944,6 +2031,16 @@ public sealed class CardService(
                     card.CompletedAt =
                         targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
 
+                    if (columnChanged)
+                    {
+                        ApplyCardMoveRecurrenceState(
+                            card,
+                            sourceColumn.Stage,
+                            targetColumn.Stage,
+                            now
+                        );
+                    }
+
                     if (columnChanged || swimlaneChanged)
                     {
                         if (columnChanged)
@@ -2272,6 +2369,379 @@ public sealed class CardService(
         );
 
         return new BulkCardActionResultDto(distinctCardIds.Count, distinctCardIds);
+    }
+
+    public async Task<CardDetailDto> RequeueCardNowAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await dbContext
+                .Cards.AsSplitQuery()
+                .Include(c => c.Board)
+                    .ThenInclude(b => b.Columns)
+                .Include(c => c.Column)
+                .Include(c => c.WorkItemType)
+                    .ThenInclude(t => t!.AllowedStatuses)
+                .Include(c => c.Checklists)
+                    .ThenInclude(cl => cl.Items)
+                .FirstOrDefaultAsync(c => c.Id == cardId && c.BoardId == boardId, cancellationToken)
+            ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        if (card.IsArchived)
+        {
+            throw new DomainValidationException(
+                "Restore the archived card before requeuing it.",
+                "Card is archived"
+            );
+        }
+
+        var targetColumn =
+            ResolveRequeueTargetColumn(
+                card.Board.Columns,
+                card.RecurrenceTargetColumnId,
+                card.WorkItemType
+            )
+            ?? throw new DomainValidationException(
+                "No non-Done target column is available on this board for requeuing.",
+                "No requeue target column"
+            );
+
+        var now = DateTimeOffset.UtcNow;
+        var summary = $"Requeued {card.CardKey} to {targetColumn.Title}";
+        await RequeueCardInternalAsync(
+            card,
+            targetColumn,
+            userId,
+            now,
+            resetDueFixedToNextSlot: false,
+            summary,
+            cancellationToken
+        );
+
+        return await GetCardAsync(userId, boardId, card.Id, cancellationToken);
+    }
+
+    public async Task<int> ProcessDueCardRequeuesAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var now = nowOverride ?? DateTimeOffset.UtcNow;
+        var dueCards = await dbContext
+            .Cards.AsSplitQuery()
+            .Include(c => c.Board)
+                .ThenInclude(b => b.Columns)
+            .Include(c => c.Column)
+            .Include(c => c.WorkItemType)
+                .ThenInclude(t => t!.AllowedStatuses)
+            .Include(c => c.Checklists)
+                .ThenInclude(cl => cl.Items)
+            .Where(c =>
+                !c.IsArchived
+                && !c.Board.IsArchived
+                && !c.Column.IsArchived
+                && c.RecurrenceFrequency != CardRecurrenceFrequency.None
+                && c.NextRequeueAt != null
+                && c.NextRequeueAt <= now
+            )
+            .OrderBy(c => c.NextRequeueAt)
+            .ToListAsync(cancellationToken);
+
+        var requeuedCount = 0;
+        foreach (var card in dueCards)
+        {
+            if (card.Column.Stage == ColumnStage.Done)
+            {
+                var targetColumn = ResolveRequeueTargetColumn(
+                    card.Board.Columns,
+                    card.RecurrenceTargetColumnId,
+                    card.WorkItemType
+                );
+
+                if (targetColumn is null)
+                {
+                    card.NextRequeueAt =
+                        card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
+                            ? CardRecurrenceHelper.AdvanceSchedulePast(
+                                card.RecurrenceFrequency,
+                                card.RecurrenceIntervalDays,
+                                card.NextRequeueAt ?? now,
+                                now
+                            )
+                            : null;
+                    await dbContext.SaveChangesAsync(cancellationToken);
+                    continue;
+                }
+
+                var cadence = CardRecurrenceHelper.FormatCadenceLabel(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays
+                );
+                var summary = $"Auto-requeued {card.CardKey} to {targetColumn.Title} ({cadence})";
+                await RequeueCardInternalAsync(
+                    card,
+                    targetColumn,
+                    card.Board.OwnerId,
+                    now,
+                    resetDueFixedToNextSlot: true,
+                    summary,
+                    cancellationToken
+                );
+                requeuedCount++;
+            }
+            else
+            {
+                card.NextRequeueAt =
+                    card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
+                        ? CardRecurrenceHelper.AdvanceSchedulePast(
+                            card.RecurrenceFrequency,
+                            card.RecurrenceIntervalDays,
+                            card.NextRequeueAt ?? now,
+                            now
+                        )
+                        : null;
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        return requeuedCount;
+    }
+
+    private async Task RequeueCardInternalAsync(
+        Card card,
+        BoardColumn targetColumn,
+        Guid actorUserId,
+        DateTimeOffset now,
+        bool resetDueFixedToNextSlot,
+        string activitySummary,
+        CancellationToken cancellationToken
+    )
+    {
+        var sourceColumn = card.Column;
+        var columnChanged = sourceColumn.Id != targetColumn.Id;
+        var position = await KanbanAccessHelper.NextCardPositionInColumnAsync(
+            dbContext,
+            card.BoardId,
+            targetColumn.Id,
+            card.SwimlaneId,
+            cancellationToken
+        );
+
+        card.ColumnId = targetColumn.Id;
+        card.Position = position;
+        card.CompletedAt = null;
+        card.ColumnEnteredAt = now;
+        card.LastRequeuedAt = now;
+
+        if (card.RecurrenceResetChecklists)
+        {
+            foreach (var checklist in card.Checklists)
+            {
+                foreach (var item in checklist.Items)
+                {
+                    item.IsCompleted = false;
+                }
+            }
+        }
+
+        if (card.RecurrenceFrequency == CardRecurrenceFrequency.None)
+        {
+            card.NextRequeueAt = null;
+        }
+        else if (card.RecurrenceMode == CardRecurrenceMode.AfterCompletion)
+        {
+            card.NextRequeueAt = null;
+        }
+        else if (
+            resetDueFixedToNextSlot
+            || !card.NextRequeueAt.HasValue
+            || card.NextRequeueAt.Value <= now
+        )
+        {
+            card.NextRequeueAt = CardRecurrenceHelper.AdvanceSchedulePast(
+                card.RecurrenceFrequency,
+                card.RecurrenceIntervalDays,
+                card.NextRequeueAt ?? now,
+                now
+            );
+        }
+
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = card.BoardId,
+                CardId = card.Id,
+                ActorUserId = actorUserId,
+                EventType = CardActivityType.Requeued,
+                FromColumnId = sourceColumn.Id,
+                ToColumnId = targetColumn.Id,
+                FromStage = sourceColumn.Stage,
+                ToStage = targetColumn.Stage,
+                Summary = activitySummary,
+                OccurredAt = now,
+            }
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (columnChanged)
+        {
+            await TriggerColumnMoveHooksAsync(
+                card.BoardId,
+                card.Id,
+                actorUserId,
+                targetColumn.Id,
+                targetColumn.Stage,
+                enteredDone: false,
+                cancellationToken
+            );
+        }
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            card.BoardId,
+            BoardRealtimeEvents.CardMoved,
+            card.Id,
+            actorUserId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
+    }
+
+    private async Task<Guid?> ValidateRequeueTargetColumnAsync(
+        Guid boardId,
+        Guid? targetColumnId,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!targetColumnId.HasValue)
+        {
+            return null;
+        }
+
+        var column =
+            await dbContext
+                .BoardColumns.AsNoTracking()
+                .FirstOrDefaultAsync(
+                    c => c.Id == targetColumnId.Value && c.BoardId == boardId && !c.IsArchived,
+                    cancellationToken
+                )
+            ?? throw new DomainValidationException(
+                $"Requeue target column '{targetColumnId.Value}' was not found on this board.",
+                "Invalid requeue column"
+            );
+
+        if (column.Stage == ColumnStage.Done)
+        {
+            throw new DomainValidationException(
+                "Requeue target column cannot be a Done column.",
+                "Invalid requeue column"
+            );
+        }
+
+        return column.Id;
+    }
+
+    private static BoardColumn? ResolveRequeueTargetColumn(
+        IEnumerable<BoardColumn> boardColumns,
+        Guid? configuredTargetId,
+        WorkItemType? workItemType
+    )
+    {
+        var candidates = boardColumns
+            .Where(c => !c.IsArchived && c.Stage != ColumnStage.Done)
+            .ToList();
+
+        if (workItemType is { AllowedStatuses.Count: > 0 })
+        {
+            var allowed = workItemType.AllowedStatuses.Select(s => s.StatusColumnId).ToHashSet();
+            candidates = candidates.Where(c => allowed.Contains(c.Id)).ToList();
+        }
+
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        if (configuredTargetId.HasValue)
+        {
+            var explicitTarget = candidates.FirstOrDefault(c => c.Id == configuredTargetId.Value);
+            if (explicitTarget is not null)
+            {
+                return explicitTarget;
+            }
+        }
+
+        return candidates
+            .OrderBy(c => c.Stage == ColumnStage.Active ? 0 : 1)
+            .ThenBy(c => c.Position, StringComparer.Ordinal)
+            .FirstOrDefault();
+    }
+
+    private static void ApplyCardMoveRecurrenceState(
+        Card card,
+        ColumnStage fromStage,
+        ColumnStage toStage,
+        DateTimeOffset now
+    )
+    {
+        if (card.RecurrenceFrequency == CardRecurrenceFrequency.None)
+        {
+            card.NextRequeueAt = null;
+            return;
+        }
+
+        if (fromStage != ColumnStage.Done && toStage == ColumnStage.Done)
+        {
+            if (card.RecurrenceMode == CardRecurrenceMode.AfterCompletion)
+            {
+                card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays,
+                    now
+                );
+            }
+            else if (!card.NextRequeueAt.HasValue || card.NextRequeueAt.Value <= now)
+            {
+                card.NextRequeueAt = CardRecurrenceHelper.AdvanceSchedulePast(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays,
+                    card.NextRequeueAt ?? now,
+                    now
+                );
+            }
+        }
+        else if (fromStage == ColumnStage.Done && toStage != ColumnStage.Done)
+        {
+            if (card.RecurrenceMode == CardRecurrenceMode.AfterCompletion)
+            {
+                card.NextRequeueAt = null;
+            }
+            else if (!card.NextRequeueAt.HasValue)
+            {
+                card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays,
+                    now
+                );
+            }
+        }
     }
 
     private async Task<Card> RequireCardEditorAsync(

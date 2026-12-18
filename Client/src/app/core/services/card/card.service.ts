@@ -58,6 +58,10 @@ export class CardService {
     );
   }
 
+  requeueCard(boardId: string, cardId: string): Observable<CardDetailDto> {
+    return this.http.post<CardDetailDto>(apiUrl(`/boards/${boardId}/cards/${cardId}/requeue`), {});
+  }
+
   archiveCard(boardId: string, cardId: string): Observable<CardSummaryDto> {
     return this.http.post<CardSummaryDto>(apiUrl(`/boards/${boardId}/cards/${cardId}/archive`), {});
   }

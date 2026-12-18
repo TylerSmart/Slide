@@ -3,6 +3,11 @@ import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { of } from 'rxjs';
 import { BoardBackgroundTypes, BoardRoles, CardDensities } from '../../../core/models/board.models';
 import { BoardService } from '../../../core/services/board/board.service';
+import {
+  DEFAULT_BOARD_FEATURES,
+  MINIMAL_CHORES_FEATURES,
+  SIMPLE_TASKS_FEATURES,
+} from '../../../core/utils/board-features';
 import { BoardDialogComponent } from './board-dialog.component';
 
 describe('BoardDialogComponent', () => {
@@ -85,5 +90,48 @@ describe('BoardDialogComponent', () => {
       }),
     );
     expect(mockDialogRef.close).toHaveBeenCalledWith(createdBoard);
+  });
+
+  it('applies Household Chores and Simple Tasks presets and submits featureSettings', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-chores' }));
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-chores"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(component['featureSettings']()).toEqual(MINIMAL_CHORES_FEATURES);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-simple"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(component['featureSettings']()).toEqual(SIMPLE_TASKS_FEATURES);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-full"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(component['featureSettings']()).toEqual(DEFAULT_BOARD_FEATURES);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-chores"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Home Chores';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Home Chores',
+        featureSettings: MINIMAL_CHORES_FEATURES,
+      }),
+    );
   });
 });

@@ -20,6 +20,7 @@ public sealed class BoardTemplateConfiguration : IEntityTypeConfiguration<BoardT
         builder.Property(x => x.ColumnsJson).IsRequired().HasMaxLength(8000);
         builder.Property(x => x.LabelsJson).IsRequired().HasMaxLength(4000);
         builder.Property(x => x.CustomFieldsJson).IsRequired().HasMaxLength(8000);
+        builder.Property(x => x.FeatureSettingsJson).HasMaxLength(4000);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 

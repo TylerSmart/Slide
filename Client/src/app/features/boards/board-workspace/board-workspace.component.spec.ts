@@ -12,6 +12,8 @@ import {
   BoardRoles,
   CardDensities,
   CardPriorities,
+  CardRecurrenceFrequencies,
+  CardRecurrenceModes,
   ColumnStages,
 } from '../../../core/models/board.models';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
@@ -21,6 +23,7 @@ import { CardCollaborationService } from '../../../core/services/card-collaborat
 import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
+import { MINIMAL_CHORES_FEATURES } from '../../../core/utils/board-features';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
 describe('BoardWorkspaceComponent', () => {
@@ -218,6 +221,7 @@ describe('BoardWorkspaceComponent', () => {
     moveCard: vi.fn(),
     getCard: vi.fn(),
     updateCard: vi.fn(),
+    requeueCard: vi.fn(),
     getCardByKey: vi.fn(),
     listArchivedCards: vi.fn().mockReturnValue(of([])),
   };
@@ -261,9 +265,11 @@ describe('BoardWorkspaceComponent', () => {
     paramMap$.next(convertToParamMap({ boardId: 'b-1' }));
     queryParamMap$.next(convertToParamMap({}));
     mockBoardService.getBoard.mockClear();
+    mockBoardService.getBoard.mockReturnValue(of(mockBoard));
     mockCardService.createCard.mockClear();
     mockCardService.getCard.mockClear();
     mockCardService.updateCard.mockClear();
+    mockCardService.requeueCard.mockClear();
     mockRealtimeService.connectBoard.mockClear();
     mockDialog.open.mockClear();
 
@@ -632,5 +638,115 @@ describe('BoardWorkspaceComponent', () => {
     expect(shell.classList.contains('sidebar-collapsed')).toBe(false);
     expect(fixture.nativeElement.querySelector('.sidebar-title-col')).toBeTruthy();
     expect(toggleBtn.getAttribute('aria-label')).toBe('Collapse project sidebar');
+  });
+
+  it('simplifies workspace UI for minimal chores boards, creates recurring chore with notes, and displays recurrence pill', () => {
+    const choresBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      featureSettings: MINIMAL_CHORES_FEATURES,
+      cards: [
+        {
+          ...mockBoard.cards[0],
+          columnId: 'c-2',
+          priority: CardPriorities.None,
+          isBlocked: false,
+          activeBlockerCount: 0,
+          parentCardId: null,
+          parentCardKey: null,
+          recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+          recurrenceIntervalDays: 7,
+          recurrenceMode: CardRecurrenceModes.AfterCompletion,
+          nextRequeueAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        },
+      ],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(choresBoard));
+    component['board'].set(choresBoard);
+    fixture.detectChanges();
+
+    // Hides disabled views, sidebar sections, work item type dropdown, and software badges
+    expect(fixture.nativeElement.querySelector('[data-testid="view-mode-tree"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="view-mode-calendar"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="view-mode-analytics"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="manage-work-types-btn"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="labels-btn"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-type-icon"]')).toBeNull();
+
+    // Shows recurrence pill on card face
+    const recurrenceBadge = fixture.nativeElement.querySelector(
+      '[data-testid="card-recurrence-badge"]',
+    ) as HTMLElement;
+    expect(recurrenceBadge).toBeTruthy();
+    expect(recurrenceBadge.textContent).toContain('Weekly');
+
+    // Manual requeue action from board card menu
+    const requeuedCardDetail = {
+      ...choresBoard.cards[0],
+      columnId: 'c-1',
+      nextRequeueAt: null,
+      descriptionMarkdown: null,
+      checklists: [],
+      comments: [],
+      activities: [],
+      attachments: [],
+      links: [],
+      timeEntries: [],
+    };
+    mockCardService.requeueCard.mockReturnValue(of(requeuedCardDetail));
+    component['requeueCardFromBoard'](choresBoard.cards[0]);
+    expect(mockCardService.requeueCard).toHaveBeenCalledWith('b-1', 'card-1');
+
+    // Open quick-add -> hides work-item type dropdown, allows adding notes + weekly cadence
+    mockCardService.createCard.mockReturnValue(of({ id: 'card-chore-2', cardKey: 'SLD-2' }));
+    (
+      fixture.nativeElement.querySelector('[data-testid="quick-add-trigger"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="quick-add-type-select"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="quick-add-recurrence-select"]'),
+    ).toBeTruthy();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="quick-add-toggle-desc-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      '[data-testid="quick-add-input"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Mow the lawn';
+    titleInput.dispatchEvent(new Event('input'));
+
+    const descInput = fixture.nativeElement.querySelector(
+      '[data-testid="quick-add-desc-input"]',
+    ) as HTMLTextAreaElement;
+    descInput.value = 'Check mower oil first';
+    descInput.dispatchEvent(new Event('input'));
+
+    component['quickAddRecurrenceFrequency'].set(CardRecurrenceFrequencies.Weekly);
+    component['quickAddRecurrenceMode'].set(CardRecurrenceModes.AfterCompletion);
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="quick-add-submit-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        columnId: 'c-1',
+        title: 'Mow the lawn',
+        descriptionMarkdown: 'Check mower oil first',
+        recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+        recurrenceMode: CardRecurrenceModes.AfterCompletion,
+      }),
+    );
   });
 });

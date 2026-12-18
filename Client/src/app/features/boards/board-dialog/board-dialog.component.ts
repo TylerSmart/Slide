@@ -8,6 +8,7 @@ import {
   MatDialogRef,
   MatDialogTitle,
 } from '@angular/material/dialog';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatRippleModule } from '@angular/material/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -18,12 +19,19 @@ import {
   BoardBackgroundType,
   BoardBackgroundTypes,
   BoardDetailDto,
+  BoardFeatureSettingsDto,
   BoardFolderDto,
   BoardSummaryDto,
   CardDensities,
   CardDensity,
 } from '../../../core/models/board.models';
 import { BoardService } from '../../../core/services/board/board.service';
+import {
+  DEFAULT_BOARD_FEATURES,
+  MINIMAL_CHORES_FEATURES,
+  SIMPLE_TASKS_FEATURES,
+  resolveBoardFeatures,
+} from '../../../core/utils/board-features';
 
 export interface BoardDialogData {
   readonly board?: BoardSummaryDto | BoardDetailDto | null;
@@ -35,6 +43,8 @@ const BOARD_ICONS = [
   'view_kanban',
   'rocket_launch',
   'home',
+  'cleaning_services',
+  'checklist',
   'dns',
   'bug_report',
   'work',
@@ -62,6 +72,7 @@ const BOARD_ACCENTS = [
     MatDialogActions,
     MatButtonModule,
     MatFormFieldModule,
+    MatCheckboxModule,
     MatInputModule,
     MatRippleModule,
     MatSelectModule,
@@ -97,6 +108,37 @@ export class BoardDialogComponent {
     { value: CardDensities.Detailed, label: 'Detailed (All Metadata)' },
   ];
 
+  protected readonly featureFieldsList: readonly {
+    key: keyof BoardFeatureSettingsDto;
+    label: string;
+  }[] = [
+    { key: 'recurrence', label: 'Repeat / Requeue chores' },
+    { key: 'priority', label: 'Priority' },
+    { key: 'dates', label: 'Start & due dates' },
+    { key: 'storyPoints', label: 'Story points' },
+    { key: 'coverBanner', label: 'Cover colors' },
+    { key: 'labels', label: 'Labels' },
+    { key: 'assignees', label: 'Assignees' },
+    { key: 'workItemTypes', label: 'Work types & workflows' },
+    { key: 'hierarchy', label: 'Parent / child items' },
+    { key: 'checklists', label: 'Checklists' },
+    { key: 'timeTracking', label: 'Time tracking' },
+    { key: 'attachments', label: 'Attachments' },
+    { key: 'links', label: 'Links & dependencies' },
+    { key: 'comments', label: 'Comments' },
+    { key: 'activity', label: 'Activity log' },
+    { key: 'columnAge', label: 'Days in column badge' },
+    { key: 'treeView', label: 'Backlog / Tree view' },
+    { key: 'calendarView', label: 'Calendar view' },
+    { key: 'analyticsView', label: 'Analytics view' },
+  ];
+
+  private readonly initialFeatures = this.data?.board
+    ? resolveBoardFeatures(this.data.board)
+    : DEFAULT_BOARD_FEATURES;
+
+  protected readonly featureSettings = signal<BoardFeatureSettingsDto>(this.initialFeatures);
+
   protected readonly form = this.fb.nonNullable.group({
     title: [this.data?.board?.title ?? '', [Validators.required, Validators.maxLength(160)]],
     keyPrefix: [
@@ -111,6 +153,27 @@ export class BoardDialogComponent {
     defaultCardDensity: [this.data?.board?.defaultCardDensity ?? CardDensities.Comfortable],
     folderId: [this.data?.board?.folderId ?? this.data?.defaultFolderId ?? ''],
   });
+
+  protected applyFeaturePreset(preset: 'full' | 'simple' | 'chores'): void {
+    switch (preset) {
+      case 'chores':
+        this.featureSettings.set({ ...MINIMAL_CHORES_FEATURES });
+        break;
+      case 'simple':
+        this.featureSettings.set({ ...SIMPLE_TASKS_FEATURES });
+        break;
+      default:
+        this.featureSettings.set({ ...DEFAULT_BOARD_FEATURES });
+        break;
+    }
+  }
+
+  protected toggleFeature(key: keyof BoardFeatureSettingsDto, checked: boolean): void {
+    this.featureSettings.update((current) => ({
+      ...current,
+      [key]: checked,
+    }));
+  }
 
   protected get showCoverUrlInput(): boolean {
     return this.form.controls.backgroundType.value === BoardBackgroundTypes.CoverImage;
@@ -141,6 +204,8 @@ export class BoardDialogComponent {
         ? raw.backgroundValue.trim() || null
         : null;
 
+    const features = this.featureSettings();
+
     if (this.data?.board) {
       this.boardService
         .updateBoard(this.data.board.id, {
@@ -152,6 +217,7 @@ export class BoardDialogComponent {
           backgroundType: raw.backgroundType,
           backgroundValue,
           defaultCardDensity: raw.defaultCardDensity,
+          featureSettings: features,
         })
         .subscribe({
           next: (updated) => {
@@ -178,6 +244,7 @@ export class BoardDialogComponent {
         defaultCardDensity: raw.defaultCardDensity,
         folderId: raw.folderId || null,
         createDefaultColumns: true,
+        featureSettings: features,
       })
       .subscribe({
         next: (created) => {

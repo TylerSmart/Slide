@@ -26,6 +26,8 @@ public sealed class BoardTemplate : IAuditable
 
     public string CustomFieldsJson { get; set; } = "[]";
 
+    public string? FeatureSettingsJson { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

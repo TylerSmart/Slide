@@ -149,6 +149,52 @@
           </mat-select>
         </mat-form-field>
       }
+
+      <section class="features-section" data-testid="board-features-section">
+        <div class="features-header">
+          <span class="field-label">Card Fields &amp; Workspace Features</span>
+          <div class="preset-row">
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="applyFeaturePreset('full')"
+              data-testid="preset-full"
+            >
+              Full Project
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="applyFeaturePreset('simple')"
+              data-testid="preset-simple"
+            >
+              Simple Tasks
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="applyFeaturePreset('chores')"
+              data-testid="preset-chores"
+            >
+              Household Chores
+            </button>
+          </div>
+        </div>
+        <div class="features-grid">
+          @for (item of featureFieldsList; track item.key) {
+            <mat-checkbox
+              [checked]="featureSettings()[item.key]"
+              (change)="toggleFeature(item.key, $event.checked)"
+              [attr.data-testid]="'feature-toggle-' + item.key"
+            >
+              {{ item.label }}
+            </mat-checkbox>
+          }
+        </div>
+      </section>
     </mat-dialog-content>
 
     <mat-dialog-actions align="end" class="dialog-actions">

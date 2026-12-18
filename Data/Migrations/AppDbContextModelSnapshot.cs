@@ -57,6 +57,10 @@ namespace App.Data.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
+                    b.Property<string>("FeatureSettingsJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<string>("Icon")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -561,6 +565,10 @@ namespace App.Data.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<string>("FeatureSettingsJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<string>("Icon")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -713,6 +721,9 @@ namespace App.Data.Migrations
                     b.Property<bool>("IsArchived")
                         .HasColumnType("bit");
 
+                    b.Property<DateTimeOffset?>("LastRequeuedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("ModifiedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -720,6 +731,9 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset?>("NextRequeueAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid?>("ParentCardId")
                         .HasColumnType("uniqueidentifier");
@@ -731,6 +745,25 @@ namespace App.Data.Migrations
 
                     b.Property<int>("Priority")
                         .HasColumnType("int");
+
+                    b.Property<int>("RecurrenceFrequency")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecurrenceIntervalDays")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(7);
+
+                    b.Property<int>("RecurrenceMode")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("RecurrenceResetChecklists")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<Guid?>("RecurrenceTargetColumnId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset?>("StartDate")
                         .HasColumnType("datetimeoffset");
@@ -755,6 +788,8 @@ namespace App.Data.Migrations
                     b.HasIndex("ColumnId");
 
                     b.HasIndex("DueDate");
+
+                    b.HasIndex("NextRequeueAt");
 
                     b.HasIndex("ParentCardId");
 

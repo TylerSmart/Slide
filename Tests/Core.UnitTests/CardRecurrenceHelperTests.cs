@@ -1,0 +1,176 @@
+using App.Core.Boards;
+using App.Core.Cards;
+
+namespace App.Core.UnitTests;
+
+[TestClass]
+public sealed class CardRecurrenceHelperTests
+{
+    [TestMethod]
+    public void NormalizeIntervalDays_NormalizesFixedAndCustomFrequencies()
+    {
+        Assert.AreEqual(
+            1,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.Daily, 99)
+        );
+        Assert.AreEqual(
+            7,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.Weekly, 2)
+        );
+        Assert.AreEqual(
+            14,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.Biweekly, 3)
+        );
+        Assert.AreEqual(
+            30,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.Monthly, 10)
+        );
+        Assert.AreEqual(
+            1,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.CustomDays, 0)
+        );
+        Assert.AreEqual(
+            3650,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.CustomDays, 9999)
+        );
+        Assert.AreEqual(
+            10,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.CustomDays, 10)
+        );
+        Assert.AreEqual(
+            7,
+            CardRecurrenceHelper.NormalizeIntervalDays(CardRecurrenceFrequency.None, 3)
+        );
+    }
+
+    [TestMethod]
+    public void CalculateNextRequeueAt_ComputesExpectedDatesAcrossFrequencies()
+    {
+        var start = new DateTimeOffset(2026, 1, 15, 9, 30, 0, TimeSpan.Zero);
+
+        Assert.IsNull(
+            CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.None, 7, start)
+        );
+        Assert.AreEqual(
+            start.AddDays(1),
+            CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Daily, 7, start)
+        );
+        Assert.AreEqual(
+            start.AddDays(7),
+            CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Weekly, 7, start)
+        );
+        Assert.AreEqual(
+            start.AddDays(14),
+            CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Biweekly, 7, start)
+        );
+        Assert.AreEqual(
+            start.AddMonths(1),
+            CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Monthly, 7, start)
+        );
+        Assert.AreEqual(
+            start.AddDays(5),
+            CardRecurrenceHelper.CalculateNextRequeueAt(
+                CardRecurrenceFrequency.CustomDays,
+                5,
+                start
+            )
+        );
+        Assert.AreEqual(
+            start.AddDays(1),
+            CardRecurrenceHelper.CalculateNextRequeueAt(
+                CardRecurrenceFrequency.CustomDays,
+                0,
+                start
+            )
+        );
+    }
+
+    [TestMethod]
+    public void AdvanceSchedulePast_SkipsOverdueStepsCleanly()
+    {
+        var anchor = new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 1, 20, 12, 0, 0, TimeSpan.Zero);
+
+        var next = CardRecurrenceHelper.AdvanceSchedulePast(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            anchor,
+            now
+        );
+
+        // Jan 1 + 7 = Jan 8, +7 = Jan 15, +7 = Jan 22 (> Jan 20)
+        Assert.AreEqual(new DateTimeOffset(2026, 1, 22, 8, 0, 0, TimeSpan.Zero), next);
+        Assert.IsNull(
+            CardRecurrenceHelper.AdvanceSchedulePast(CardRecurrenceFrequency.None, 7, anchor, now)
+        );
+    }
+
+    [TestMethod]
+    public void FormatCadenceLabel_ReturnsReadableLabels()
+    {
+        Assert.AreEqual(
+            "One-time",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.None, 7)
+        );
+        Assert.AreEqual(
+            "Daily",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.Daily, 7)
+        );
+        Assert.AreEqual(
+            "Weekly",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.Weekly, 7)
+        );
+        Assert.AreEqual(
+            "Every 2 weeks",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.Biweekly, 7)
+        );
+        Assert.AreEqual(
+            "Monthly",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.Monthly, 7)
+        );
+        Assert.AreEqual(
+            "Daily",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.CustomDays, 1)
+        );
+        Assert.AreEqual(
+            "Every 4 days",
+            CardRecurrenceHelper.FormatCadenceLabel(CardRecurrenceFrequency.CustomDays, 4)
+        );
+    }
+
+    [TestMethod]
+    public void BoardFeatureSettingsSerializer_RoundTripsAndFallsBackSafely()
+    {
+        Assert.IsNull(BoardFeatureSettingsSerializer.Serialize(null));
+        Assert.AreEqual(
+            BoardFeatureSettingsDto.FullDefault,
+            BoardFeatureSettingsSerializer.Deserialize(null)
+        );
+        Assert.AreEqual(
+            BoardFeatureSettingsDto.FullDefault,
+            BoardFeatureSettingsSerializer.Deserialize("   ")
+        );
+        Assert.AreEqual(
+            BoardFeatureSettingsDto.FullDefault,
+            BoardFeatureSettingsSerializer.Deserialize("{not-valid-json")
+        );
+
+        var choresJson = BoardFeatureSettingsSerializer.Serialize(
+            BoardFeatureSettingsDto.MinimalChores
+        );
+        Assert.IsNotNull(choresJson);
+        Assert.AreEqual(
+            BoardFeatureSettingsDto.MinimalChores,
+            BoardFeatureSettingsSerializer.Deserialize(choresJson)
+        );
+
+        var fullJson = BoardFeatureSettingsSerializer.Serialize(
+            BoardFeatureSettingsDto.FullDefault
+        );
+        Assert.IsNotNull(fullJson);
+        Assert.AreEqual(
+            BoardFeatureSettingsDto.FullDefault,
+            BoardFeatureSettingsSerializer.Deserialize(fullJson)
+        );
+    }
+}

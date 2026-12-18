@@ -53,7 +53,8 @@ public sealed record BoardSummaryDto(
     int OverdueCardCount,
     int ColumnCount,
     DateTimeOffset UpdatedAt,
-    int SubBoardCount = 1
+    int SubBoardCount = 1,
+    BoardFeatureSettingsDto? FeatureSettings = null
 );
 
 public sealed record BoardColumnDto(
@@ -109,7 +110,8 @@ public sealed record BoardDetailDto(
     IReadOnlyList<BoardCustomFieldDto> CustomFields,
     IReadOnlyList<SavedBoardViewDto> SavedViews,
     IReadOnlyList<WorkItemTypeDto>? WorkItemTypes = null,
-    IReadOnlyList<ProjectBoardDto>? ProjectBoards = null
+    IReadOnlyList<ProjectBoardDto>? ProjectBoards = null,
+    BoardFeatureSettingsDto? FeatureSettings = null
 );
 
 public sealed record FocusCardPreviewDto(
@@ -141,7 +143,8 @@ public sealed record CreateBoardRequest(
     [MaxLength(500)] string? BackgroundValue = null,
     CardDensity DefaultCardDensity = CardDensity.Comfortable,
     Guid? FolderId = null,
-    bool CreateDefaultColumns = true
+    bool CreateDefaultColumns = true,
+    BoardFeatureSettingsDto? FeatureSettings = null
 );
 
 public sealed record UpdateBoardRequest(
@@ -152,7 +155,8 @@ public sealed record UpdateBoardRequest(
     [MaxLength(32)] string? AccentColor = null,
     BoardBackgroundType BackgroundType = BoardBackgroundType.Default,
     [MaxLength(500)] string? BackgroundValue = null,
-    CardDensity DefaultCardDensity = CardDensity.Comfortable
+    CardDensity DefaultCardDensity = CardDensity.Comfortable,
+    BoardFeatureSettingsDto? FeatureSettings = null
 );
 
 public sealed record UpdateBoardMembershipPreferencesRequest(

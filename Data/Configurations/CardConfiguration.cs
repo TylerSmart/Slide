@@ -19,6 +19,8 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
         builder.Property(c => c.Position).IsRequired().HasMaxLength(128);
         builder.Property(c => c.StoryPoints).HasPrecision(6, 2);
         builder.Property(c => c.CoverColor).HasMaxLength(32);
+        builder.Property(c => c.RecurrenceIntervalDays).HasDefaultValue(7);
+        builder.Property(c => c.RecurrenceResetChecklists).HasDefaultValue(true);
         builder.Property(c => c.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(c => c.ModifiedBy).IsRequired().HasMaxLength(256);
 
@@ -34,6 +36,7 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
         builder.HasIndex(c => c.DueDate);
         builder.HasIndex(c => c.WorkItemTypeId);
         builder.HasIndex(c => c.ParentCardId);
+        builder.HasIndex(c => c.NextRequeueAt);
 
         builder
             .HasOne(c => c.Board)

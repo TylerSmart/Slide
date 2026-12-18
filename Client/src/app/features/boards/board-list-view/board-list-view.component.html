@@ -37,7 +37,7 @@
         <th mat-header-cell *matHeaderCellDef mat-sort-header="cardKey" class="col-key">Key</th>
         <td mat-cell *matCellDef="let card" class="col-key">
           <div class="list-key-cell">
-            @if (card.workItemTypeIcon) {
+            @if (features().workItemTypes && card.workItemTypeIcon) {
               <mat-icon
                 class="list-type-icon"
                 [style.color]="card.workItemTypeColor || '#2563eb'"
@@ -57,7 +57,7 @@
         <th mat-header-cell *matHeaderCellDef mat-sort-header="title" class="col-title">Title</th>
         <td mat-cell *matCellDef="let card" class="col-title">
           <div class="title-cell-inner">
-            @if (card.parentCardKey) {
+            @if (features().hierarchy && card.parentCardKey) {
               <span class="list-epic-pill" [style.--epic-color]="card.parentCardColor || '#9333ea'">
                 {{ card.parentCardKey }}
               </span>
@@ -124,6 +124,20 @@
             </span>
           } @else {
             <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="recurrence">
+        <th mat-header-cell *matHeaderCellDef class="col-recurrence">Repeat</th>
+        <td mat-cell *matCellDef="let card" class="col-recurrence">
+          @if (cardRecurrenceLabel(card); as label) {
+            <span class="list-recurrence-badge" data-testid="list-recurrence-badge">
+              <mat-icon aria-hidden="true">autorenew</mat-icon>
+              <span>{{ label }}</span>
+            </span>
+          } @else {
+            <span class="muted">One-time</span>
           }
         </td>
       </ng-container>

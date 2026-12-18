@@ -924,6 +924,54 @@ textarea,
   color: var(--mat-sys-on-surface-variant);
 }
 
+.quick-add-extra-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.quick-add-notes-toggle {
+  align-self: flex-start;
+  --mat-button-text-container-height: 28px;
+  --mat-button-text-horizontal-padding: 6px;
+  font-size: 0.78rem;
+}
+
+.quick-add-recurrence-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.quick-add-recurrence-field {
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.quick-add-interval-field {
+  width: 78px;
+  flex-shrink: 0;
+}
+
+.meta-badge.is-recurring,
+.list-recurrence-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.08rem 0.44rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mat-sys-primary-container) 70%, transparent);
+  color: var(--mat-sys-on-primary-container);
+  font-size: 0.7rem;
+  font-weight: 650;
+
+  mat-icon {
+    font-size: 13px;
+    width: 13px;
+    height: 13px;
+  }
+}
+
 @media (max-width: 768px) {
   .cdk-overlay-container .cdk-overlay-pane .mat-mdc-snack-bar-container {
     margin-bottom: calc(6rem + env(safe-area-inset-bottom));
