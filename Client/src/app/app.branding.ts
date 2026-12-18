@@ -8,8 +8,8 @@
 export const APP_NAME = 'Slide';
 export const APP_STORAGE_PREFIX = 'slide';
 export const APP_BRAND_ICON = 'view_kanban';
-export const APP_BRAND_MARK_SRC: string | null = null;
-export const APP_BRAND_MARK_LIGHT_SRC: string | null = null;
+export const APP_BRAND_MARK_SRC: string | null = 'branding/mark-current-color.svg';
+export const APP_BRAND_MARK_LIGHT_SRC: string | null = 'branding/mark-mono-black.svg';
 export const APP_LOGIN_SUBTITLE = 'Sign in to manage your Kanban boards and workflow';
 export const APP_REGISTER_SUBTITLE = 'Create an account to get started with Slide';
 export const APP_PWA_SUBTITLE = 'Add to your Home Screen for quick, full-screen access';

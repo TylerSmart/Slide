@@ -1,8 +1,17 @@
 <div class="public-shell">
   <header class="public-topbar">
     <div class="brand-group">
-      <span class="brand-icon-wrap" aria-hidden="true">
-        <mat-icon>{{ brandIcon }}</mat-icon>
+      <span
+        class="brand-icon-wrap"
+        [class.has-svg-mark]="!!brandMarkSrc"
+        [style.--brand-mark-url]="brandMarkSrc ? 'url(' + brandMarkSrc + ')' : null"
+        aria-hidden="true"
+      >
+        @if (brandMarkSrc) {
+          <img [src]="brandMarkSrc" alt="" class="brand-icon" />
+        } @else {
+          <mat-icon>{{ brandIcon }}</mat-icon>
+        }
       </span>
       <span class="brand-name">{{ brandName }}</span>
       <span class="read-only-pill">Read-Only</span>

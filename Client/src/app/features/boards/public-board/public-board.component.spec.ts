@@ -11,6 +11,7 @@ import {
 } from '../../../core/models/board.models';
 import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardSharingService } from '../../../core/services/board-sharing/board-sharing.service';
+import { APP_BRAND_ICON, APP_BRAND_MARK_SRC } from '../../../app.branding';
 import { ThemeService } from '../../../core/services/theme/theme.service';
 import { PublicBoardComponent } from './public-board.component';
 
@@ -151,5 +152,19 @@ describe('PublicBoardComponent', () => {
     const modal = fixture.nativeElement.querySelector('[data-testid="public-card-modal"]');
     expect(modal).toBeTruthy();
     expect(modal?.textContent).toContain('Ship Collaboration');
+  });
+
+  it('renders configured brand mark SVG with CSS mask container or icon fallback', () => {
+    if (APP_BRAND_MARK_SRC) {
+      const wrap = fixture.nativeElement.querySelector('.brand-icon-wrap.has-svg-mark');
+      const brandImg = fixture.nativeElement.querySelector(
+        '.brand-icon-wrap img.brand-icon',
+      ) as HTMLImageElement | null;
+      expect(wrap).toBeTruthy();
+      expect(brandImg?.getAttribute('src')).toBe(APP_BRAND_MARK_SRC);
+    } else {
+      const brandIcon = fixture.nativeElement.querySelector('.brand-icon-wrap mat-icon');
+      expect(brandIcon?.textContent?.trim()).toBe(APP_BRAND_ICON);
+    }
   });
 });
