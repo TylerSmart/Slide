@@ -488,71 +488,46 @@
 
   .mobile-column-tabs {
     display: flex;
-    align-items: center;
-    gap: 0.68rem;
-    overflow-x: auto;
-    padding: 0 0.1rem;
     max-width: 100%;
-    border-bottom: 1px solid var(--mat-sys-outline-variant);
-    scrollbar-width: none;
+    --mat-tab-container-height: 36px;
+    --mat-tab-label-text-size: 0.78rem;
 
-    &::-webkit-scrollbar {
-      display: none;
+    .mdc-tab {
+      min-width: 0;
+      padding-inline: 8px;
+    }
+
+    .mat-mdc-tab-link-container {
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
     }
   }
 
-  .mobile-column-tab {
-    position: relative;
+  .tab-label-inner {
     display: inline-flex;
     align-items: center;
-    gap: 0.28rem;
-    padding: 0.45rem 0.1rem 0.56rem;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    color: var(--mat-sys-on-surface-variant);
-    font: inherit;
-    font-size: 0.81rem;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-
-    &::after {
-      content: '';
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: -1px;
-      height: 2.5px;
-      border-radius: 2px 2px 0 0;
-      background: transparent;
-    }
-
-    &.active {
-      color: var(--mat-sys-primary);
-      font-weight: 700;
-
-      &::after {
-        background: var(--mat-sys-primary);
-      }
-    }
+    gap: 0.22rem;
   }
 
   .tab-count {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 19px;
-    height: 19px;
-    padding: 0 0.35rem;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 0.28rem;
     border-radius: 999px;
     background: var(--mat-sys-surface-container-high);
     color: var(--mat-sys-on-surface-variant);
-    font-size: 0.72rem;
+    font-size: 0.68rem;
     font-weight: 700;
   }
 
-  .mobile-column-tab.active .tab-count {
+  .mobile-column-tab.mdc-tab--active .tab-count {
     background: var(--mat-sys-primary-container);
     color: var(--mat-sys-on-primary-container);
   }

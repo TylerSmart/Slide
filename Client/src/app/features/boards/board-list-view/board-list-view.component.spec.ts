@@ -122,9 +122,15 @@ describe('BoardListViewComponent', () => {
 
     const prioSelect = fixture.nativeElement.querySelector(
       '[data-testid="list-priority-select"]',
-    ) as HTMLSelectElement;
-    prioSelect.value = String(CardPriorities.Urgent);
-    prioSelect.dispatchEvent(new Event('change'));
+    ) as HTMLElement;
+    prioSelect.click();
+    fixture.detectChanges();
+
+    const urgentOpt = Array.from(document.querySelectorAll('mat-option')).find((opt) =>
+      opt.textContent?.includes('Urgent'),
+    ) as HTMLElement;
+    urgentOpt.click();
+    fixture.detectChanges();
 
     expect(spy).toHaveBeenCalledWith({
       card: mockCard,

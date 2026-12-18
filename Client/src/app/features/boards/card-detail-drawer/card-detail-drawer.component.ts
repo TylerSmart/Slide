@@ -14,6 +14,8 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatChipsModule } from '@angular/material/chips';
+import { MatRippleModule } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -85,10 +87,12 @@ interface CustomFieldDraft {
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
+    MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
+    MatRippleModule,
     MatSelectModule,
     MatTooltipModule,
   ],
@@ -366,21 +370,43 @@ export class CardDetailDrawerComponent {
   }
 
   protected toggleLabel(labelId: string): void {
+    this.setLabelSelected(labelId, !this.selectedLabelIds().includes(labelId));
+  }
+
+  protected setLabelSelected(labelId: string, selected: boolean): void {
     if (!this.canEdit()) {
       return;
     }
-    this.selectedLabelIds.update((ids) =>
-      ids.includes(labelId) ? ids.filter((id) => id !== labelId) : [...ids, labelId],
-    );
+    this.selectedLabelIds.update((ids) => {
+      const exists = ids.includes(labelId);
+      if (selected && !exists) {
+        return [...ids, labelId];
+      }
+      if (!selected && exists) {
+        return ids.filter((id) => id !== labelId);
+      }
+      return ids;
+    });
   }
 
   protected toggleAssignee(userId: string): void {
+    this.setAssigneeSelected(userId, !this.selectedAssigneeIds().includes(userId));
+  }
+
+  protected setAssigneeSelected(userId: string, selected: boolean): void {
     if (!this.canEdit()) {
       return;
     }
-    this.selectedAssigneeIds.update((ids) =>
-      ids.includes(userId) ? ids.filter((id) => id !== userId) : [...ids, userId],
-    );
+    this.selectedAssigneeIds.update((ids) => {
+      const exists = ids.includes(userId);
+      if (selected && !exists) {
+        return [...ids, userId];
+      }
+      if (!selected && exists) {
+        return ids.filter((id) => id !== userId);
+      }
+      return ids;
+    });
   }
 
   protected selectCoverColor(color: string): void {

@@ -17,6 +17,7 @@
         @for (tpl of builtInTemplates(); track tpl.templateKey) {
           <button
             type="button"
+            matRipple
             class="template-card"
             [class.selected]="selectedTemplateKey() === tpl.templateKey"
             (click)="selectTemplate(tpl)"
@@ -48,6 +49,7 @@
             <div class="custom-tpl-wrap">
               <button
                 type="button"
+                matRipple
                 class="template-card"
                 [class.selected]="selectedTemplateKey() === tpl.templateKey"
                 (click)="selectTemplate(tpl)"

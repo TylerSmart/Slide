@@ -63,6 +63,7 @@
           @for (color of colorOptions; track color) {
             <button
               type="button"
+              matRipple
               class="color-swatch"
               [style.background-color]="color"
               [class.selected]="form.controls.color.value === color"

@@ -133,9 +133,10 @@ describe('BoardsHubComponent', () => {
 
     input.value = '';
     input.dispatchEvent(new Event('input'));
-    (
-      fixture.nativeElement.querySelector('[data-testid="filter-shared-btn"]') as HTMLButtonElement
-    ).click();
+    const sharedBtn = fixture.nativeElement.querySelector(
+      '[data-testid="filter-shared-btn"]',
+    ) as HTMLElement;
+    (sharedBtn.querySelector('button') ?? sharedBtn).click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('[data-testid="board-card"]').length).toBe(0);
   });

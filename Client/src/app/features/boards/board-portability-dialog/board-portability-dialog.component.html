@@ -55,15 +55,24 @@
       <mat-tab label="CSV Import">
         <div class="tab-body" data-testid="tab-csv-import">
           <div class="upload-bar">
-            <label class="file-picker-label">
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                (change)="onCsvFileSelected($event)"
-                data-testid="csv-file-input"
-              />
-              <span>Load .csv file or paste CSV below</span>
-            </label>
+            <input
+              #csvFileInput
+              type="file"
+              accept=".csv,text/csv"
+              class="sr-file-input"
+              (change)="onCsvFileSelected($event)"
+              data-testid="csv-file-input"
+            />
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="csvFileInput.click()"
+              data-testid="csv-file-picker-btn"
+            >
+              <mat-icon>upload_file</mat-icon>
+              <span>{{ selectedCsvFileName() || 'Choose .csv file' }}</span>
+            </button>
+            <span class="upload-hint">or paste CSV below</span>
           </div>
 
           <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-field">

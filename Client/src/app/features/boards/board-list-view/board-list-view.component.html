@@ -122,67 +122,85 @@
               </td>
               <td>
                 @if (canEdit()) {
-                  <select
-                    class="inline-select"
-                    [value]="card.columnId"
-                    (change)="onColumnSelect(card, $any($event.target).value)"
-                    [attr.aria-label]="'Column for ' + card.cardKey"
-                    data-testid="list-col-select"
+                  <mat-form-field
+                    appearance="outline"
+                    class="inline-mat-field select-field compact-mat-field"
+                    subscriptSizing="dynamic"
                   >
-                    @for (col of orderedColumns(); track col.id) {
-                      <option [value]="col.id" [selected]="col.id === card.columnId">
-                        {{ col.title }}
-                      </option>
-                    }
-                  </select>
+                    <mat-select
+                      [value]="card.columnId"
+                      (selectionChange)="onColumnSelect(card, $event.value)"
+                      [attr.aria-label]="'Column for ' + card.cardKey"
+                      data-testid="list-col-select"
+                    >
+                      @for (col of orderedColumns(); track col.id) {
+                        <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
                 } @else {
                   <span>{{ columnTitle(card.columnId) }}</span>
                 }
               </td>
               <td>
                 @if (canEdit()) {
-                  <select
-                    class="inline-select"
-                    [value]="card.priority"
-                    (change)="onPrioritySelect(card, $any($event.target).value)"
-                    [attr.aria-label]="'Priority for ' + card.cardKey"
-                    data-testid="list-priority-select"
+                  <mat-form-field
+                    appearance="outline"
+                    class="inline-mat-field select-field compact-mat-field"
+                    subscriptSizing="dynamic"
                   >
-                    @for (opt of priorityOptions; track opt.value) {
-                      <option [value]="opt.value" [selected]="opt.value === card.priority">
-                        {{ opt.label }}
-                      </option>
-                    }
-                  </select>
+                    <mat-select
+                      [value]="card.priority"
+                      (selectionChange)="onPrioritySelect(card, $event.value)"
+                      [attr.aria-label]="'Priority for ' + card.cardKey"
+                      data-testid="list-priority-select"
+                    >
+                      @for (opt of priorityOptions; track opt.value) {
+                        <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
                 } @else {
                   <span>{{ priorityOptions[card.priority].label }}</span>
                 }
               </td>
               <td>
                 @if (canEdit()) {
-                  <input
-                    type="date"
-                    class="inline-input"
-                    [value]="toDateInputValue(card.dueDate)"
-                    (change)="onDueDateChange(card, $any($event.target).value)"
-                    [attr.aria-label]="'Due date for ' + card.cardKey"
-                    data-testid="list-due-input"
-                  />
+                  <mat-form-field
+                    appearance="outline"
+                    class="inline-mat-field date-field compact-mat-field"
+                    subscriptSizing="dynamic"
+                  >
+                    <input
+                      matInput
+                      type="date"
+                      [value]="toDateInputValue(card.dueDate)"
+                      (change)="onDueDateChange(card, $any($event.target).value)"
+                      [attr.aria-label]="'Due date for ' + card.cardKey"
+                      data-testid="list-due-input"
+                    />
+                  </mat-form-field>
                 } @else {
                   <span>{{ card.dueDate ? (card.dueDate | date: 'MMM d, y') : '—' }}</span>
                 }
               </td>
               <td>
                 @if (canEdit()) {
-                  <input
-                    type="number"
-                    class="inline-input pts-input"
-                    min="0"
-                    max="9999"
-                    [value]="card.storyPoints ?? ''"
-                    (change)="onStoryPointsChange(card, $any($event.target).value)"
-                    [attr.aria-label]="'Story points for ' + card.cardKey"
-                  />
+                  <mat-form-field
+                    appearance="outline"
+                    class="inline-mat-field pts-field compact-mat-field"
+                    subscriptSizing="dynamic"
+                  >
+                    <input
+                      matInput
+                      type="number"
+                      min="0"
+                      max="9999"
+                      [value]="card.storyPoints ?? ''"
+                      (change)="onStoryPointsChange(card, $any($event.target).value)"
+                      [attr.aria-label]="'Story points for ' + card.cardKey"
+                    />
+                  </mat-form-field>
                 } @else {
                   <span>{{ card.storyPoints ?? '—' }}</span>
                 }

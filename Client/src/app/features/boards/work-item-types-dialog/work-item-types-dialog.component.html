@@ -23,269 +23,267 @@
   </div>
 
   <mat-dialog-content class="dialog-content wit-content">
-    <div class="wit-tabs" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        class="wit-tab"
-        [class.active]="activeTab() === 'types'"
-        (click)="activeTab.set('types')"
-      >
-        Work Item Types ({{ types().length }})
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="wit-tab"
-        [class.active]="activeTab() === 'statuses'"
-        (click)="activeTab.set('statuses')"
-      >
-        Workflow Statuses ({{ statuses().length }})
-      </button>
-    </div>
-
     @if (errorMessage()) {
       <div class="error-banner" role="alert">{{ errorMessage() }}</div>
     }
 
-    @if (activeTab() === 'types') {
-      <div class="wit-grid">
-        <div class="wit-list-pane">
-          <div class="pane-head">
-            <span class="pane-label">Project Types</span>
-            @if (canManage) {
-              <button
-                mat-stroked-button
-                type="button"
-                class="compact-btn"
-                (click)="startCreateNew()"
-                data-testid="wit-new-btn"
-              >
-                <mat-icon>add</mat-icon>
-                <span>New Type</span>
-              </button>
-            }
-          </div>
-
-          <div class="wit-list">
-            @for (wit of types(); track wit.id) {
-              <button
-                type="button"
-                class="wit-row"
-                [class.selected]="!isCreating() && editingTypeId() === wit.id"
-                (click)="selectType(wit)"
-                data-testid="wit-row"
-              >
-                <span class="wit-icon-pill" [style.background-color]="wit.color" aria-hidden="true">
-                  <mat-icon>{{ wit.icon }}</mat-icon>
-                </span>
-                <span class="wit-row-meta">
-                  <span class="wit-row-name">{{ wit.name }}</span>
-                  <span class="wit-row-sub">
-                    {{ wit.hierarchyLevel >= 1 ? 'Epic / Parent' : 'Standard' }} ·
-                    {{
-                      wit.allowedStatusIds.length === 0
-                        ? 'All statuses'
-                        : wit.allowedStatusIds.length + ' statuses'
-                    }}
-                  </span>
-                </span>
-                @if (wit.isDefault) {
-                  <span class="default-tag">Default</span>
-                }
-              </button>
-            }
-          </div>
-        </div>
-
-        <form class="wit-editor-pane" [formGroup]="form" (ngSubmit)="saveType()">
-          <h3 class="editor-heading">
-            {{ isCreating() ? 'Create Work Item Type' : 'Configure Work Item Type' }}
-          </h3>
-
-          <div class="two-col">
-            <mat-form-field appearance="outline" class="grow-field">
-              <mat-label>Type name</mat-label>
-              <input
-                matInput
-                formControlName="name"
-                placeholder="e.g. Incident, Release, Spike"
-                [readonly]="!canManage"
-                data-testid="wit-name-input"
-              />
-              @if (form.controls.name.hasError('required') && form.controls.name.touched) {
-                <mat-error>Name is required.</mat-error>
-              }
-            </mat-form-field>
-
-            <mat-form-field appearance="outline" class="hierarchy-field">
-              <mat-label>Hierarchy</mat-label>
-              <mat-select
-                formControlName="hierarchyLevel"
-                [disabled]="!canManage"
-                data-testid="wit-hierarchy-select"
-              >
-                <mat-option [value]="0">Standard (Story / Task / Bug)</mat-option>
-                <mat-option [value]="1">Epic (Parent Container)</mat-option>
-              </mat-select>
-            </mat-form-field>
-          </div>
-
-          <mat-form-field appearance="outline" class="full-width">
-            <mat-label>Description</mat-label>
-            <textarea
-              matInput
-              rows="2"
-              formControlName="description"
-              placeholder="When your team uses this work item type"
-              [readonly]="!canManage"
-            ></textarea>
-          </mat-form-field>
-
-          <div class="picker-row">
-            <div class="picker-group">
-              <span class="field-label">Icon</span>
-              <div class="icon-grid">
-                @for (icon of iconOptions; track icon) {
+    <mat-tab-group
+      class="wit-tab-group compact-mat-tabs"
+      animationDuration="0ms"
+      [selectedIndex]="activeTab() === 'types' ? 0 : 1"
+      (selectedIndexChange)="activeTab.set($event === 0 ? 'types' : 'statuses')"
+    >
+      <mat-tab [label]="'Work Item Types (' + types().length + ')'">
+        <div class="wit-tab-panel-body">
+          <div class="wit-grid">
+            <div class="wit-list-pane">
+              <div class="pane-head">
+                <span class="pane-label">Project Types</span>
+                @if (canManage) {
                   <button
+                    mat-stroked-button
                     type="button"
-                    class="icon-choice"
-                    [disabled]="!canManage"
-                    [class.selected]="form.controls.icon.value === icon"
-                    (click)="form.controls.icon.setValue(icon)"
+                    class="compact-btn"
+                    (click)="startCreateNew()"
+                    data-testid="wit-new-btn"
                   >
-                    <mat-icon>{{ icon }}</mat-icon>
+                    <mat-icon>add</mat-icon>
+                    <span>New Type</span>
                   </button>
                 }
               </div>
-            </div>
 
-            <div class="picker-group">
-              <span class="field-label">Color</span>
-              <div class="swatch-row">
-                @for (color of colorOptions; track color) {
+              <div class="wit-list">
+                @for (wit of types(); track wit.id) {
                   <button
                     type="button"
-                    class="color-swatch"
-                    [disabled]="!canManage"
-                    [style.background-color]="color"
-                    [class.selected]="form.controls.color.value === color"
-                    (click)="form.controls.color.setValue(color)"
+                    matRipple
+                    class="wit-row"
+                    [class.selected]="!isCreating() && editingTypeId() === wit.id"
+                    (click)="selectType(wit)"
+                    data-testid="wit-row"
                   >
-                    @if (form.controls.color.value === color) {
-                      <mat-icon>check</mat-icon>
+                    <span
+                      class="wit-icon-pill"
+                      [style.background-color]="wit.color"
+                      aria-hidden="true"
+                    >
+                      <mat-icon>{{ wit.icon }}</mat-icon>
+                    </span>
+                    <span class="wit-row-meta">
+                      <span class="wit-row-name">{{ wit.name }}</span>
+                      <span class="wit-row-sub">
+                        {{ wit.hierarchyLevel >= 1 ? 'Epic / Parent' : 'Standard' }} ·
+                        {{
+                          wit.allowedStatusIds.length === 0
+                            ? 'All statuses'
+                            : wit.allowedStatusIds.length + ' statuses'
+                        }}
+                      </span>
+                    </span>
+                    @if (wit.isDefault) {
+                      <span class="default-tag">Default</span>
                     }
                   </button>
                 }
               </div>
             </div>
-          </div>
 
-          <div class="status-rules-box">
-            <div class="status-rules-header">
-              <span class="field-label">Allowed Workflow Statuses</span>
-              <span class="rules-hint">
-                Uncheck statuses to restrict where this type can be created or transitioned.
-              </span>
-            </div>
-            <div class="status-checkbox-grid">
-              @for (status of statuses(); track status.id) {
-                <mat-checkbox
-                  [checked]="isStatusAllowed(status.id)"
-                  [disabled]="!canManage"
-                  (change)="toggleStatus(status.id, $event.checked)"
-                  data-testid="wit-status-checkbox"
-                  [attr.data-status-title]="status.title"
-                >
-                  {{ status.title }}
-                </mat-checkbox>
+            <form class="wit-editor-pane" [formGroup]="form" (ngSubmit)="saveType()">
+              <h3 class="editor-heading">
+                {{ isCreating() ? 'Create Work Item Type' : 'Configure Work Item Type' }}
+              </h3>
+
+              <div class="two-col">
+                <mat-form-field appearance="outline" class="grow-field">
+                  <mat-label>Type name</mat-label>
+                  <input
+                    matInput
+                    formControlName="name"
+                    placeholder="e.g. Incident, Release, Spike"
+                    [readonly]="!canManage"
+                    data-testid="wit-name-input"
+                  />
+                  @if (form.controls.name.hasError('required') && form.controls.name.touched) {
+                    <mat-error>Name is required.</mat-error>
+                  }
+                </mat-form-field>
+
+                <mat-form-field appearance="outline" class="hierarchy-field">
+                  <mat-label>Hierarchy</mat-label>
+                  <mat-select formControlName="hierarchyLevel" data-testid="wit-hierarchy-select">
+                    <mat-option [value]="0">Standard (Story / Task / Bug)</mat-option>
+                    <mat-option [value]="1">Epic (Parent Container)</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              </div>
+
+              <mat-form-field appearance="outline" class="full-width">
+                <mat-label>Description</mat-label>
+                <textarea
+                  matInput
+                  rows="2"
+                  formControlName="description"
+                  placeholder="When your team uses this work item type"
+                  [readonly]="!canManage"
+                ></textarea>
+              </mat-form-field>
+
+              <div class="picker-row">
+                <div class="picker-group">
+                  <span class="field-label">Icon</span>
+                  <div class="icon-grid">
+                    @for (icon of iconOptions; track icon) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        class="compact-icon-btn icon-choice"
+                        [disabled]="!canManage"
+                        [class.selected]="form.controls.icon.value === icon"
+                        (click)="form.controls.icon.setValue(icon)"
+                      >
+                        <mat-icon>{{ icon }}</mat-icon>
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                <div class="picker-group">
+                  <span class="field-label">Color</span>
+                  <div class="swatch-row">
+                    @for (color of colorOptions; track color) {
+                      <button
+                        type="button"
+                        matRipple
+                        [matRippleDisabled]="!canManage"
+                        class="color-swatch"
+                        [disabled]="!canManage"
+                        [style.background-color]="color"
+                        [class.selected]="form.controls.color.value === color"
+                        (click)="form.controls.color.setValue(color)"
+                      >
+                        @if (form.controls.color.value === color) {
+                          <mat-icon>check</mat-icon>
+                        }
+                      </button>
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <div class="status-rules-box">
+                <div class="status-rules-header">
+                  <span class="field-label">Allowed Workflow Statuses</span>
+                  <span class="rules-hint">
+                    Uncheck statuses to restrict where this type can be created or transitioned.
+                  </span>
+                </div>
+                <div class="status-checkbox-grid">
+                  @for (status of statuses(); track status.id) {
+                    <mat-checkbox
+                      [checked]="isStatusAllowed(status.id)"
+                      [disabled]="!canManage"
+                      (change)="toggleStatus(status.id, $event.checked)"
+                      data-testid="wit-status-checkbox"
+                      [attr.data-status-title]="status.title"
+                    >
+                      {{ status.title }}
+                    </mat-checkbox>
+                  }
+                </div>
+              </div>
+
+              @if (canManage) {
+                <div class="editor-footer">
+                  @if (!isCreating() && types().length > 1) {
+                    <button
+                      mat-button
+                      color="warn"
+                      type="button"
+                      [disabled]="saving()"
+                      (click)="deleteSelectedType()"
+                      data-testid="wit-delete-btn"
+                    >
+                      <mat-icon>delete</mat-icon>
+                      <span>Delete Type</span>
+                    </button>
+                  }
+                  <span class="spacer"></span>
+                  <button
+                    mat-flat-button
+                    color="primary"
+                    type="submit"
+                    [disabled]="saving()"
+                    data-testid="wit-save-btn"
+                  >
+                    {{ saving() ? 'Saving...' : isCreating() ? 'Create Type' : 'Save Changes' }}
+                  </button>
+                </div>
               }
-            </div>
+            </form>
           </div>
-
-          @if (canManage) {
-            <div class="editor-footer">
-              @if (!isCreating() && types().length > 1) {
-                <button
-                  mat-button
-                  color="warn"
-                  type="button"
-                  [disabled]="saving()"
-                  (click)="deleteSelectedType()"
-                  data-testid="wit-delete-btn"
-                >
-                  <mat-icon>delete</mat-icon>
-                  <span>Delete Type</span>
-                </button>
-              }
-              <span class="spacer"></span>
-              <button
-                mat-flat-button
-                color="primary"
-                type="submit"
-                [disabled]="saving()"
-                data-testid="wit-save-btn"
-              >
-                {{ saving() ? 'Saving...' : isCreating() ? 'Create Type' : 'Save Changes' }}
-              </button>
-            </div>
-          }
-        </form>
-      </div>
-    } @else {
-      <div class="statuses-tab">
-        <p class="rules-hint">
-          Project workflow statuses represent the canonical states shared across all boards in this
-          project. Map any combination of statuses into board columns.
-        </p>
-
-        <div class="statuses-list">
-          @for (status of statuses(); track status.id) {
-            <div class="status-row">
-              <span class="status-dot" [style.background-color]="status.color || '#2563eb'"></span>
-              <span class="status-title">{{ status.title }}</span>
-              <span class="stage-pill">{{ stageLabel(status.stage) }}</span>
-            </div>
-          }
         </div>
+      </mat-tab>
+      <mat-tab [label]="'Workflow Statuses (' + statuses().length + ')'">
+        <div class="wit-tab-panel-body">
+          <div class="statuses-tab">
+            <p class="rules-hint">
+              Project workflow statuses represent the canonical states shared across all boards in
+              this project. Map any combination of statuses into board columns.
+            </p>
 
-        @if (canManage) {
-          <div class="add-status-row">
-            <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
-              <mat-label>New workflow status</mat-label>
-              <input
-                matInput
-                [value]="newStatusTitle()"
-                (input)="newStatusTitle.set($any($event.target).value)"
-                placeholder="e.g. QA Verification"
-                data-testid="wit-new-status-input"
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="stage-field" subscriptSizing="dynamic">
-              <mat-label>Category</mat-label>
-              <mat-select
-                [value]="newStatusStage()"
-                (selectionChange)="newStatusStage.set($event.value)"
-              >
-                @for (stage of stageOptions; track stage.value) {
-                  <mat-option [value]="stage.value">{{ stage.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-            <button
-              mat-flat-button
-              color="primary"
-              type="button"
-              [disabled]="savingStatus() || !newStatusTitle().trim()"
-              (click)="addWorkflowStatus()"
-              data-testid="wit-add-status-btn"
-            >
-              Add Status
-            </button>
+            <div class="statuses-list">
+              @for (status of statuses(); track status.id) {
+                <div class="status-row">
+                  <span
+                    class="status-dot"
+                    [style.background-color]="status.color || '#2563eb'"
+                  ></span>
+                  <span class="status-title">{{ status.title }}</span>
+                  <span class="stage-pill">{{ stageLabel(status.stage) }}</span>
+                </div>
+              }
+            </div>
+
+            @if (canManage) {
+              <div class="add-status-row">
+                <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                  <mat-label>New workflow status</mat-label>
+                  <input
+                    matInput
+                    [value]="newStatusTitle()"
+                    (input)="newStatusTitle.set($any($event.target).value)"
+                    placeholder="e.g. QA Verification"
+                    data-testid="wit-new-status-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" class="stage-field" subscriptSizing="dynamic">
+                  <mat-label>Category</mat-label>
+                  <mat-select
+                    [value]="newStatusStage()"
+                    (selectionChange)="newStatusStage.set($event.value)"
+                  >
+                    @for (stage of stageOptions; track stage.value) {
+                      <mat-option [value]="stage.value">{{ stage.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  [disabled]="savingStatus() || !newStatusTitle().trim()"
+                  (click)="addWorkflowStatus()"
+                  data-testid="wit-add-status-btn"
+                >
+                  Add Status
+                </button>
+              </div>
+            }
           </div>
-        }
-      </div>
-    }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
   </mat-dialog-content>
 
   <mat-dialog-actions align="end" class="dialog-actions">

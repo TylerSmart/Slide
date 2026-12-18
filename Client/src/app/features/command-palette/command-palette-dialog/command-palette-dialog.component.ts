@@ -11,9 +11,13 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatRippleModule } from '@angular/material/core';
 import { MatDialogContent, MatDialogRef } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
 import { Subject, debounceTime, switchMap } from 'rxjs';
@@ -35,7 +39,16 @@ export type PaletteEntry =
 
 @Component({
   selector: 'app-command-palette-dialog',
-  imports: [MatButtonModule, MatDialogContent, MatIconModule, MatProgressSpinnerModule],
+  imports: [
+    MatButtonModule,
+    MatDialogContent,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressSpinnerModule,
+    MatRippleModule,
+    MatSelectModule,
+  ],
   templateUrl: './command-palette-dialog.component.html',
   styleUrl: './command-palette-dialog.component.scss',
 })

@@ -4,6 +4,8 @@ import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from 
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatChipsModule } from '@angular/material/chips';
+import { MatRippleModule } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -12,6 +14,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { debounceTime, fromEvent, switchMap } from 'rxjs';
@@ -132,12 +135,15 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     CdkDrag,
     MatButtonModule,
     MatCheckboxModule,
+    MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatMenuModule,
     MatProgressSpinnerModule,
+    MatRippleModule,
     MatSelectModule,
+    MatTabsModule,
     MatTooltipModule,
     CardDetailDrawerComponent,
     BoardListViewComponent,
@@ -951,6 +957,12 @@ export class BoardWorkspaceComponent implements OnInit {
         wit.allowedStatusIds.length === 0 ||
         wit.allowedStatusIds.some((sid) => colStatuses.has(sid)),
     );
+  }
+
+  protected selectedQuickAddWorkType(col: ProjectBoardColumnDto): WorkItemTypeDto | null {
+    const id = this.quickAddWorkTypeId();
+    const allowed = this.quickAddTypesForColumn(col);
+    return (id ? allowed.find((t) => t.id === id) : null) ?? allowed[0] ?? null;
   }
 
   protected openShareDialog(): void {

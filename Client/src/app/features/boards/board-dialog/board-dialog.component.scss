@@ -41,15 +41,10 @@
 }
 
 .icon-choice {
-  width: 38px;
-  height: 38px;
-  border-radius: 0.6rem;
+  --compact-btn-size: 38px;
   border: 1px solid var(--mat-sys-outline-variant);
   background: var(--mat-sys-surface-container-low);
   color: var(--mat-sys-on-surface);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
 
   &.selected {
     background: var(--mat-sys-primary-container);

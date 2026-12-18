@@ -30,15 +30,10 @@
 }
 
 .icon-choice {
-  width: 36px;
-  height: 36px;
-  border-radius: 0.5rem;
+  --compact-btn-size: 36px;
   border: 1px solid var(--mat-sys-outline-variant);
   background: var(--mat-sys-surface-container-low);
   color: var(--mat-sys-on-surface);
-  display: grid;
-  place-items: center;
-  cursor: pointer;
 
   &.selected {
     background: var(--mat-sys-primary-container);
@@ -78,33 +73,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-}
-
-.type-scope-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: 999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface);
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 550;
-  cursor: pointer;
-
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
-
-  &.selected {
-    background: color-mix(in srgb, var(--wit-color, var(--mat-sys-primary)) 16%, transparent);
-    border-color: var(--wit-color, var(--mat-sys-primary));
-    font-weight: 700;
-  }
 }
 
 .columns-builder-list {

@@ -46,15 +46,18 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
         var completedRow = listView
             .GetByTestId("list-view-row")
             .Filter(new() { HasText = "Completed Feature" });
-        var doneColId = await completedRow
-            .Locator("select[data-testid='list-col-select'] option", new() { HasText = "Done" })
-            .GetAttributeAsync("value");
-        Assert.IsFalse(string.IsNullOrEmpty(doneColId), "Expected Done column option value.");
+        await completedRow.GetByTestId("list-col-select").ClickAsync();
+        var doneOption = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Done" }
+        ).First;
+        await Expect(doneOption).ToBeVisibleAsync();
         await Page.RunAndWaitForResponseAsync(
-            () => completedRow.GetByTestId("list-col-select").SelectOptionAsync(doneColId!),
+            () => doneOption.ClickAsync(),
             resp => resp.Url.Contains("/move", StringComparison.OrdinalIgnoreCase) && resp.Ok
         );
-        await Expect(completedRow.GetByTestId("list-col-select")).ToHaveValueAsync(doneColId!);
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        await Expect(completedRow.GetByTestId("list-col-select")).ToContainTextAsync("Done");
 
         // Switch to Analytics View and assert charts + KPI cards render
         await Page.GetByTestId("view-mode-analytics").ClickAsync();

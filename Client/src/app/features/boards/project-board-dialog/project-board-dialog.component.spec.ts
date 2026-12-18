@@ -90,11 +90,10 @@ describe('ProjectBoardDialogComponent', () => {
     nameInput.value = 'Bug Triage';
     nameInput.dispatchEvent(new Event('input'));
 
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="sub-board-type-chip"][data-type-name="Bug"]',
-      ) as HTMLButtonElement
-    ).click();
+    const bugChip = fixture.nativeElement.querySelector(
+      '[data-testid="sub-board-type-chip"][data-type-name="Bug"]',
+    ) as HTMLElement;
+    (bugChip.querySelector<HTMLButtonElement>('button') ?? bugChip).click();
     fixture.detectChanges();
 
     (

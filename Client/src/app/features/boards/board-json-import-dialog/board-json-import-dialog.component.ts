@@ -10,6 +10,7 @@ import {
   MatDialogTitle,
 } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { apiErrorMessage } from '../../../core/api/api-error';
@@ -30,6 +31,7 @@ export interface BoardJsonImportDialogData {
     MatDialogActions,
     MatButtonModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatSelectModule,
   ],
@@ -47,6 +49,7 @@ export class BoardJsonImportDialogComponent {
   });
 
   protected readonly folders = this.data?.folders ?? [];
+  protected readonly selectedFileName = signal<string | null>(null);
   protected readonly jsonText = signal('');
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -64,6 +67,7 @@ export class BoardJsonImportDialogComponent {
       return;
     }
 
+    this.selectedFileName.set(file.name);
     void file.text().then((text) => {
       this.jsonText.set(text);
     });

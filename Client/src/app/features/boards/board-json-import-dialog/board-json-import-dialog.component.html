@@ -6,15 +6,24 @@
   }
 
   <div class="upload-bar">
-    <label class="file-picker-label">
-      <input
-        type="file"
-        accept=".json,application/json"
-        (change)="onFileSelected($event)"
-        data-testid="json-file-input"
-      />
-      <span>Select .slide.json file or paste backup JSON below</span>
-    </label>
+    <input
+      #jsonFileInput
+      type="file"
+      accept=".json,application/json"
+      class="sr-file-input"
+      (change)="onFileSelected($event)"
+      data-testid="json-file-input"
+    />
+    <button
+      mat-stroked-button
+      type="button"
+      (click)="jsonFileInput.click()"
+      data-testid="json-file-picker-btn"
+    >
+      <mat-icon>upload_file</mat-icon>
+      <span>{{ selectedFileName() || 'Choose .slide.json file' }}</span>
+    </button>
+    <span class="upload-hint">or paste backup JSON below</span>
   </div>
 
   <mat-form-field appearance="outline" subscriptSizing="dynamic" class="full-field">

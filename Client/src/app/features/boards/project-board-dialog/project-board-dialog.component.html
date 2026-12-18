@@ -47,8 +47,9 @@
         <div class="icon-strip">
           @for (icon of iconOptions; track icon) {
             <button
+              mat-icon-button
               type="button"
-              class="icon-choice"
+              class="compact-icon-btn icon-choice"
               [class.selected]="form.controls.icon.value === icon"
               [attr.aria-label]="'Board icon ' + icon"
               (click)="form.controls.icon.setValue(icon)"
@@ -80,22 +81,30 @@
         <p class="section-hint">
           Leave unselected to show every work item type, or select types to filter this board.
         </p>
-        <div class="type-chips-row">
+        <mat-chip-listbox
+          class="type-chips-row compact-mat-chips"
+          multiple
+          aria-label="Work item types"
+        >
           @for (wit of data.workItemTypes; track wit.id) {
-            <button
-              type="button"
+            <mat-chip-option
               class="type-scope-chip"
-              [class.selected]="isTypeSelected(wit.id)"
+              [selected]="isTypeSelected(wit.id)"
               [style.--wit-color]="wit.color"
-              (click)="toggleType(wit.id)"
+              [style.--mdc-chip-elevated-selected-container-color]="
+                'color-mix(in srgb, ' + wit.color + ' 16%, transparent)'
+              "
+              (selectionChange)="setTypeSelected(wit.id, $event.selected)"
               data-testid="sub-board-type-chip"
               [attr.data-type-name]="wit.name"
             >
-              <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
-              <span>{{ wit.name }}</span>
-            </button>
+              <span class="chip-type-content">
+                <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
+                <span>{{ wit.name }}</span>
+              </span>
+            </mat-chip-option>
           }
-        </div>
+        </mat-chip-listbox>
       </section>
 
       <section class="columns-section">

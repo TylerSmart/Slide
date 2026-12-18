@@ -8,6 +8,7 @@ import {
   MatDialogRef,
   MatDialogTitle,
 } from '@angular/material/dialog';
+import { MatRippleModule } from '@angular/material/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -32,6 +33,7 @@ const LANE_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#d97706', '#ec4899', '#64
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
+    MatRippleModule,
     MatIconModule,
   ],
   templateUrl: './swimlane-dialog.component.html',

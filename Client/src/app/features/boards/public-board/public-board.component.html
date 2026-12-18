@@ -64,21 +64,30 @@
       </header>
 
       @if (orderedColumns().length > 0) {
-        <div class="mobile-column-tabs" role="tablist" aria-label="Board columns">
+        <nav
+          mat-tab-nav-bar
+          [tabPanel]="publicColumnsPanel"
+          mat-stretch-tabs="false"
+          [disablePagination]="true"
+          class="mobile-column-tabs compact-mat-tabs"
+          aria-label="Board columns"
+        >
           @for (col of orderedColumns(); track col.id) {
             <button
               type="button"
-              role="tab"
+              mat-tab-link
               class="mobile-column-tab"
-              [class.active]="activeMobileColumn()?.id === col.id"
-              [attr.aria-selected]="activeMobileColumn()?.id === col.id"
+              [active]="activeMobileColumn()?.id === col.id"
               (click)="mobileActiveColumnId.set(col.id)"
             >
-              <span>{{ col.title }}</span>
-              <span class="tab-count">{{ columnCards(col.id).length }}</span>
+              <span class="tab-label-inner">
+                <span>{{ col.title }}</span>
+                <span class="tab-count">{{ columnCards(col.id).length }}</span>
+              </span>
             </button>
           }
-        </div>
+        </nav>
+        <mat-tab-nav-panel #publicColumnsPanel></mat-tab-nav-panel>
       }
 
       <div class="columns-scroller">

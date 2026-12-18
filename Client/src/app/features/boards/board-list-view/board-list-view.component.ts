@@ -1,7 +1,10 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, input, output, signal } from '@angular/core';
 import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
 import {
   BoardCustomFieldDto,
   BoardDetailDto,
@@ -18,7 +21,14 @@ export type ListSortField =
 
 @Component({
   selector: 'app-board-list-view',
-  imports: [DatePipe, MatCheckboxModule, MatIconModule],
+  imports: [
+    DatePipe,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
   templateUrl: './board-list-view.component.html',
   styleUrl: './board-list-view.component.scss',
 })
@@ -122,11 +132,10 @@ export class BoardListViewComponent {
     this.inlineMoveColumn.emit({ card, columnId });
   }
 
-  protected onPrioritySelect(card: CardSummaryDto, rawValue: string): void {
+  protected onPrioritySelect(card: CardSummaryDto, nextPriority: CardPriority): void {
     if (!this.canEdit()) {
       return;
     }
-    const nextPriority = Number(rawValue) as CardPriority;
     if (nextPriority !== card.priority) {
       this.inlineUpdateCard.emit({ card, patch: { priority: nextPriority } });
     }

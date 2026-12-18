@@ -138,13 +138,16 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
 
         // Verify Incident is disallowed in Backlog quick-add type dropdown, but allowed in In Progress
         await backlogCol.GetByTestId("quick-add-trigger").ClickAsync();
-        var backlogTypes = await backlogCol
-            .Locator("[data-testid='quick-add-type-select'] option")
-            .AllInnerTextsAsync();
+        await backlogCol.GetByTestId("quick-add-type-select").ClickAsync();
+        var overlayOptions = Page.Locator(".cdk-overlay-pane mat-option");
+        await Expect(overlayOptions.First).ToBeVisibleAsync();
+        var backlogTypes = await overlayOptions.AllInnerTextsAsync();
         Assert.IsFalse(
             backlogTypes.Any(t => t.Contains("Incident", StringComparison.OrdinalIgnoreCase)),
             "Incident must not be selectable in Backlog under workflow status rules."
         );
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(overlayOptions).ToHaveCountAsync(0);
 
         var inProgressCol = Page.GetByTestId("kanban-column")
             .Filter(new() { HasText = "In Progress" });
@@ -201,11 +204,14 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
     {
         await column.GetByTestId("quick-add-trigger").ClickAsync();
         var typeSelect = column.GetByTestId("quick-add-type-select");
-        var typeValue = await typeSelect
-            .Locator("option", new() { HasText = workTypeName })
-            .GetAttributeAsync("value");
-        Assert.IsFalse(string.IsNullOrEmpty(typeValue), $"Missing type option '{workTypeName}'.");
-        await typeSelect.SelectOptionAsync(typeValue!);
+        await typeSelect.ClickAsync();
+        var option = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = workTypeName }
+        ).First;
+        await Expect(option).ToBeVisibleAsync();
+        await option.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
         await column.GetByTestId("quick-add-input").FillAsync(title);
         await column.GetByTestId("quick-add-submit-btn").ClickAsync();
         await Expect(column.GetByTestId("kanban-card").Filter(new() { HasText = title }))
