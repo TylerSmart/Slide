@@ -173,6 +173,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected readonly sidebarCollapsed = signal(false);
   protected readonly mobileSidebarOpen = signal(false);
+  protected readonly mobileFiltersOpen = signal(false);
   protected readonly activeSubBoardId = signal<string | null>(null);
   protected readonly draggingCard = signal<CardSummaryDto | null>(null);
 
@@ -441,6 +442,19 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterDueState() !== 'all',
   );
 
+  protected readonly activeFilterCount = computed(() => {
+    let count = 0;
+    if (this.searchQuery().trim().length > 0) count++;
+    if (this.filterPriority() !== null) count++;
+    if (this.filterLabelId() !== null) count++;
+    if (this.filterAssigneeId() !== null) count++;
+    if (this.filterWorkTypeId() !== null) count++;
+    if (this.filterParentCardId() !== null) count++;
+    if (this.filterDueState() !== 'all') count++;
+    if (this.groupBy() !== 'none') count++;
+    return count;
+  });
+
   protected readonly selectedCount = computed(() => this.selectedCardIds().size);
 
   protected readonly swimlaneRows = computed<SwimlaneRowView[]>(() => {
@@ -689,6 +703,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current || !this.canEdit()) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(ProjectBoardDialogComponent, {
       width: '680px',
@@ -717,6 +732,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (subBoard.id.startsWith('virtual-main-')) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(ProjectBoardDialogComponent, {
       width: '680px',
@@ -745,6 +761,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(WorkItemTypesDialogComponent, {
       width: '760px',
@@ -769,10 +786,20 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
     this.viewMode.set('board');
-    const firstCol = this.visibleBoardColumns()[0];
-    if (firstCol) {
-      this.openQuickAdd(firstCol);
+    const targetCol = this.activeMobileColumn() ?? this.visibleBoardColumns()[0];
+    if (targetCol) {
+      this.mobileActiveColumnId.set(targetCol.id);
+      this.openQuickAdd(targetCol);
     }
+  }
+
+  protected toggleMobileFilters(): void {
+    this.mobileFiltersOpen.update((open) => !open);
+  }
+
+  protected resetAllFiltersAndGrouping(): void {
+    this.clearFilters();
+    this.groupBy.set('none');
   }
 
   protected toggleWorkTypeFilter(typeId: string): void {
@@ -986,6 +1013,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current || !this.isOwner()) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(BoardDialogComponent, {
       width: '540px',
@@ -1230,6 +1258,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(LabelManagerDialogComponent, {
       width: '460px',
@@ -1247,6 +1276,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(CustomFieldManagerDialogComponent, {
       width: '560px',
@@ -1270,6 +1300,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(BoardAutomationDialogComponent, {
       width: '760px',
@@ -1293,6 +1324,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (!current) {
       return;
     }
+    this.mobileSidebarOpen.set(false);
 
     const ref = this.dialog.open(BoardPortabilityDialogComponent, {
       width: '720px',

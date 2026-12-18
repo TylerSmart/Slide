@@ -39,9 +39,15 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
         await Page.GetByTestId("toggle-project-sidebar-btn").ClickAsync();
         await Expect(Page.Locator(".jira-workspace-shell.sidebar-collapsed")).ToHaveCountAsync(0);
 
-        // Verify 360px mobile layout: open & close sidebar drawer, check zero horizontal overflow
+        // Verify 360px mobile layout: filter bar collapsed by default, toggles cleanly, sidebar drawer opens/closes, zero horizontal overflow
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(150);
+
+        await Expect(Page.Locator(".jira-filter-bar")).Not.ToBeVisibleAsync();
+        await Page.GetByTestId("mobile-filter-toggle-btn").ClickAsync();
+        await Expect(Page.Locator(".jira-filter-bar.mobile-filters-open")).ToBeVisibleAsync();
+        await Page.GetByTestId("mobile-filter-close-btn").ClickAsync();
+        await Expect(Page.Locator(".jira-filter-bar")).Not.ToBeVisibleAsync();
 
         await Page.GetByTestId("mobile-project-sidebar-btn").ClickAsync();
         await Expect(Page.Locator(".jira-workspace-shell.mobile-sidebar-open")).ToBeVisibleAsync();
