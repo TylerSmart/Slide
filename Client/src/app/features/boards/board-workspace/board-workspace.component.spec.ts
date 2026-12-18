@@ -225,6 +225,7 @@ describe('BoardWorkspaceComponent', () => {
     getCardByKey: vi.fn(),
     listArchivedCards: vi.fn().mockReturnValue(of([])),
     listColumnCardsPage: vi.fn(),
+    applyBoardSortOrder: vi.fn(),
   };
   const mockDialog = { open: vi.fn() };
   const mockSnackBar = { open: vi.fn().mockReturnValue({ onAction: () => EMPTY }) };
@@ -264,11 +265,14 @@ describe('BoardWorkspaceComponent', () => {
 
   beforeEach(async () => {
     localStorage.removeItem('slide.board.showBacklog.b-1');
+    localStorage.removeItem('slide.board.sort.b-1');
     paramMap$.next(convertToParamMap({ boardId: 'b-1' }));
     queryParamMap$.next(convertToParamMap({}));
     mockBoardService.getBoard.mockClear();
     mockBoardService.getBoard.mockReturnValue(of(mockBoard));
     mockCardService.listColumnCardsPage.mockClear();
+    mockCardService.applyBoardSortOrder.mockClear();
+    mockCardService.moveCard.mockClear();
     mockCardService.createCard.mockClear();
     mockCardService.getCard.mockClear();
     mockCardService.updateCard.mockClear();
@@ -999,5 +1003,196 @@ describe('BoardWorkspaceComponent', () => {
     component['selectViewMode']('list');
     fixture.detectChanges();
     expect(mockBoardService.getBoard).toHaveBeenCalledWith('b-1', false, false, null);
+  });
+
+  it('sorts board cards across columns, persists sort in localStorage/URL, and reloads capped boards', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const sortableBoard: BoardDetailDto = {
+      ...mockBoard,
+      projectBoards: [],
+      columnCardCounts: { 'c-1': 3, 'c-2': 0 },
+      cards: [
+        {
+          ...mockBoard.cards[0],
+          id: 'card-a',
+          cardNumber: 1,
+          cardKey: 'SLD-1',
+          title: 'Unscheduled Task',
+          position: '1',
+          dueDate: null,
+          priority: CardPriorities.Low,
+          createdAt: '2026-06-01T10:00:00Z',
+        },
+        {
+          ...mockBoard.cards[0],
+          id: 'card-b',
+          cardNumber: 2,
+          cardKey: 'SLD-2',
+          title: 'Later Task',
+          position: '2',
+          dueDate: '2026-06-15T12:00:00Z',
+          priority: CardPriorities.High,
+          createdAt: '2026-06-03T10:00:00Z',
+        },
+        {
+          ...mockBoard.cards[0],
+          id: 'card-c',
+          cardNumber: 3,
+          cardKey: 'SLD-3',
+          title: 'Soonest Task',
+          position: '3',
+          dueDate: '2026-06-05T12:00:00Z',
+          priority: CardPriorities.Urgent,
+          createdAt: '2026-06-02T10:00:00Z',
+        },
+      ],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(sortableBoard));
+    component['board'].set(sortableBoard);
+    component['loadedFullBoardId'].set(null);
+    component['boardCardsCapped'].set(true);
+    fixture.detectChanges();
+
+    const sortBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-sort-btn"]',
+    ) as HTMLButtonElement;
+    expect(sortBtn.textContent).toContain('Sort');
+
+    mockBoardService.getBoard.mockClear();
+    component['selectBoardSort']('dueDate');
+    fixture.detectChanges();
+
+    expect(component['boardSortField']()).toBe('dueDate');
+    expect(component['boardSortDirection']()).toBe('asc');
+    expect(sortBtn.textContent).toContain('Due date');
+    expect(JSON.parse(localStorage.getItem('slide.board.sort.b-1') ?? '{}')).toEqual({
+      field: 'dueDate',
+      direction: 'asc',
+    });
+    expect(
+      component['getBoardColumnCards'](component['visibleBoardColumns']()[0]).map((c) => c.cardKey),
+    ).toEqual(['SLD-3', 'SLD-2', 'SLD-1']);
+    expect(mockBoardService.getBoard).toHaveBeenCalledWith(
+      'b-1',
+      false,
+      true,
+      null,
+      'dueDate',
+      'asc',
+    );
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({ sort: 'dueDate' }),
+      }),
+    );
+
+    // Flipping direction switches to desc and omits nulls last still
+    component['toggleBoardSortDirection']();
+    fixture.detectChanges();
+    expect(component['boardSortDirection']()).toBe('desc');
+    expect(
+      component['getBoardColumnCards'](component['visibleBoardColumns']()[0]).map((c) => c.cardKey),
+    ).toEqual(['SLD-2', 'SLD-3', 'SLD-1']);
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({ sort: 'dueDate', dir: 'desc' }),
+      }),
+    );
+
+    // Saved view round-trips sort field & direction
+    component['applySavedView']({
+      id: 'sv-1',
+      boardId: 'b-1',
+      createdByUserId: 'u-1',
+      createdByUsername: 'alice',
+      name: 'Recent',
+      viewMode: 'board',
+      filterJson: JSON.stringify({ boardSortField: 'createdAt', boardSortDirection: 'desc' }),
+      isShared: false,
+      createdAt: '',
+      modifiedAt: '',
+    });
+    fixture.detectChanges();
+    expect(component['boardSortField']()).toBe('createdAt');
+    expect(component['boardSortDirection']()).toBe('desc');
+    expect(
+      component['getBoardColumnCards'](component['visibleBoardColumns']()[0]).map((c) => c.cardKey),
+    ).toEqual(['SLD-2', 'SLD-3', 'SLD-1']);
+
+    // Returning to manual clears stored sort
+    component['selectBoardSort']('manual');
+    fixture.detectChanges();
+    expect(localStorage.getItem('slide.board.sort.b-1')).toBeNull();
+    expect(
+      component['getBoardColumnCards'](component['visibleBoardColumns']()[0]).map((c) => c.cardKey),
+    ).toEqual(['SLD-1', 'SLD-2', 'SLD-3']);
+  });
+
+  it('guards same-column reorder when sorted and applies active sort into manual order', () => {
+    component['selectBoardSort']('priority');
+    fixture.detectChanges();
+
+    const col = component['visibleBoardColumns']()[0];
+    const doneCol = component['visibleBoardColumns']()[1];
+    const sameColContainer = { data: { boardColumnId: col.id, swimlaneId: null } };
+    const diffColContainer = { data: { boardColumnId: doneCol.id, swimlaneId: null } };
+
+    // Same-column drag when sorted warns user instead of calling moveCard
+    mockCardService.moveCard.mockClear();
+    component['onCardDrop']({
+      previousContainer: sameColContainer,
+      container: sameColContainer,
+      previousIndex: 0,
+      currentIndex: 1,
+      item: { data: mockBoard.cards[0] },
+    } as never);
+    expect(mockCardService.moveCard).not.toHaveBeenCalled();
+    expect(mockSnackBar.open).toHaveBeenCalledWith(
+      expect.stringContaining('Switch to Manual sort'),
+      'Switch to Manual',
+      expect.any(Object),
+    );
+
+    // Cross-column drag succeeds with null neighbor IDs so position doesn't corrupt manual order
+    mockCardService.moveCard.mockReturnValue(of({ ...mockBoard.cards[0], columnId: 'c-2' }));
+    component['onCardDrop']({
+      previousContainer: sameColContainer,
+      container: diffColContainer,
+      previousIndex: 0,
+      currentIndex: 0,
+      item: { data: mockBoard.cards[0] },
+    } as never);
+    expect(mockCardService.moveCard).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      expect.objectContaining({
+        targetColumnId: 'c-2',
+        beforeCardId: null,
+        afterCardId: null,
+      }),
+    );
+
+    // Apply as manual order persists order via API and returns to manual mode
+    mockDialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    mockCardService.applyBoardSortOrder.mockReturnValue(
+      of({
+        updatedCardCount: 1,
+        updatedColumnCount: 1,
+        sortField: 'priority',
+        sortDirection: 'desc',
+      }),
+    );
+    component['applyBoardSortAsManualOrder']();
+    expect(mockCardService.applyBoardSortOrder).toHaveBeenCalledWith('b-1', {
+      sortField: 'priority',
+      sortDirection: 'desc',
+      columnIds: null,
+    });
+    expect(component['boardSortField']()).toBe('manual');
+    expect(localStorage.getItem('slide.board.sort.b-1')).toBeNull();
   });
 });

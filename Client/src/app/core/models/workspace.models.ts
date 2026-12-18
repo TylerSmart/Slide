@@ -1,4 +1,9 @@
-import type { CardPriority, ColumnStage } from './board.models';
+import type {
+  BoardCardSortDirection,
+  BoardCardSortField,
+  CardPriority,
+  ColumnStage,
+} from './board.models';
 import type { ActiveTimerDto } from './card.models';
 
 export interface SearchBoardHitDto {
@@ -66,4 +71,6 @@ export interface BoardFilterPreset {
   readonly parentCardId?: string | null;
   readonly dueState?: 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
   readonly groupBy?: 'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
+  readonly boardSortField?: BoardCardSortField;
+  readonly boardSortDirection?: BoardCardSortDirection;
 }

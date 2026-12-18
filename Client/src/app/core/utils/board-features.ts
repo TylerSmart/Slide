@@ -1,4 +1,6 @@
 import {
+  BoardCardSortDirection,
+  BoardCardSortField,
   BoardDetailDto,
   BoardFeatureSettingsDto,
   BoardSummaryDto,
@@ -7,6 +9,7 @@ import {
   CardRecurrenceMode,
   CardRecurrenceModes,
 } from '../models/board.models';
+import { normalizeBoardSortDirection, normalizeBoardSortField } from './board-sort';
 
 export const DEFAULT_INITIAL_COLUMN_CARD_LIMIT = 15;
 export const COLUMN_LOAD_MORE_BATCH_SIZE = 20;
@@ -54,6 +57,8 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: false,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  defaultCardSortField: null,
+  defaultCardSortDirection: null,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -79,6 +84,8 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: false,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  defaultCardSortField: null,
+  defaultCardSortDirection: null,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -104,6 +111,8 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: false,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  defaultCardSortField: null,
+  defaultCardSortDirection: null,
 };
 
 export function resolveBoardFeatures(
@@ -113,6 +122,15 @@ export function resolveBoardFeatures(
   if (!s) {
     return DEFAULT_BOARD_FEATURES;
   }
+  const sortField: BoardCardSortField | null = s.defaultCardSortField
+    ? normalizeBoardSortField(s.defaultCardSortField)
+    : null;
+  const normalizedSortField: BoardCardSortField | null =
+    sortField && sortField !== 'manual' ? sortField : null;
+  const normalizedSortDir: BoardCardSortDirection | null = normalizedSortField
+    ? normalizeBoardSortDirection(normalizedSortField, s.defaultCardSortDirection)
+    : null;
+
   return {
     priority: s.priority ?? true,
     storyPoints: s.storyPoints ?? true,
@@ -136,6 +154,8 @@ export function resolveBoardFeatures(
     promptForResolutionOnDone: s.promptForResolutionOnDone ?? false,
     resolutionOptions: s.resolutionOptions ?? null,
     initialColumnCardLimit: resolveInitialColumnCardLimit({ featureSettings: s }),
+    defaultCardSortField: normalizedSortField,
+    defaultCardSortDirection: normalizedSortDir,
   };
 }
 

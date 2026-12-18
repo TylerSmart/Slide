@@ -57,6 +57,8 @@ public sealed class CardsController(ICardService cardService) : KanbanController
         [FromQuery] Guid[] columnIds,
         [FromQuery] int skip = 0,
         [FromQuery] int take = 20,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortDir = null,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
@@ -67,6 +69,29 @@ public sealed class CardsController(ICardService cardService) : KanbanController
                     columnIds,
                     skip,
                     take,
+                    sortBy,
+                    sortDir,
+                    cancellationToken
+                )
+            )
+        );
+
+    [HttpPost("apply-sort")]
+    [ProducesResponseType(typeof(ApplyBoardSortOrderResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ApplyBoardSortOrder(
+        Guid boardId,
+        [FromBody] ApplyBoardSortOrderRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await cardService.ApplyBoardSortOrderAsync(
+                    userId,
+                    boardId,
+                    request,
                     cancellationToken
                 )
             )

@@ -1033,6 +1033,46 @@ textarea,
   flex-shrink: 0;
 }
 
+.board-sort-menu {
+  .mat-mdc-menu-content {
+    min-width: 268px;
+  }
+
+  .is-selected-sort {
+    background-color: var(--mat-sys-secondary-container);
+    color: var(--mat-sys-on-secondary-container);
+
+    .mat-icon {
+      color: var(--mat-sys-on-secondary-container);
+    }
+  }
+}
+
+.board-sort-option-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.board-sort-option-label {
+  font-weight: 500;
+}
+
+.board-sort-option-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  opacity: 0.82;
+  white-space: nowrap;
+}
+
+.board-sort-menu-divider {
+  height: 1px;
+  margin: 0.3rem 0.75rem;
+  background-color: var(--mat-sys-outline-variant);
+}
+
 @media (max-width: 768px) {
   .cdk-overlay-container .cdk-overlay-pane .mat-mdc-snack-bar-container {
     margin-bottom: calc(6rem + env(safe-area-inset-bottom));

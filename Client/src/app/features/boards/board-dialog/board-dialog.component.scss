@@ -158,3 +158,10 @@
   padding-top: 0.55rem;
   border-top: 1px solid var(--mat-sys-outline-variant);
 }
+
+.default-sort-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.1rem;
+}

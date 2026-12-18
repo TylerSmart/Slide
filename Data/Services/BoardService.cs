@@ -242,6 +242,27 @@ public sealed class BoardService(
         int? stageCardLimitOverride = null,
         CancellationToken cancellationToken = default
     ) =>
+        GetBoardAsync(
+            userId,
+            boardId,
+            includeArchivedCards,
+            applyStageCardLimit,
+            stageCardLimitOverride,
+            sortBy: null,
+            sortDir: null,
+            cancellationToken
+        );
+
+    public Task<BoardDetailDto> GetBoardAsync(
+        Guid userId,
+        Guid boardId,
+        bool includeArchivedCards,
+        bool applyStageCardLimit,
+        int? stageCardLimitOverride,
+        string? sortBy,
+        string? sortDir,
+        CancellationToken cancellationToken = default
+    ) =>
         KanbanAccessHelper.LoadBoardDetailAsync(
             dbContext,
             userId,
@@ -249,6 +270,8 @@ public sealed class BoardService(
             includeArchivedCards,
             applyStageCardLimit,
             stageCardLimitOverride,
+            sortBy,
+            sortDir,
             cancellationToken
         );
 

@@ -31,6 +31,8 @@ import { EMPTY, debounceTime, fromEvent, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardBackgroundTypes,
+  BoardCardSortDirection,
+  BoardCardSortField,
   BoardColumnDto,
   BoardDetailDto,
   BoardLabelDto,
@@ -75,6 +77,20 @@ import {
   resolveResolutionOptions,
   resolutionTone,
 } from '../../../core/utils/board-features';
+import {
+  BOARD_CARD_SORT_FIELDS,
+  BOARD_CARD_SORT_OPTIONS,
+  BoardCardSortOption,
+  boardSortDirectionLabel,
+  compareCardsByBoardSort,
+  defaultBoardSortDirection,
+  getBoardSortOption,
+  normalizeBoardSortDirection,
+  normalizeBoardSortField,
+  readStoredBoardSort,
+  resolveBoardDefaultSort,
+  writeStoredBoardSort,
+} from '../../../core/utils/board-sort';
 import {
   ColumnAgeSeverity,
   formatColumnAgeShort,
@@ -311,6 +327,8 @@ export class BoardWorkspaceComponent implements OnInit {
   private hasExplicitGroupParam = false;
   private hasExplicitDensityParam = false;
   private hasExplicitBacklogParam = false;
+  private hasExplicitBoardSortParam = false;
+  private hasStoredBoardSort = false;
   private loadingFullBoard = false;
   private pendingQuerySignature: string | null = null;
   private prevNavKey = 'board|';
@@ -351,6 +369,9 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly bulkBusy = signal(false);
 
   protected readonly groupBy = signal<GroupByMode>('none');
+  protected readonly boardSortField = signal<BoardCardSortField>('manual');
+  protected readonly boardSortDirection = signal<BoardCardSortDirection>('asc');
+  protected readonly applyingBoardSort = signal(false);
   protected readonly density = signal<CardDensity>(CardDensities.Comfortable);
   protected readonly mobileActiveColumnId = signal<string | null>(null);
   protected readonly listSortField = signal<ListSortField>('column');
@@ -385,6 +406,24 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
 
   protected readonly features = computed(() => resolveBoardFeatures(this.board()));
+
+  protected readonly availableBoardSortOptions = computed<readonly BoardCardSortOption[]>(() => {
+    const f = this.features();
+    const activeField = this.boardSortField();
+    return BOARD_CARD_SORT_OPTIONS.filter(
+      (opt) => !opt.featureFlag || f[opt.featureFlag] || opt.field === activeField,
+    );
+  });
+
+  protected readonly activeBoardSortOption = computed<BoardCardSortOption>(() =>
+    getBoardSortOption(this.boardSortField()),
+  );
+
+  protected readonly activeBoardSortDirectionLabel = computed<string>(() =>
+    boardSortDirectionLabel(this.boardSortField(), this.boardSortDirection()),
+  );
+
+  protected readonly isBoardSorted = computed(() => this.boardSortField() !== 'manual');
 
   protected readonly canEdit = computed(() => {
     const role = this.board()?.role;
@@ -912,8 +951,14 @@ export class BoardWorkspaceComponent implements OnInit {
             }
           } else if (incomingSig !== serializeQueryParams(this.buildUrlQueryParams())) {
             const wasShowingArchive = this.showArchivePanel();
+            const prevSortSig = `${this.boardSortField()}|${this.boardSortDirection()}`;
             this.hydrateStateFromQueryParams(qMap, boardId);
             this.prevNavKey = this.currentNavKey();
+            const nextSortSig = `${this.boardSortField()}|${this.boardSortDirection()}`;
+            if (prevSortSig !== nextSortSig && this.boardCardsCapped()) {
+              this.maxExpandedStageLimit.set(null);
+              this.loadBoard(boardId, this.loadedCardKey, true);
+            }
             if (!wasShowingArchive && this.showArchivePanel() && this.board()) {
               this.loadArchivedCards(boardId);
             }
@@ -1012,11 +1057,35 @@ export class BoardWorkspaceComponent implements OnInit {
 
     const useCap = !forceFull && this.shouldRequestCappedBoard(boardId);
     const stageOverride = useCap ? this.maxExpandedStageLimit() : null;
+    const sendExplicitSort =
+      useCap &&
+      (this.boardSortField() !== 'manual' ||
+        this.hasExplicitBoardSortParam ||
+        this.hasStoredBoardSort);
+    const sortByParam = sendExplicitSort ? this.boardSortField() : null;
+    const sortDirParam = sendExplicitSort ? this.boardSortDirection() : null;
 
-    this.boardService.getBoard(boardId, false, useCap, stageOverride).subscribe({
+    const boardRequest$ =
+      sortByParam !== null
+        ? this.boardService.getBoard(
+            boardId,
+            false,
+            useCap,
+            stageOverride,
+            sortByParam,
+            sortDirParam,
+          )
+        : this.boardService.getBoard(boardId, false, useCap, stageOverride);
+
+    boardRequest$.subscribe({
       next: (detail) => {
         this.loadingFullBoard = false;
         this.board.set(detail);
+        if (!this.hasExplicitBoardSortParam && !this.hasStoredBoardSort) {
+          const boardDefault = resolveBoardDefaultSort(detail);
+          this.boardSortField.set(boardDefault.field);
+          this.boardSortDirection.set(boardDefault.direction);
+        }
         const anyCapped = this.hasAnyCappedColumns(detail);
         this.boardCardsCapped.set(anyCapped);
         if (!useCap || !anyCapped) {
@@ -1283,69 +1352,87 @@ export class BoardWorkspaceComponent implements OnInit {
     const skip = this.columnLoadedCardCount(boardCol);
     this.loadingMoreColumnIds.update((set) => new Set(set).add(boardCol.id));
 
-    this.cardService
-      .listColumnCardsPage(current.id, boardCol.mappedStatusIds, skip, COLUMN_LOAD_MORE_BATCH_SIZE)
-      .subscribe({
-        next: (page) => {
-          let nextCardsSnapshot: CardSummaryDto[] = [];
-          this.board.update((b) => {
-            if (!b) {
-              return b;
-            }
-            const mergedMap = new Map<string, CardSummaryDto>();
-            for (const existing of b.cards) {
-              mergedMap.set(existing.id, existing);
-            }
-            for (const incoming of page.cards) {
-              mergedMap.set(incoming.id, incoming);
-            }
-            const mergedCards = Array.from(mergedMap.values()).sort((a, bCard) =>
-              compareOrdinal(a.position, bCard.position),
-            );
-            nextCardsSnapshot = mergedCards;
+    const sendSortForPage =
+      this.boardSortField() !== 'manual' ||
+      this.hasExplicitBoardSortParam ||
+      this.hasStoredBoardSort;
+    const page$ = sendSortForPage
+      ? this.cardService.listColumnCardsPage(
+          current.id,
+          boardCol.mappedStatusIds,
+          skip,
+          COLUMN_LOAD_MORE_BATCH_SIZE,
+          this.boardSortField(),
+          this.boardSortDirection(),
+        )
+      : this.cardService.listColumnCardsPage(
+          current.id,
+          boardCol.mappedStatusIds,
+          skip,
+          COLUMN_LOAD_MORE_BATCH_SIZE,
+        );
 
-            const nextCounts = b.columnCardCounts ? { ...b.columnCardCounts } : null;
-            if (nextCounts && boardCol.mappedStatusIds.length === 1) {
-              nextCounts[boardCol.mappedStatusIds[0]] = page.totalCount;
-            }
+    page$.subscribe({
+      next: (page) => {
+        let nextCardsSnapshot: CardSummaryDto[] = [];
+        this.board.update((b) => {
+          if (!b) {
+            return b;
+          }
+          const mergedMap = new Map<string, CardSummaryDto>();
+          for (const existing of b.cards) {
+            mergedMap.set(existing.id, existing);
+          }
+          for (const incoming of page.cards) {
+            mergedMap.set(incoming.id, incoming);
+          }
+          const mergedCards = Array.from(mergedMap.values()).sort((a, bCard) =>
+            compareOrdinal(a.position, bCard.position),
+          );
+          nextCardsSnapshot = mergedCards;
 
-            return {
-              ...b,
-              cards: mergedCards,
-              ...(nextCounts ? { columnCardCounts: nextCounts } : {}),
-            };
-          });
-
-          const loadedNow = skip + page.cards.length;
-          this.maxExpandedStageLimit.update((prev) => Math.max(prev ?? 0, loadedNow));
-
-          const latest = this.board();
-          if (latest) {
-            const anyRemaining = this.hasAnyCappedColumns(latest);
-            this.boardCardsCapped.set(anyRemaining);
-            if (!anyRemaining) {
-              this.loadedFullBoardId.set(latest.id);
-            }
-            this.loadCoverThumbnails({ ...latest, cards: nextCardsSnapshot });
+          const nextCounts = b.columnCardCounts ? { ...b.columnCardCounts } : null;
+          if (nextCounts && boardCol.mappedStatusIds.length === 1) {
+            nextCounts[boardCol.mappedStatusIds[0]] = page.totalCount;
           }
 
-          this.loadingMoreColumnIds.update((set) => {
-            const next = new Set(set);
-            next.delete(boardCol.id);
-            return next;
-          });
-        },
-        error: (err) => {
-          this.loadingMoreColumnIds.update((set) => {
-            const next = new Set(set);
-            next.delete(boardCol.id);
-            return next;
-          });
-          this.snackBar.open(apiErrorMessage(err, 'Unable to load more cards.'), 'Close', {
-            duration: 3500,
-          });
-        },
-      });
+          return {
+            ...b,
+            cards: mergedCards,
+            ...(nextCounts ? { columnCardCounts: nextCounts } : {}),
+          };
+        });
+
+        const loadedNow = skip + page.cards.length;
+        this.maxExpandedStageLimit.update((prev) => Math.max(prev ?? 0, loadedNow));
+
+        const latest = this.board();
+        if (latest) {
+          const anyRemaining = this.hasAnyCappedColumns(latest);
+          this.boardCardsCapped.set(anyRemaining);
+          if (!anyRemaining) {
+            this.loadedFullBoardId.set(latest.id);
+          }
+          this.loadCoverThumbnails({ ...latest, cards: nextCardsSnapshot });
+        }
+
+        this.loadingMoreColumnIds.update((set) => {
+          const next = new Set(set);
+          next.delete(boardCol.id);
+          return next;
+        });
+      },
+      error: (err) => {
+        this.loadingMoreColumnIds.update((set) => {
+          const next = new Set(set);
+          next.delete(boardCol.id);
+          return next;
+        });
+        this.snackBar.open(apiErrorMessage(err, 'Unable to load more cards.'), 'Close', {
+          duration: 3500,
+        });
+      },
+    });
   }
 
   protected toggleMobileFilters(): void {
@@ -1428,7 +1515,9 @@ export class BoardWorkspaceComponent implements OnInit {
         }
         return true;
       })
-      .sort((a, b) => compareOrdinal(a.position, b.position));
+      .sort((a, b) =>
+        compareCardsByBoardSort(a, b, this.boardSortField(), this.boardSortDirection()),
+      );
   }
 
   protected boardColumnActiveCount(boardCol: ProjectBoardColumnDto): number {
@@ -1611,6 +1700,113 @@ export class BoardWorkspaceComponent implements OnInit {
     this.groupBy.set(mode);
   }
 
+  protected selectBoardSort(field: BoardCardSortField): void {
+    if (field === this.boardSortField()) {
+      if (field === 'manual') {
+        return;
+      }
+      const nextDir: BoardCardSortDirection = this.boardSortDirection() === 'asc' ? 'desc' : 'asc';
+      this.boardSortDirection.set(nextDir);
+    } else {
+      this.boardSortField.set(field);
+      this.boardSortDirection.set(defaultBoardSortDirection(field));
+    }
+    this.hasExplicitBoardSortParam = false;
+    const current = this.board();
+    const boardId = current?.id ?? this.loadedBoardId;
+    if (boardId) {
+      this.persistCurrentBoardSort(boardId);
+    }
+    if (current && this.boardCardsCapped()) {
+      this.maxExpandedStageLimit.set(null);
+      this.loadBoard(current.id, this.loadedCardKey, true);
+    }
+  }
+
+  protected toggleBoardSortDirection(): void {
+    const field = this.boardSortField();
+    if (field === 'manual') {
+      return;
+    }
+    this.selectBoardSort(field);
+  }
+
+  protected applyBoardSortAsManualOrder(): void {
+    const current = this.board();
+    const field = this.boardSortField();
+    if (!current || !this.canEdit() || field === 'manual' || this.applyingBoardSort()) {
+      return;
+    }
+    const direction = this.boardSortDirection();
+    const opt = getBoardSortOption(field);
+    const dirLabel = boardSortDirectionLabel(field, direction);
+    const subBoard = this.activeSubBoard();
+    const columnIds =
+      subBoard && !subBoard.isDefault
+        ? Array.from(new Set(subBoard.columns.flatMap((c) => c.mappedStatusIds)))
+        : null;
+
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '440px',
+      data: {
+        title: 'Apply as manual order?',
+        message: `Save the "${opt.label} (${dirLabel})" sequence as the new manual drag-and-drop card order${columnIds ? ` for ${subBoard?.name}` : ''}? You can drag cards individually afterward.`,
+        confirmText: 'Apply Order',
+        isDestructive: false,
+      },
+    });
+
+    ref.afterClosed().subscribe((confirmed) => {
+      if (!confirmed) {
+        return;
+      }
+      this.applyingBoardSort.set(true);
+      this.cardService
+        .applyBoardSortOrder(current.id, {
+          sortField: field,
+          sortDirection: direction,
+          columnIds,
+        })
+        .subscribe({
+          next: (res) => {
+            this.applyingBoardSort.set(false);
+            this.hasExplicitBoardSortParam = false;
+            this.boardSortField.set('manual');
+            this.boardSortDirection.set('asc');
+            this.persistCurrentBoardSort(current.id);
+            this.maxExpandedStageLimit.set(null);
+            this.loadBoard(current.id, this.loadedCardKey, true);
+            this.snackBar.open(
+              `Applied ${opt.label} order to ${res.updatedCardCount} card(s).`,
+              'Close',
+              { duration: 3500 },
+            );
+          },
+          error: (err) => {
+            this.applyingBoardSort.set(false);
+            this.snackBar.open(apiErrorMessage(err, 'Unable to apply sort order.'), 'Close', {
+              duration: 4000,
+            });
+          },
+        });
+    });
+  }
+
+  private persistCurrentBoardSort(boardId: string): void {
+    const field = this.boardSortField();
+    const direction = this.boardSortDirection();
+    const boardDefault = resolveBoardDefaultSort(
+      this.board()?.id === boardId ? this.board() : null,
+    );
+    if (field === boardDefault.field && direction === boardDefault.direction) {
+      writeStoredBoardSort(boardId, null);
+      this.hasStoredBoardSort = false;
+      return;
+    }
+    writeStoredBoardSort(boardId, { field, direction });
+    this.hasStoredBoardSort = true;
+  }
+
   protected setDensity(density: CardDensity): void {
     this.hasExplicitDensityParam = true;
     this.density.set(density);
@@ -1650,6 +1846,18 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        const prevDefault = resolveBoardDefaultSort(current);
+        const nextDefault = resolveBoardDefaultSort(updated);
+        if (
+          prevDefault.field !== nextDefault.field ||
+          prevDefault.direction !== nextDefault.direction
+        ) {
+          writeStoredBoardSort(current.id, null);
+          this.hasExplicitBoardSortParam = false;
+          this.hasStoredBoardSort = false;
+          this.boardSortField.set(nextDefault.field);
+          this.boardSortDirection.set(nextDefault.direction);
+        }
         this.loadedFullBoardId.set(null);
         this.maxExpandedStageLimit.set(null);
         this.boardCardsCapped.set(false);
@@ -1700,6 +1908,18 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        const prevDefault = resolveBoardDefaultSort(current);
+        const nextDefault = resolveBoardDefaultSort(updated);
+        if (
+          prevDefault.field !== nextDefault.field ||
+          prevDefault.direction !== nextDefault.direction
+        ) {
+          writeStoredBoardSort(current.id, null);
+          this.hasExplicitBoardSortParam = false;
+          this.hasStoredBoardSort = false;
+          this.boardSortField.set(nextDefault.field);
+          this.boardSortDirection.set(nextDefault.direction);
+        }
         this.loadedFullBoardId.set(null);
         this.maxExpandedStageLimit.set(null);
         this.boardCardsCapped.set(false);
@@ -1850,6 +2070,18 @@ export class BoardWorkspaceComponent implements OnInit {
 
     ref.afterClosed().subscribe((updated) => {
       if (updated) {
+        const prevDefault = resolveBoardDefaultSort(current);
+        const nextDefault = resolveBoardDefaultSort(updated);
+        if (
+          prevDefault.field !== nextDefault.field ||
+          prevDefault.direction !== nextDefault.direction
+        ) {
+          writeStoredBoardSort(current.id, null);
+          this.hasExplicitBoardSortParam = false;
+          this.hasStoredBoardSort = false;
+          this.boardSortField.set(nextDefault.field);
+          this.boardSortDirection.set(nextDefault.direction);
+        }
         this.loadedFullBoardId.set(null);
         this.maxExpandedStageLimit.set(null);
         this.boardCardsCapped.set(false);
@@ -2044,6 +2276,21 @@ export class BoardWorkspaceComponent implements OnInit {
         this.hasExplicitGroupParam = true;
         this.groupBy.set(preset.groupBy);
       }
+      if (preset.boardSortField) {
+        const field = normalizeBoardSortField(preset.boardSortField);
+        const direction = normalizeBoardSortDirection(field, preset.boardSortDirection);
+        this.hasExplicitBoardSortParam = false;
+        this.boardSortField.set(field);
+        this.boardSortDirection.set(direction);
+        const bId = this.board()?.id ?? this.loadedBoardId;
+        if (bId) {
+          this.persistCurrentBoardSort(bId);
+          if (this.boardCardsCapped() && this.board()) {
+            this.maxExpandedStageLimit.set(null);
+            this.loadBoard(this.board()!.id, this.loadedCardKey, true);
+          }
+        }
+      }
     } catch {
       this.clearFilters();
     }
@@ -2065,6 +2312,8 @@ export class BoardWorkspaceComponent implements OnInit {
       parentCardId: this.filterParentCardId(),
       dueState: this.filterDueState(),
       groupBy: this.groupBy(),
+      boardSortField: this.boardSortField(),
+      boardSortDirection: this.boardSortDirection(),
     };
 
     this.savedViewBusy.set(true);
@@ -2710,6 +2959,17 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    const isManualSort = this.boardSortField() === 'manual';
+    if (!isManualSort && event.previousContainer === event.container) {
+      const ref = this.snackBar.open(
+        `Sorted by ${this.activeBoardSortOption().label}. Switch to Manual sort to reorder within a column.`,
+        'Switch to Manual',
+        { duration: 4000 },
+      );
+      ref.onAction().subscribe(() => this.selectBoardSort('manual'));
+      return;
+    }
+
     const card = event.item.data as CardSummaryDto;
     const target = event.container.data;
     const targetBoardCol = this.visibleBoardColumns().find((c) => c.id === target.boardColumnId);
@@ -2744,18 +3004,20 @@ export class BoardWorkspaceComponent implements OnInit {
       c.columnId === targetStatusId && c.swimlaneId === targetSwimlaneId;
 
     let beforeCardId: string | null = null;
-    for (let i = Math.min(event.currentIndex - 1, targetCards.length - 1); i >= 0; i--) {
-      if (sameTargetContainer(targetCards[i])) {
-        beforeCardId = targetCards[i].id;
-        break;
-      }
-    }
-
     let afterCardId: string | null = null;
-    for (let i = Math.max(0, event.currentIndex); i < targetCards.length; i++) {
-      if (sameTargetContainer(targetCards[i])) {
-        afterCardId = targetCards[i].id;
-        break;
+    if (isManualSort) {
+      for (let i = Math.min(event.currentIndex - 1, targetCards.length - 1); i >= 0; i--) {
+        if (sameTargetContainer(targetCards[i])) {
+          beforeCardId = targetCards[i].id;
+          break;
+        }
+      }
+
+      for (let i = Math.max(0, event.currentIndex); i < targetCards.length; i++) {
+        if (sameTargetContainer(targetCards[i])) {
+          afterCardId = targetCards[i].id;
+          break;
+        }
       }
     }
 
@@ -3301,7 +3563,8 @@ export class BoardWorkspaceComponent implements OnInit {
   ): void {
     this.isHydratingFromRoute = true;
     try {
-      this.viewMode.set(readEnumParam(qMap, 'view', VIEW_MODES, 'board'));
+      const view = readEnumParam(qMap, 'view', VIEW_MODES, 'board');
+      this.viewMode.set(view);
       this.activeSubBoardId.set(qMap?.get('board') || null);
       if (qMap?.has('backlog')) {
         this.hasExplicitBacklogParam = true;
@@ -3345,12 +3608,60 @@ export class BoardWorkspaceComponent implements OnInit {
       this.mobileActiveColumnId.set(qMap?.get('col') || null);
       this.showArchivePanel.set(parseBooleanFlagParam(qMap?.get('archive')));
 
-      const sortField = readEnumParam(qMap, 'sort', LIST_SORT_FIELDS, 'column');
-      this.listSortField.set(sortField);
-      const rawDir = qMap?.get('dir');
-      this.listSortAscending.set(
-        rawDir === 'asc' ? true : rawDir === 'desc' ? false : defaultListSortAscending(sortField),
-      );
+      if (view === 'list') {
+        const sortField = readEnumParam(qMap, 'sort', LIST_SORT_FIELDS, 'column');
+        this.listSortField.set(sortField);
+        const rawDir = qMap?.get('dir');
+        this.listSortAscending.set(
+          rawDir === 'asc' ? true : rawDir === 'desc' ? false : defaultListSortAscending(sortField),
+        );
+        if (boardId && boardId !== this.loadedBoardId) {
+          this.hasExplicitBoardSortParam = false;
+          const stored = readStoredBoardSort(boardId);
+          if (stored) {
+            this.hasStoredBoardSort = true;
+            this.boardSortField.set(stored.field);
+            this.boardSortDirection.set(stored.direction);
+          } else {
+            this.hasStoredBoardSort = false;
+            const def = resolveBoardDefaultSort(this.board()?.id === boardId ? this.board() : null);
+            this.boardSortField.set(def.field);
+            this.boardSortDirection.set(def.direction);
+          }
+        }
+      } else {
+        this.listSortField.set('column');
+        this.listSortAscending.set(defaultListSortAscending('column'));
+        const rawSort = qMap?.get('sort');
+        if (
+          rawSort &&
+          (BOARD_CARD_SORT_FIELDS as readonly string[]).some(
+            (f) => f.toLowerCase() === rawSort.trim().toLowerCase(),
+          )
+        ) {
+          const parsedField = normalizeBoardSortField(rawSort);
+          const parsedDir = normalizeBoardSortDirection(parsedField, qMap?.get('dir'));
+          this.hasExplicitBoardSortParam = true;
+          this.boardSortField.set(parsedField);
+          this.boardSortDirection.set(parsedDir);
+          if (boardId) {
+            this.persistCurrentBoardSort(boardId);
+          }
+        } else {
+          this.hasExplicitBoardSortParam = false;
+          const stored = readStoredBoardSort(boardId);
+          if (stored) {
+            this.hasStoredBoardSort = true;
+            this.boardSortField.set(stored.field);
+            this.boardSortDirection.set(stored.direction);
+          } else {
+            this.hasStoredBoardSort = false;
+            const def = resolveBoardDefaultSort(this.board()?.id === boardId ? this.board() : null);
+            this.boardSortField.set(def.field);
+            this.boardSortDirection.set(def.direction);
+          }
+        }
+      }
 
       this.calendarMode.set(readEnumParam(qMap, 'calMode', CALENDAR_MODES, 'month'));
       this.calendarDateIso.set(readIsoDateParam(qMap, 'date'));
@@ -3449,7 +3760,19 @@ export class BoardWorkspaceComponent implements OnInit {
       params['archive'] = '1';
     }
 
-    if (view === 'list') {
+    if (view === 'board') {
+      const sort = this.boardSortField();
+      const dir = this.boardSortDirection();
+      const boardDefault = currentBoard
+        ? resolveBoardDefaultSort(currentBoard)
+        : ({ field: 'manual', direction: 'asc' } as const);
+      if (sort !== boardDefault.field || (sort !== 'manual' && dir !== boardDefault.direction)) {
+        params['sort'] = sort;
+        if (sort !== 'manual' && dir !== defaultBoardSortDirection(sort)) {
+          params['dir'] = dir;
+        }
+      }
+    } else if (view === 'list') {
       const sort = this.listSortField();
       const asc = this.listSortAscending();
       if (sort !== 'column') {

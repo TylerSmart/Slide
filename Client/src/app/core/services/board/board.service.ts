@@ -3,6 +3,8 @@ import { Service, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  BoardCardSortDirection,
+  BoardCardSortField,
   BoardColumnDto,
   BoardDetailDto,
   BoardFolderDto,
@@ -43,12 +45,20 @@ export class BoardService {
     includeArchivedCards = false,
     applyStageCardLimit = false,
     stageCardLimit?: number | null,
+    sortBy?: BoardCardSortField | null,
+    sortDir?: BoardCardSortDirection | null,
   ): Observable<BoardDetailDto> {
     let params = new HttpParams().set('includeArchivedCards', String(includeArchivedCards));
     if (applyStageCardLimit) {
       params = params.set('applyStageCardLimit', 'true');
       if (stageCardLimit !== undefined && stageCardLimit !== null) {
         params = params.set('stageCardLimit', String(stageCardLimit));
+      }
+    }
+    if (sortBy) {
+      params = params.set('sortBy', sortBy);
+      if (sortDir) {
+        params = params.set('sortDir', sortDir);
       }
     }
     return this.http.get<BoardDetailDto>(apiUrl(`/boards/${boardId}`), { params });
