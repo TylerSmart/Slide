@@ -63,8 +63,11 @@ describe('NotificationBellComponent', () => {
 
   it('refreshes unread count on init, renders badge, and marks all read', () => {
     expect(mockNotificationService.refreshUnreadCountSafe).toHaveBeenCalledTimes(1);
-    const badge = fixture.nativeElement.querySelector('[data-testid="notification-unread-badge"]');
+    const badge = fixture.nativeElement.querySelector(
+      '[data-testid="notification-unread-badge"]',
+    ) as HTMLElement;
     expect(badge?.textContent?.trim()).toBe('2');
+    expect(Number(getComputedStyle(badge).zIndex)).toBeGreaterThanOrEqual(2);
 
     component['loadFeed']();
     expect(component['items']()).toHaveLength(1);

@@ -1,20 +1,26 @@
 .bell-trigger {
   position: relative;
+  isolation: isolate;
 }
 
 .unread-badge {
   position: absolute;
   top: 4px;
   right: 4px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
   background-color: var(--mat-sys-error);
   color: var(--mat-sys-on-error);
+  box-shadow: 0 0 0 1.5px var(--mat-sys-surface-container);
   font-size: 0.65rem;
   font-weight: 700;
-  line-height: 16px;
+  line-height: 1;
   text-align: center;
   pointer-events: none;
 }
