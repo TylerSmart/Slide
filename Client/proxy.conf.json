@@ -1,13 +1,13 @@
 {
   "/api": {
-    "target": "http://localhost:5492",
+    "target": "http://127.0.0.1:5492",
     "secure": false,
     "changeOrigin": true,
     "xfwd": true,
     "logLevel": "silent"
   },
   "/hubs": {
-    "target": "http://localhost:5492",
+    "target": "http://127.0.0.1:5492",
     "secure": false,
     "changeOrigin": true,
     "ws": true,
@@ -15,14 +15,14 @@
     "logLevel": "silent"
   },
   "/.well-known": {
-    "target": "http://localhost:5492",
+    "target": "http://127.0.0.1:5492",
     "secure": false,
     "changeOrigin": true,
     "xfwd": true,
     "logLevel": "silent"
   },
   "/HealthCheck.svc": {
-    "target": "http://localhost:5492",
+    "target": "http://127.0.0.1:5492",
     "secure": false,
     "changeOrigin": true,
     "logLevel": "silent"
