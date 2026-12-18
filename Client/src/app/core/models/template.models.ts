@@ -1,3 +1,4 @@
+import type { AutomationActionType, AutomationTriggerType } from './automation.models';
 import type {
   BoardBackgroundType,
   BoardFeatureSettingsDto,
@@ -27,6 +28,15 @@ export interface BoardTemplateCustomFieldDef {
   readonly showOnCardFace: boolean;
 }
 
+export interface BoardTemplateAutomationDef {
+  readonly name: string;
+  readonly triggerType: AutomationTriggerType;
+  readonly triggerStage: ColumnStage | null;
+  readonly actionType: AutomationActionType;
+  readonly actionPriority?: CardPriority | null;
+  readonly actionMessage?: string | null;
+}
+
 export interface BoardTemplateDto {
   readonly templateKey: string;
   readonly id: string | null;
@@ -42,6 +52,7 @@ export interface BoardTemplateDto {
   readonly customFields: readonly BoardTemplateCustomFieldDef[];
   readonly createdAt: string | null;
   readonly featureSettings?: BoardFeatureSettingsDto | null;
+  readonly automations?: readonly BoardTemplateAutomationDef[] | null;
 }
 
 export interface SaveBoardAsTemplateRequest {

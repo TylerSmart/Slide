@@ -457,6 +457,12 @@
                   card().nextRequeueAt | date: 'medium'
                 }})
               </p>
+            } @else if (
+              currentColumnStage() === columnStageConstants.Done && card().lastRequeuedAt
+            ) {
+              <p class="recurrence-status-note" data-testid="drawer-recurrence-requeued-note">
+                Already requeued on {{ card().lastRequeuedAt | date: 'medium' }}
+              </p>
             }
           </section>
         }

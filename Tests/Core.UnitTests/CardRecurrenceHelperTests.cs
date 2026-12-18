@@ -172,6 +172,10 @@ public sealed class CardRecurrenceHelperTests
             BoardFeatureSettingsDto.FullDefault,
             BoardFeatureSettingsSerializer.Deserialize(fullJson)
         );
+        Assert.IsTrue(BoardFeatureSettingsDto.FullDefault.PromptForResolutionOnDone);
+        Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Labels);
+        Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Assignees);
+        Assert.IsFalse(BoardFeatureSettingsDto.MinimalChores.PromptForResolutionOnDone);
     }
 
     [TestMethod]

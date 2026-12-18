@@ -17,6 +17,16 @@ public sealed class BoardAutomationService(
 {
     private const int MaxCascadeDepth = 3;
 
+    private readonly record struct AutomationActionResult(
+        bool Applied,
+        (
+            Guid FromColumnId,
+            ColumnStage FromStage,
+            Guid ToColumnId,
+            ColumnStage ToStage
+        )? MovedTarget = null
+    );
+
     public async Task<IReadOnlyList<BoardAutomationRuleDto>> ListRulesAsync(
         Guid userId,
         Guid boardId,
@@ -256,13 +266,19 @@ public sealed class BoardAutomationService(
             }
 
             var now = DateTimeOffset.UtcNow;
-            var movedTarget = await ApplyActionAsync(
+            var actionResult = await ApplyActionAsync(
                 rule,
                 card,
                 context.ActorUserId,
                 now,
                 cancellationToken
             );
+            if (!actionResult.Applied)
+            {
+                continue;
+            }
+
+            var movedTarget = actionResult.MovedTarget;
 
             rule.ExecutionCount++;
             rule.LastTriggeredAt = now;
@@ -441,12 +457,7 @@ public sealed class BoardAutomationService(
         return triggeredCount;
     }
 
-    private async Task<(
-        Guid FromColumnId,
-        ColumnStage FromStage,
-        Guid ToColumnId,
-        ColumnStage ToStage
-    )?> ApplyActionAsync(
+    private async Task<AutomationActionResult> ApplyActionAsync(
         BoardAutomationRule rule,
         Card card,
         Guid actorUserId,
@@ -460,7 +471,7 @@ public sealed class BoardAutomationService(
             {
                 if (rule.ActionColumnId is not Guid targetColId || card.ColumnId == targetColId)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var targetColumn = await dbContext.BoardColumns.FirstOrDefaultAsync(
@@ -469,7 +480,7 @@ public sealed class BoardAutomationService(
                 );
                 if (targetColumn is null)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var fromColId = card.ColumnId;
@@ -487,19 +498,22 @@ public sealed class BoardAutomationService(
                 card.CompletedAt =
                     targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
 
-                return (fromColId, fromStage, targetColumn.Id, targetColumn.Stage);
+                return new AutomationActionResult(
+                    true,
+                    (fromColId, fromStage, targetColumn.Id, targetColumn.Stage)
+                );
             }
 
             case AutomationActionType.AddLabel:
             {
                 if (rule.ActionLabelId is not Guid labelId)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 if (card.Labels.Any(l => l.LabelId == labelId))
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var labelExists = await dbContext
@@ -507,25 +521,25 @@ public sealed class BoardAutomationService(
                     .AnyAsync(l => l.Id == labelId && l.BoardId == rule.BoardId, cancellationToken);
                 if (!labelExists)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var newLabel = new CardLabel { CardId = card.Id, LabelId = labelId };
                 card.Labels.Add(newLabel);
                 dbContext.CardLabels.Add(newLabel);
-                return null;
+                return new AutomationActionResult(true);
             }
 
             case AutomationActionType.AssignMember:
             {
                 if (rule.ActionUserId is not Guid memberUserId)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 if (card.Assignees.Any(a => a.UserId == memberUserId))
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var memberExists = await dbContext
@@ -536,7 +550,7 @@ public sealed class BoardAutomationService(
                     );
                 if (!memberExists)
                 {
-                    return null;
+                    return new AutomationActionResult(true);
                 }
 
                 var newAssignee = new CardAssignee { CardId = card.Id, UserId = memberUserId };
@@ -556,7 +570,7 @@ public sealed class BoardAutomationService(
                     ),
                     cancellationToken
                 );
-                return null;
+                return new AutomationActionResult(true);
             }
 
             case AutomationActionType.SetPriority:
@@ -565,7 +579,7 @@ public sealed class BoardAutomationService(
                 {
                     card.Priority = priority;
                 }
-                return null;
+                return new AutomationActionResult(true);
             }
 
             case AutomationActionType.StopActiveTimers:
@@ -578,14 +592,14 @@ public sealed class BoardAutomationService(
                         (int)Math.Round((now - entry.StartedAt).TotalSeconds)
                     );
                 }
-                return null;
+                return new AutomationActionResult(true);
             }
 
             case AutomationActionType.ArchiveCard:
             {
                 card.IsArchived = true;
                 card.ArchivedAt = now;
-                return null;
+                return new AutomationActionResult(true);
             }
 
             case AutomationActionType.SendNotification:
@@ -614,11 +628,40 @@ public sealed class BoardAutomationService(
                         cancellationToken
                     );
                 }
-                return null;
+                return new AutomationActionResult(true);
+            }
+
+            case AutomationActionType.AssignActorIfUnassigned:
+            {
+                if (card.Assignees.Count > 0)
+                {
+                    return new AutomationActionResult(false);
+                }
+
+                var actorExists = await dbContext
+                    .BoardMembers.AsNoTracking()
+                    .AnyAsync(
+                        m => m.BoardId == rule.BoardId && m.UserId == actorUserId,
+                        cancellationToken
+                    );
+                if (!actorExists)
+                {
+                    return new AutomationActionResult(false);
+                }
+
+                var newAssignee = new CardAssignee
+                {
+                    CardId = card.Id,
+                    UserId = actorUserId,
+                    AssignedAt = now,
+                };
+                card.Assignees.Add(newAssignee);
+                dbContext.CardAssignees.Add(newAssignee);
+                return new AutomationActionResult(true);
             }
 
             default:
-                return null;
+                return new AutomationActionResult(true);
         }
     }
 
@@ -795,6 +838,9 @@ public sealed class BoardAutomationService(
                         "Invalid automation action"
                     );
                 }
+                break;
+
+            case AutomationActionType.AssignActorIfUnassigned:
                 break;
         }
     }

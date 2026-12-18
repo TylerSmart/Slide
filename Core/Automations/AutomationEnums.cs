@@ -27,6 +27,7 @@ public enum AutomationActionType
     StopActiveTimers = 4,
     ArchiveCard = 5,
     SendNotification = 6,
+    AssignActorIfUnassigned = 7,
 }
 
 public enum WebhookFormat

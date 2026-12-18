@@ -386,6 +386,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly quickAddTargetKey = signal<string | null>(null);
   protected readonly quickAddTitle = signal('');
   protected readonly quickAddWorkTypeId = signal<string | null>(null);
+  protected readonly quickAddLabelIds = signal<string[]>([]);
   protected readonly quickAddDescription = signal('');
   protected readonly quickAddShowDescription = signal(false);
   protected readonly quickAddRecurrenceFrequency = signal<CardRecurrenceFrequency>(
@@ -1586,10 +1587,14 @@ export class BoardWorkspaceComponent implements OnInit {
       return '';
     }
     const cadence = formatRecurrenceCadence(freq, card.recurrenceIntervalDays);
-    const countdown = this.cardIsInDoneStage(card)
-      ? formatRequeueCountdown(card.nextRequeueAt)
-      : '';
-    return countdown ? `${cadence} · ${countdown}` : cadence;
+    if (!this.cardIsInDoneStage(card)) {
+      return cadence;
+    }
+    const countdown = formatRequeueCountdown(card.nextRequeueAt);
+    if (countdown) {
+      return `${cadence} · ${countdown}`;
+    }
+    return card.lastRequeuedAt ? `${cadence} · Requeued` : cadence;
   }
 
   protected cardRecurrenceTooltip(card: CardSummaryDto): string {
@@ -1605,9 +1610,13 @@ export class BoardWorkspaceComponent implements OnInit {
         ? 'Fixed calendar schedule'
         : 'Requeues after Done';
     const countdown = formatRequeueCountdown(card.nextRequeueAt);
-    return countdown
-      ? `${cadence} (${modeText}) · Next requeue ${countdown}`
-      : `${cadence} (${modeText})`;
+    if (countdown) {
+      return `${cadence} (${modeText}) · Next requeue ${countdown}`;
+    }
+    if (this.cardIsInDoneStage(card) && card.lastRequeuedAt) {
+      return `${cadence} (${modeText}) · Already requeued as a new card`;
+    }
+    return `${cadence} (${modeText})`;
   }
 
   protected resolveTargetStatusForCard(
@@ -2823,6 +2832,7 @@ export class BoardWorkspaceComponent implements OnInit {
     }
     this.quickAddTargetKey.set(this.quickAddKey(col.id, swimlaneId));
     this.quickAddTitle.set('');
+    this.quickAddLabelIds.set([]);
     this.quickAddDescription.set('');
     this.quickAddShowDescription.set(false);
     this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
@@ -2840,6 +2850,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.quickAddTargetKey.set(null);
     this.quickAddTitle.set('');
     this.quickAddWorkTypeId.set(null);
+    this.quickAddLabelIds.set([]);
     this.quickAddDescription.set('');
     this.quickAddShowDescription.set(false);
     this.quickAddRecurrenceFrequency.set(CardRecurrenceFrequencies.None);
@@ -2862,8 +2873,13 @@ export class BoardWorkspaceComponent implements OnInit {
         : CardPriorities.None;
     const assigneeIds =
       mode === 'assignee' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
-    const labelIds =
-      mode === 'label' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : undefined;
+    const mergedLabelIds = Array.from(
+      new Set([
+        ...(mode === 'label' && typeof row?.dynamicValue === 'string' ? [row.dynamicValue] : []),
+        ...(this.features().labels ? this.quickAddLabelIds() : []),
+      ]),
+    );
+    const labelIds = mergedLabelIds.length > 0 ? mergedLabelIds : undefined;
     const parentCardId =
       mode === 'epic' && typeof row?.dynamicValue === 'string' ? row.dynamicValue : undefined;
 
@@ -3359,9 +3375,11 @@ export class BoardWorkspaceComponent implements OnInit {
     }
 
     this.cardService.requeueCard(current.id, card.id).subscribe({
-      next: () => {
+      next: (created) => {
         this.loadBoard(current.id);
-        this.snackBar.open(`Requeued ${card.cardKey}`, 'Close', { duration: 2500 });
+        this.snackBar.open(`Requeued ${card.cardKey} as ${created.cardKey}`, 'Close', {
+          duration: 3000,
+        });
       },
       error: (err) =>
         this.snackBar.open(apiErrorMessage(err, 'Unable to requeue card.'), 'Close', {
@@ -3470,6 +3488,13 @@ export class BoardWorkspaceComponent implements OnInit {
     this.activeCard.set(updated);
     const current = this.board();
     if (current) {
+      if (this.loadedCardKey && this.loadedCardKey !== updated.cardKey) {
+        this.loadedCardKey = updated.cardKey;
+        void this.router.navigate(['/boards', current.id, 'cards', updated.cardKey], {
+          queryParamsHandling: 'preserve',
+          replaceUrl: true,
+        });
+      }
       this.loadBoard(current.id, null, true);
     }
   }

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using App.Core.Automations;
 using App.Core.Boards;
 
 namespace App.Core.Templates;
@@ -31,6 +32,15 @@ public sealed record BoardTemplateWorkItemTypeDef(
     bool IsDefault = true
 );
 
+public sealed record BoardTemplateAutomationDef(
+    [Required, MaxLength(120)] string Name,
+    AutomationTriggerType TriggerType,
+    ColumnStage? TriggerStage,
+    AutomationActionType ActionType,
+    CardPriority? ActionPriority = null,
+    [MaxLength(500)] string? ActionMessage = null
+);
+
 public sealed record BoardTemplateDto(
     string TemplateKey,
     Guid? Id,
@@ -46,7 +56,8 @@ public sealed record BoardTemplateDto(
     IReadOnlyList<BoardTemplateCustomFieldDef> CustomFields,
     DateTimeOffset? CreatedAt,
     BoardFeatureSettingsDto? FeatureSettings = null,
-    IReadOnlyList<BoardTemplateWorkItemTypeDef>? WorkItemTypes = null
+    IReadOnlyList<BoardTemplateWorkItemTypeDef>? WorkItemTypes = null,
+    IReadOnlyList<BoardTemplateAutomationDef>? Automations = null
 );
 
 public sealed record SaveBoardAsTemplateRequest(

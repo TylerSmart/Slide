@@ -23,7 +23,10 @@ import { CardCollaborationService } from '../../../core/services/card-collaborat
 import { CardService } from '../../../core/services/card/card.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
-import { MINIMAL_CHORES_FEATURES } from '../../../core/utils/board-features';
+import {
+  DEFAULT_BOARD_FEATURES,
+  MINIMAL_CHORES_FEATURES,
+} from '../../../core/utils/board-features';
 import { BoardWorkspaceComponent } from './board-workspace.component';
 
 describe('BoardWorkspaceComponent', () => {
@@ -511,6 +514,10 @@ describe('BoardWorkspaceComponent', () => {
     expect(cardEl.parentElement?.classList.contains('card-drop-zone')).toBe(true);
     expect(cardEl.querySelector('a.card-title-link')?.getAttribute('draggable')).toBe('false');
 
+    component['board'].set({
+      ...mockBoard,
+      featureSettings: { ...DEFAULT_BOARD_FEATURES, promptForResolutionOnDone: false },
+    });
     mockCardService.moveCard.mockReturnValue(of(mockBoard.cards[0]));
     mockBoardService.getBoard.mockClear();
 
@@ -647,10 +654,14 @@ describe('BoardWorkspaceComponent', () => {
     expect(toggleBtn.getAttribute('aria-label')).toBe('Collapse project sidebar');
   });
 
-  it('simplifies workspace UI for minimal chores boards, creates recurring chore with notes, and displays recurrence pill', () => {
+  it('simplifies workspace UI for minimal chores boards, enables location labels, creates recurring chore with notes & label, and displays recurrence/requeued pill', () => {
     const choresBoard: BoardDetailDto = {
       ...mockBoard,
       projectBoards: [],
+      labels: [
+        { id: 'lbl-bath', boardId: 'b-1', name: 'Master Bathroom', color: '#0ea5e9' },
+        { id: 'lbl-kitchen', boardId: 'b-1', name: 'Kitchen', color: '#f59e0b' },
+      ],
       featureSettings: MINIMAL_CHORES_FEATURES,
       cards: [
         {
@@ -661,6 +672,7 @@ describe('BoardWorkspaceComponent', () => {
           activeBlockerCount: 0,
           parentCardId: null,
           parentCardKey: null,
+          labelIds: ['lbl-bath'],
           recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
           recurrenceIntervalDays: 7,
           recurrenceMode: CardRecurrenceModes.AfterCompletion,
@@ -672,12 +684,12 @@ describe('BoardWorkspaceComponent', () => {
     component['board'].set(choresBoard);
     fixture.detectChanges();
 
-    // Hides disabled views, sidebar sections, work item type dropdown, and software badges
+    // Hides disabled views & software fields, while keeping Labels enabled for chore rooms
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-tree"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-calendar"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-analytics"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="manage-work-types-btn"]')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[data-testid="labels-btn"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="labels-btn"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="card-type-icon"]')).toBeNull();
 
     // Shows recurrence pill on card face
@@ -687,9 +699,29 @@ describe('BoardWorkspaceComponent', () => {
     expect(recurrenceBadge).toBeTruthy();
     expect(recurrenceBadge.textContent).toContain('Weekly');
 
-    // Manual requeue action from board card menu
+    // Completed & already-requeued Done card shows "Weekly · Requeued"
+    component['board'].set({
+      ...choresBoard,
+      cards: [
+        {
+          ...choresBoard.cards[0],
+          nextRequeueAt: null,
+          lastRequeuedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement.querySelector('[data-testid="card-recurrence-badge"]') as HTMLElement)
+        .textContent,
+    ).toContain('Weekly · Requeued');
+
+    // Manual requeue action from board card menu announces new card key
     const requeuedCardDetail = {
       ...choresBoard.cards[0],
+      id: 'card-9',
+      cardNumber: 9,
+      cardKey: 'SLD-9',
       columnId: 'c-1',
       nextRequeueAt: null,
       descriptionMarkdown: null,
@@ -703,8 +735,13 @@ describe('BoardWorkspaceComponent', () => {
     mockCardService.requeueCard.mockReturnValue(of(requeuedCardDetail));
     component['requeueCardFromBoard'](choresBoard.cards[0]);
     expect(mockCardService.requeueCard).toHaveBeenCalledWith('b-1', 'card-1');
+    expect(mockSnackBar.open).toHaveBeenCalledWith(
+      'Requeued SLD-1 as SLD-9',
+      'Close',
+      expect.any(Object),
+    );
 
-    // Open quick-add -> hides work-item type dropdown, allows adding notes + weekly cadence
+    // Open quick-add -> hides work-item type dropdown, shows room Labels selector, notes & weekly cadence
     mockCardService.createCard.mockReturnValue(of({ id: 'card-chore-2', cardKey: 'SLD-2' }));
     (
       fixture.nativeElement.querySelector('[data-testid="quick-add-trigger"]') as HTMLButtonElement
@@ -712,6 +749,9 @@ describe('BoardWorkspaceComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('[data-testid="quick-add-type-select"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="quick-add-labels-select"]'),
+    ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[data-testid="quick-add-recurrence-select"]'),
     ).toBeTruthy();
@@ -726,15 +766,16 @@ describe('BoardWorkspaceComponent', () => {
     const titleInput = fixture.nativeElement.querySelector(
       '[data-testid="quick-add-input"]',
     ) as HTMLInputElement;
-    titleInput.value = 'Mow the lawn';
+    titleInput.value = 'Scrub bathroom sink';
     titleInput.dispatchEvent(new Event('input'));
 
     const descInput = fixture.nativeElement.querySelector(
       '[data-testid="quick-add-desc-input"]',
     ) as HTMLTextAreaElement;
-    descInput.value = 'Check mower oil first';
+    descInput.value = 'Wipe mirror too';
     descInput.dispatchEvent(new Event('input'));
 
+    component['quickAddLabelIds'].set(['lbl-bath']);
     component['quickAddRecurrenceFrequency'].set(CardRecurrenceFrequencies.Weekly);
     component['quickAddRecurrenceMode'].set(CardRecurrenceModes.AfterCompletion);
     fixture.detectChanges();
@@ -749,8 +790,9 @@ describe('BoardWorkspaceComponent', () => {
       'b-1',
       expect.objectContaining({
         columnId: 'c-1',
-        title: 'Mow the lawn',
-        descriptionMarkdown: 'Check mower oil first',
+        title: 'Scrub bathroom sink',
+        descriptionMarkdown: 'Wipe mirror too',
+        labelIds: ['lbl-bath'],
         recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
         recurrenceMode: CardRecurrenceModes.AfterCompletion,
       }),
@@ -1158,6 +1200,10 @@ describe('BoardWorkspaceComponent', () => {
     );
 
     // Cross-column drag succeeds with null neighbor IDs so position doesn't corrupt manual order
+    component['board'].set({
+      ...mockBoard,
+      featureSettings: { ...DEFAULT_BOARD_FEATURES, promptForResolutionOnDone: false },
+    });
     mockCardService.moveCard.mockReturnValue(of({ ...mockBoard.cards[0], columnId: 'c-2' }));
     component['onCardDrop']({
       previousContainer: sameColContainer,

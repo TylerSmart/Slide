@@ -958,6 +958,23 @@ textarea,
   flex-shrink: 0;
 }
 
+.quick-add-labels-field {
+  width: 100%;
+}
+
+.quick-add-label-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.quick-add-label-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
 .meta-badge.is-recurring,
 .list-recurrence-badge {
   display: inline-flex;
