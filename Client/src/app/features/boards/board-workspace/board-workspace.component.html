@@ -1089,6 +1089,8 @@
             [canEdit]="canEdit()"
             [selectionMode]="selectionMode()"
             [selectedCardIds]="selectedCardIds()"
+            [(sortField)]="listSortField"
+            [(sortAscending)]="listSortAscending"
             (openCard)="openLinkedCard($event)"
             (toggleCardSelection)="toggleCardSelection($event.cardId, $event.shiftKey)"
             (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
@@ -1099,11 +1101,17 @@
             [board]="b"
             [cards]="filteredCards()"
             [canEdit]="canEdit()"
+            [(mode)]="calendarMode"
+            [(dateIso)]="calendarDateIso"
             (openCard)="openLinkedCard($event)"
             (rescheduleCard)="onCalendarReschedule($event)"
           ></app-board-calendar-view>
         } @else if (viewMode() === 'analytics') {
-          <app-board-analytics-view [boardId]="b.id" />
+          <app-board-analytics-view
+            [boardId]="b.id"
+            [(windowDays)]="analyticsWindowDays"
+            [(weightMode)]="analyticsWeightMode"
+          />
         } @else if (groupBy() === 'none') {
           @if (visibleBoardColumns().length > 0) {
             <nav
@@ -1561,6 +1569,7 @@
       <a
         class="card-title-link"
         [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
+        queryParamsHandling="preserve"
         (click)="onCardClick($event, card)"
       >
         {{ card.title }}
@@ -1576,7 +1585,11 @@
           <mat-icon>more_horiz</mat-icon>
         </button>
         <mat-menu #cardMenu="matMenu">
-          <a mat-menu-item [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]">
+          <a
+            mat-menu-item
+            [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
+            queryParamsHandling="preserve"
+          >
             <mat-icon>open_in_new</mat-icon>
             <span>Open Details</span>
           </a>

@@ -1,6 +1,15 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, OnInit, computed, effect, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  OnInit,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -16,8 +25,8 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { debounceTime, fromEvent, switchMap } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
+import { EMPTY, debounceTime, fromEvent, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   BoardBackgroundTypes,
@@ -52,15 +61,34 @@ import { SavedViewService } from '../../../core/services/saved-view/saved-view.s
 import { TemplateService } from '../../../core/services/template/template.service';
 import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import { parseBooleanFlagParam } from '../../../core/utils/query-param-state';
+import {
+  navigateWithQueryParams,
+  paramMapToRecord,
+  readEnumParam,
+  readIntParam,
+  readIsoDateParam,
+  serializeQueryParams,
+} from '../../../core/utils/url-query-sync';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
-import { BoardAnalyticsViewComponent } from '../board-analytics-view/board-analytics-view.component';
+import {
+  AnalyticsWeightMode,
+  BoardAnalyticsViewComponent,
+} from '../board-analytics-view/board-analytics-view.component';
 import {
   BoardAutomationDialogComponent,
   BoardAutomationDialogResult,
 } from '../board-automation-dialog/board-automation-dialog.component';
-import { BoardCalendarViewComponent } from '../board-calendar-view/board-calendar-view.component';
+import {
+  BoardCalendarViewComponent,
+  CalendarMode,
+} from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
-import { BoardListViewComponent } from '../board-list-view/board-list-view.component';
+import {
+  BoardListViewComponent,
+  ListSortField,
+  defaultListSortAscending,
+} from '../board-list-view/board-list-view.component';
 import {
   BoardPortabilityDialogComponent,
   BoardPortabilityDialogResult,
@@ -82,6 +110,47 @@ export type GroupByMode =
   'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
 export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics';
 export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
+
+const VIEW_MODES: readonly BoardViewMode[] = ['board', 'list', 'calendar', 'analytics'];
+const GROUP_BY_MODES: readonly GroupByMode[] = [
+  'none',
+  'custom',
+  'epic',
+  'workType',
+  'priority',
+  'assignee',
+  'label',
+];
+const DUE_FILTER_STATES: readonly DueFilterState[] = ['all', 'overdue', 'dueSoon', 'unscheduled'];
+const LIST_SORT_FIELDS: readonly ListSortField[] = [
+  'cardKey',
+  'title',
+  'column',
+  'priority',
+  'dueDate',
+  'storyPoints',
+  'tracked',
+];
+const CALENDAR_MODES: readonly CalendarMode[] = ['month', 'week'];
+const ANALYTICS_WINDOWS: readonly number[] = [7, 30, 90];
+const ANALYTICS_WEIGHTS: readonly AnalyticsWeightMode[] = ['cards', 'points'];
+const PRIORITY_PARAM_VALUES: readonly CardPriority[] = [
+  CardPriorities.None,
+  CardPriorities.Low,
+  CardPriorities.Medium,
+  CardPriorities.High,
+  CardPriorities.Urgent,
+];
+const DENSITY_BY_PARAM: Record<'compact' | 'comfortable' | 'detailed', CardDensity> = {
+  compact: CardDensities.Compact,
+  comfortable: CardDensities.Comfortable,
+  detailed: CardDensities.Detailed,
+};
+const DENSITY_TO_PARAM: Record<CardDensity, 'compact' | 'comfortable' | 'detailed'> = {
+  0: 'compact',
+  1: 'comfortable',
+  2: 'detailed',
+};
 
 interface DropTargetData {
   readonly boardColumnId: string;
@@ -166,9 +235,19 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly paramMap = toSignal(this.route.paramMap);
+  private readonly paramMap = toSignal(this.route.paramMap, {
+    initialValue: this.route.snapshot?.paramMap ?? convertToParamMap({}),
+  });
+  private readonly queryParamMap = toSignal(this.route.queryParamMap ?? EMPTY, {
+    initialValue: this.route.snapshot?.queryParamMap ?? convertToParamMap({}),
+  });
   private loadedBoardId: string | null = null;
   private loadedCardKey: string | null = null;
+  private isHydratingFromRoute = false;
+  private hasExplicitGroupParam = false;
+  private hasExplicitDensityParam = false;
+  private pendingQuerySignature: string | null = null;
+  private prevNavKey = 'board|';
 
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
@@ -203,6 +282,12 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly groupBy = signal<GroupByMode>('none');
   protected readonly density = signal<CardDensity>(CardDensities.Comfortable);
   protected readonly mobileActiveColumnId = signal<string | null>(null);
+  protected readonly listSortField = signal<ListSortField>('column');
+  protected readonly listSortAscending = signal<boolean>(true);
+  protected readonly calendarMode = signal<CalendarMode>('month');
+  protected readonly calendarDateIso = signal<string>('');
+  protected readonly analyticsWindowDays = signal<number>(30);
+  protected readonly analyticsWeightMode = signal<AnalyticsWeightMode>('cards');
 
   protected readonly showArchivePanel = signal(false);
   protected readonly archivedCards = signal<CardSummaryDto[]>([]);
@@ -591,29 +676,79 @@ export class BoardWorkspaceComponent implements OnInit {
   });
 
   constructor() {
+    this.hydrateStateFromQueryParams(this.route.snapshot?.queryParamMap);
+    this.prevNavKey = this.currentNavKey();
+
     effect(() => {
       const params = this.paramMap();
-      const boardId = params?.get('boardId') ?? null;
-      const cardKey = params?.get('cardKey') ?? null;
+      const qMap = this.queryParamMap();
 
-      if (boardId && boardId !== this.loadedBoardId) {
-        this.loadedBoardId = boardId;
-        this.loadedCardKey = cardKey;
-        this.activeSubBoardId.set(null);
-        this.mobileSidebarOpen.set(false);
-        this.loadBoard(boardId, cardKey);
-        void this.boardRealtimeService.connectBoard(boardId);
+      untracked(() => {
+        const boardId = params?.get('boardId') ?? null;
+        const cardKey = params?.get('cardKey') ?? null;
+
+        if (boardId && boardId !== this.loadedBoardId) {
+          this.pendingQuerySignature = null;
+          this.hydrateStateFromQueryParams(qMap);
+          this.prevNavKey = this.currentNavKey();
+          this.loadedBoardId = boardId;
+          this.loadedCardKey = cardKey;
+          this.mobileSidebarOpen.set(false);
+          this.loadBoard(boardId, cardKey);
+          void this.boardRealtimeService.connectBoard(boardId);
+          return;
+        }
+
+        if (boardId && cardKey !== this.loadedCardKey) {
+          this.loadedCardKey = cardKey;
+          if (cardKey) {
+            this.loadCardByKey(boardId, cardKey);
+          } else {
+            this.activeCard.set(null);
+          }
+        }
+
+        if (boardId && qMap) {
+          const incomingSig = serializeQueryParams(paramMapToRecord(qMap));
+          if (this.pendingQuerySignature !== null) {
+            if (incomingSig === this.pendingQuerySignature) {
+              this.pendingQuerySignature = null;
+            }
+          } else if (incomingSig !== serializeQueryParams(this.buildUrlQueryParams())) {
+            const wasShowingArchive = this.showArchivePanel();
+            this.hydrateStateFromQueryParams(qMap);
+            this.prevNavKey = this.currentNavKey();
+            if (!wasShowingArchive && this.showArchivePanel() && this.board()) {
+              this.loadArchivedCards(boardId);
+            }
+          }
+        }
+      });
+    });
+
+    effect(() => {
+      if (!this.loadedBoardId || this.isHydratingFromRoute) {
+        return;
+      }
+      const nextParams = this.buildUrlQueryParams();
+      const nextNavKey = this.currentNavKey();
+      const nextSig = serializeQueryParams(nextParams);
+      const currentSig = serializeQueryParams(
+        paramMapToRecord(untracked(() => this.queryParamMap())),
+      );
+      if (nextSig === currentSig || nextSig === this.pendingQuerySignature) {
+        this.prevNavKey = nextNavKey;
         return;
       }
 
-      if (boardId && cardKey !== this.loadedCardKey) {
-        this.loadedCardKey = cardKey;
-        if (cardKey) {
-          this.loadCardByKey(boardId, cardKey);
-        } else {
-          this.activeCard.set(null);
+      const pushHistory = nextNavKey !== this.prevNavKey;
+      this.prevNavKey = nextNavKey;
+      this.pendingQuerySignature = nextSig;
+      void navigateWithQueryParams(this.router, this.route, nextParams, !pushHistory).then(() => {
+        if (this.pendingQuerySignature === nextSig) {
+          this.pendingQuerySignature = null;
         }
-      }
+      });
     });
 
     this.boardRealtimeService.events$
@@ -660,10 +795,14 @@ export class BoardWorkspaceComponent implements OnInit {
     this.boardService.getBoard(boardId, false).subscribe({
       next: (detail) => {
         this.board.set(detail);
-        if (!silent) {
+        if (!silent && !this.hasExplicitDensityParam) {
           this.density.set(detail.defaultCardDensity);
         }
-        if (detail.swimlanes.length > 0 && this.groupBy() === 'none') {
+        if (
+          !this.hasExplicitGroupParam &&
+          detail.swimlanes.length > 0 &&
+          this.groupBy() === 'none'
+        ) {
           this.groupBy.set('custom');
         }
         const subBoardCols = this.visibleBoardColumns();
@@ -676,6 +815,9 @@ export class BoardWorkspaceComponent implements OnInit {
         }
         this.loading.set(false);
         this.loadCoverThumbnails(detail);
+        if (!silent && this.showArchivePanel()) {
+          this.loadArchivedCards(boardId);
+        }
         if (cardKeyToOpen) {
           this.loadCardByKey(boardId, cardKeyToOpen);
         }
@@ -805,6 +947,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected resetAllFiltersAndGrouping(): void {
     this.clearFilters();
+    this.hasExplicitGroupParam = true;
     this.groupBy.set('none');
   }
 
@@ -989,15 +1132,19 @@ export class BoardWorkspaceComponent implements OnInit {
   protected openLinkedCard(cardKey: string): void {
     const current = this.board();
     if (current) {
-      void this.router.navigate(['/boards', current.id, 'cards', cardKey]);
+      void this.router.navigate(['/boards', current.id, 'cards', cardKey], {
+        queryParamsHandling: 'preserve',
+      });
     }
   }
 
   protected setGroupBy(mode: GroupByMode): void {
+    this.hasExplicitGroupParam = true;
     this.groupBy.set(mode);
   }
 
   protected setDensity(density: CardDensity): void {
+    this.hasExplicitDensityParam = true;
     this.density.set(density);
   }
 
@@ -1416,6 +1563,7 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterParentCardId.set(preset.parentCardId ?? null);
       this.filterDueState.set(preset.dueState ?? 'all');
       if (preset.groupBy) {
+        this.hasExplicitGroupParam = true;
         this.groupBy.set(preset.groupBy);
       }
     } catch {
@@ -1748,13 +1896,13 @@ export class BoardWorkspaceComponent implements OnInit {
     }
 
     if (event.key === '1') {
-      this.viewMode.set('board');
+      this.selectViewMode('board');
     } else if (event.key === '2') {
-      this.viewMode.set('list');
+      this.selectViewMode('list');
     } else if (event.key === '3') {
-      this.viewMode.set('calendar');
+      this.selectViewMode('calendar');
     } else if (event.key === '4') {
-      this.viewMode.set('analytics');
+      this.selectViewMode('analytics');
     } else if (event.key === 'n' && this.canEdit()) {
       const firstCol = this.visibleBoardColumns()[0];
       if (firstCol) {
@@ -1785,14 +1933,18 @@ export class BoardWorkspaceComponent implements OnInit {
     this.showArchivePanel.set(next);
     const current = this.board();
     if (next && current) {
-      this.cardService.listArchivedCards(current.id).subscribe({
-        next: (items) => this.archivedCards.set(items),
-        error: (err) =>
-          this.snackBar.open(apiErrorMessage(err, 'Unable to load archived cards.'), 'Close', {
-            duration: 3500,
-          }),
-      });
+      this.loadArchivedCards(current.id);
     }
+  }
+
+  private loadArchivedCards(boardId: string): void {
+    this.cardService.listArchivedCards(boardId).subscribe({
+      next: (items) => this.archivedCards.set(items),
+      error: (err) =>
+        this.snackBar.open(apiErrorMessage(err, 'Unable to load archived cards.'), 'Close', {
+          duration: 3500,
+        }),
+    });
   }
 
   protected quickAddKey(columnId: string, swimlaneId: string | null = null): string {
@@ -2192,7 +2344,7 @@ export class BoardWorkspaceComponent implements OnInit {
     const current = this.board();
     this.activeCard.set(null);
     if (current) {
-      void this.router.navigate(['/boards', current.id]);
+      void this.router.navigate(['/boards', current.id], { queryParamsHandling: 'preserve' });
       this.loadBoard(current.id, null, true);
     }
   }
@@ -2262,8 +2414,185 @@ export class BoardWorkspaceComponent implements OnInit {
         this.snackBar.open(apiErrorMessage(err, `Unable to open card ${cardKey}.`), 'Close', {
           duration: 3500,
         });
-        void this.router.navigate(['/boards', boardId]);
+        void this.router.navigate(['/boards', boardId], {
+          queryParamsHandling: 'preserve',
+          replaceUrl: true,
+        });
       },
     });
+  }
+
+  private currentNavKey(): string {
+    const subBoard = this.board() ? this.activeSubBoard() : null;
+    const subBoardKey = subBoard
+      ? subBoard.isDefault
+        ? ''
+        : subBoard.id
+      : (this.activeSubBoardId() ?? '');
+    return `${this.viewMode()}|${subBoardKey}`;
+  }
+
+  private hydrateStateFromQueryParams(qMap: ParamMap | null | undefined): void {
+    this.isHydratingFromRoute = true;
+    try {
+      this.viewMode.set(readEnumParam(qMap, 'view', VIEW_MODES, 'board'));
+      this.activeSubBoardId.set(qMap?.get('board') || null);
+      this.searchQuery.set(qMap?.get('q') ?? '');
+      this.filterWorkTypeId.set(qMap?.get('type') || null);
+      this.filterPriority.set(readIntParam(qMap, 'priority', PRIORITY_PARAM_VALUES));
+      this.filterLabelId.set(qMap?.get('label') || null);
+      this.filterAssigneeId.set(qMap?.get('assignee') || null);
+      this.filterParentCardId.set(qMap?.get('epic') || null);
+      this.filterDueState.set(readEnumParam(qMap, 'due', DUE_FILTER_STATES, 'all'));
+
+      const rawGroup = qMap?.get('group');
+      if (rawGroup && (GROUP_BY_MODES as readonly string[]).includes(rawGroup)) {
+        this.hasExplicitGroupParam = true;
+        this.groupBy.set(rawGroup as GroupByMode);
+      } else {
+        this.hasExplicitGroupParam = false;
+        const hasSwimlanes = (this.board()?.swimlanes.length ?? 0) > 0;
+        this.groupBy.set(hasSwimlanes ? 'custom' : 'none');
+      }
+
+      const rawDensity = qMap?.get('density');
+      if (rawDensity && rawDensity in DENSITY_BY_PARAM) {
+        this.hasExplicitDensityParam = true;
+        this.density.set(DENSITY_BY_PARAM[rawDensity as keyof typeof DENSITY_BY_PARAM]);
+      } else {
+        this.hasExplicitDensityParam = false;
+        this.density.set(this.board()?.defaultCardDensity ?? CardDensities.Comfortable);
+      }
+
+      this.mobileActiveColumnId.set(qMap?.get('col') || null);
+      this.showArchivePanel.set(parseBooleanFlagParam(qMap?.get('archive')));
+
+      const sortField = readEnumParam(qMap, 'sort', LIST_SORT_FIELDS, 'column');
+      this.listSortField.set(sortField);
+      const rawDir = qMap?.get('dir');
+      this.listSortAscending.set(
+        rawDir === 'asc' ? true : rawDir === 'desc' ? false : defaultListSortAscending(sortField),
+      );
+
+      this.calendarMode.set(readEnumParam(qMap, 'calMode', CALENDAR_MODES, 'month'));
+      this.calendarDateIso.set(readIsoDateParam(qMap, 'date'));
+      this.analyticsWindowDays.set(readIntParam(qMap, 'days', ANALYTICS_WINDOWS, 30));
+      this.analyticsWeightMode.set(readEnumParam(qMap, 'weight', ANALYTICS_WEIGHTS, 'cards'));
+    } finally {
+      this.isHydratingFromRoute = false;
+    }
+  }
+
+  private buildUrlQueryParams(): Record<string, string> {
+    const params: Record<string, string> = {};
+    const currentBoard = this.board();
+    const view = this.viewMode();
+    if (view !== 'board') {
+      params['view'] = view;
+    }
+
+    const chosenSubBoardId = this.activeSubBoardId();
+    if (currentBoard) {
+      const resolved = this.activeSubBoard();
+      if (resolved && !resolved.isDefault) {
+        params['board'] = resolved.id;
+      }
+    } else if (chosenSubBoardId) {
+      params['board'] = chosenSubBoardId;
+    }
+
+    const query = this.searchQuery().trim();
+    if (query) {
+      params['q'] = query;
+    }
+    const workTypeId = this.filterWorkTypeId();
+    if (workTypeId) {
+      params['type'] = workTypeId;
+    }
+    const prio = this.filterPriority();
+    if (prio !== null) {
+      params['priority'] = String(prio);
+    }
+    const labelId = this.filterLabelId();
+    if (labelId) {
+      params['label'] = labelId;
+    }
+    const assigneeId = this.filterAssigneeId();
+    if (assigneeId) {
+      params['assignee'] = assigneeId;
+    }
+    const parentCardId = this.filterParentCardId();
+    if (parentCardId) {
+      params['epic'] = parentCardId;
+    }
+    const due = this.filterDueState();
+    if (due !== 'all') {
+      params['due'] = due;
+    }
+
+    const group = this.groupBy();
+    if (currentBoard) {
+      const defaultGroup: GroupByMode = currentBoard.swimlanes.length > 0 ? 'custom' : 'none';
+      if (group !== defaultGroup) {
+        params['group'] = group;
+      }
+    } else if (this.hasExplicitGroupParam) {
+      params['group'] = group;
+    }
+
+    const dens = this.density();
+    if (currentBoard) {
+      if (dens !== currentBoard.defaultCardDensity) {
+        params['density'] = DENSITY_TO_PARAM[dens];
+      }
+    } else if (this.hasExplicitDensityParam) {
+      params['density'] = DENSITY_TO_PARAM[dens];
+    }
+
+    const mobileColId = this.mobileActiveColumnId();
+    if (currentBoard) {
+      const cols = this.visibleBoardColumns();
+      const firstColId = cols[0]?.id ?? null;
+      if (mobileColId && mobileColId !== firstColId && cols.some((c) => c.id === mobileColId)) {
+        params['col'] = mobileColId;
+      }
+    } else if (mobileColId) {
+      params['col'] = mobileColId;
+    }
+
+    if (this.showArchivePanel()) {
+      params['archive'] = '1';
+    }
+
+    if (view === 'list') {
+      const sort = this.listSortField();
+      const asc = this.listSortAscending();
+      if (sort !== 'column') {
+        params['sort'] = sort;
+      }
+      if (asc !== defaultListSortAscending(sort)) {
+        params['dir'] = asc ? 'asc' : 'desc';
+      }
+    } else if (view === 'calendar') {
+      const calMode = this.calendarMode();
+      const dateIso = this.calendarDateIso();
+      if (calMode !== 'month') {
+        params['calMode'] = calMode;
+      }
+      if (dateIso) {
+        params['date'] = dateIso;
+      }
+    } else if (view === 'analytics') {
+      const days = this.analyticsWindowDays();
+      const weight = this.analyticsWeightMode();
+      if (days !== 30) {
+        params['days'] = String(days);
+      }
+      if (weight !== 'cards') {
+        params['weight'] = weight;
+      }
+    }
+
+    return params;
   }
 }

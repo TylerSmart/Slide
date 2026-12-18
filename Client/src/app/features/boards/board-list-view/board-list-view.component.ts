@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, computed, input, model, output } from '@angular/core';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -18,6 +18,10 @@ import { compareOrdinal } from '../../../core/utils/ordinal';
 
 export type ListSortField =
   'cardKey' | 'title' | 'column' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
+
+export function defaultListSortAscending(field: ListSortField): boolean {
+  return field !== 'priority' && field !== 'tracked';
+}
 
 @Component({
   selector: 'app-board-list-view',
@@ -47,8 +51,8 @@ export class BoardListViewComponent {
     patch: { priority?: CardPriority; dueDate?: string | null; storyPoints?: number | null };
   }>();
 
-  protected readonly sortField = signal<ListSortField>('column');
-  protected readonly sortAscending = signal(true);
+  readonly sortField = model<ListSortField>('column');
+  readonly sortAscending = model<boolean>(true);
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
     { value: CardPriorities.None, label: 'None' },
@@ -109,7 +113,7 @@ export class BoardListViewComponent {
       this.sortAscending.update((v) => !v);
     } else {
       this.sortField.set(field);
-      this.sortAscending.set(field !== 'priority' && field !== 'tracked');
+      this.sortAscending.set(defaultListSortAscending(field));
     }
   }
 

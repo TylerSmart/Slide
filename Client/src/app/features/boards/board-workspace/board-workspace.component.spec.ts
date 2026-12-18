@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, Subject, of } from 'rxjs';
 import {
   BoardBackgroundTypes,
@@ -27,6 +27,7 @@ describe('BoardWorkspaceComponent', () => {
   let fixture: ComponentFixture<BoardWorkspaceComponent>;
   let component: BoardWorkspaceComponent;
   const paramMap$ = new BehaviorSubject(convertToParamMap({ boardId: 'b-1' }));
+  const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
 
   const mockBoard: BoardDetailDto = {
     id: 'b-1',
@@ -254,6 +255,8 @@ describe('BoardWorkspaceComponent', () => {
   };
 
   beforeEach(async () => {
+    paramMap$.next(convertToParamMap({ boardId: 'b-1' }));
+    queryParamMap$.next(convertToParamMap({}));
     mockBoardService.getBoard.mockClear();
     mockCardService.createCard.mockClear();
     mockRealtimeService.connectBoard.mockClear();
@@ -265,7 +268,16 @@ describe('BoardWorkspaceComponent', () => {
         provideRouter([]),
         {
           provide: ActivatedRoute,
-          useValue: { paramMap: paramMap$.asObservable(), snapshot: { paramMap: paramMap$.value } },
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            queryParamMap: queryParamMap$.asObservable(),
+            get snapshot() {
+              return {
+                paramMap: paramMap$.value,
+                queryParamMap: queryParamMap$.value,
+              };
+            },
+          },
         },
         { provide: BoardService, useValue: mockBoardService },
         { provide: CardService, useValue: mockCardService },
@@ -414,5 +426,51 @@ describe('BoardWorkspaceComponent', () => {
 
     const cols = fixture.nativeElement.querySelectorAll('[data-testid="kanban-column"]');
     expect(cols[1].querySelector('[data-testid="quick-add-input"]')).toBeTruthy();
+  });
+
+  it('hydrates view, sub-board, sort, and filters from queryParamMap and syncs non-default state to URL', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    queryParamMap$.next(
+      convertToParamMap({
+        view: 'list',
+        sort: 'priority',
+        dir: 'desc',
+        board: 'pb-bugs',
+        q: 'Ship',
+        type: 'wit-story',
+      }),
+    );
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-board-list-view')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Bug Triage');
+
+    const filterInput = fixture.nativeElement.querySelector(
+      '[data-testid="card-filter-input"]',
+    ) as HTMLInputElement;
+    expect(filterInput.value).toBe('Ship');
+
+    navSpy.mockClear();
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="view-mode-analytics"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        replaceUrl: false,
+        queryParams: expect.objectContaining({
+          view: 'analytics',
+          board: 'pb-bugs',
+          q: 'Ship',
+          type: 'wit-story',
+        }),
+      }),
+    );
   });
 });

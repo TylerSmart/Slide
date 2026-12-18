@@ -1,5 +1,6 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
@@ -11,9 +12,15 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { catchError, of } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
+import { EMPTY, catchError, of } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import {
+  navigateWithQueryParams,
+  paramMapToRecord,
+  readEnumParam,
+  serializeQueryParams,
+} from '../../../core/utils/url-query-sync';
 import {
   BoardDetailDto,
   BoardFolderDto,
@@ -33,6 +40,9 @@ import { FolderDialogComponent } from '../folder-dialog/folder-dialog.component'
 
 type HubTab = 'work' | 'projects';
 type HubFilter = 'all' | 'starred' | 'owned' | 'shared' | 'archived';
+
+const HUB_TABS: readonly HubTab[] = ['work', 'projects'];
+const HUB_FILTERS: readonly HubFilter[] = ['all', 'starred', 'owned', 'shared', 'archived'];
 
 interface FolderGroup {
   readonly folder: BoardFolderDto;
@@ -87,6 +97,17 @@ export class BoardsHubComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
+  private readonly queryParamMap = toSignal(this.route.queryParamMap ?? EMPTY, {
+    initialValue: this.route.snapshot?.queryParamMap ?? convertToParamMap({}),
+  });
+  private readonly routeData = toSignal(this.route.data ?? EMPTY, {
+    initialValue: this.route.snapshot?.data ?? {},
+  });
+  private isHydratingFromRoute = false;
+  private initialized = false;
+  private pendingQuerySignature: string | null = null;
+  private prevTab: HubTab = 'work';
+
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly routeMode = signal<HubTab>('work');
@@ -99,6 +120,68 @@ export class BoardsHubComponent implements OnInit {
   protected readonly archivedBoards = signal<BoardSummaryDto[]>([]);
   protected readonly focusCards = signal<FocusCardPreviewDto[]>([]);
   protected readonly myFocus = signal<MyFocusResponseDto | null>(null);
+
+  constructor() {
+    effect(() => {
+      const data = this.routeData();
+      const qMap = this.queryParamMap();
+
+      untracked(() => {
+        if (!this.initialized) {
+          return;
+        }
+
+        const mode: HubTab = data?.['mode'] === 'projects' ? 'projects' : 'work';
+        const modeChanged = mode !== this.routeMode();
+        if (modeChanged) {
+          this.routeMode.set(mode);
+        }
+
+        const incomingSig = serializeQueryParams(paramMapToRecord(qMap));
+        if (this.pendingQuerySignature !== null && !modeChanged) {
+          if (incomingSig === this.pendingQuerySignature) {
+            this.pendingQuerySignature = null;
+          }
+          return;
+        }
+
+        if (modeChanged || incomingSig !== serializeQueryParams(this.buildUrlQueryParams())) {
+          this.pendingQuerySignature = null;
+          this.hydrateFromQueryParams(qMap, mode);
+          this.prevTab = this.activeHubTab();
+          if (this.activeFilter() === 'archived') {
+            this.loadArchivedBoards();
+          }
+        }
+      });
+    });
+
+    effect(() => {
+      if (!this.initialized || this.isHydratingFromRoute) {
+        return;
+      }
+
+      const nextParams = this.buildUrlQueryParams();
+      const nextTab = this.activeHubTab();
+      const nextSig = serializeQueryParams(nextParams);
+      const currentSig = serializeQueryParams(
+        paramMapToRecord(untracked(() => this.queryParamMap())),
+      );
+      if (nextSig === currentSig || nextSig === this.pendingQuerySignature) {
+        this.prevTab = nextTab;
+        return;
+      }
+
+      const pushHistory = nextTab !== this.prevTab;
+      this.prevTab = nextTab;
+      this.pendingQuerySignature = nextSig;
+      void navigateWithQueryParams(this.router, this.route, nextParams, !pushHistory).then(() => {
+        if (this.pendingQuerySignature === nextSig) {
+          this.pendingQuerySignature = null;
+        }
+      });
+    });
+  }
 
   protected readonly recentBoards = computed(() =>
     [...this.activeBoards()]
@@ -205,9 +288,14 @@ export class BoardsHubComponent implements OnInit {
 
   ngOnInit(): void {
     const initialMode: HubTab =
-      this.route.snapshot.data['mode'] === 'projects' ? 'projects' : 'work';
+      this.route.snapshot?.data?.['mode'] === 'projects' ? 'projects' : 'work';
     this.routeMode.set(initialMode);
-    this.activeHubTab.set(initialMode);
+    this.hydrateFromQueryParams(this.route.snapshot?.queryParamMap, initialMode);
+    this.prevTab = this.activeHubTab();
+    this.initialized = true;
+    if (this.activeFilter() === 'archived') {
+      this.loadArchivedBoards();
+    }
     this.loadHub();
   }
 
@@ -491,5 +579,31 @@ export class BoardsHubComponent implements OnInit {
       error: (err) =>
         this.errorMessage.set(apiErrorMessage(err, 'Unable to load archived projects.')),
     });
+  }
+
+  private hydrateFromQueryParams(qMap: ParamMap | null | undefined, defaultTab: HubTab): void {
+    this.isHydratingFromRoute = true;
+    try {
+      this.activeHubTab.set(readEnumParam(qMap, 'tab', HUB_TABS, defaultTab));
+      this.activeFilter.set(readEnumParam(qMap, 'filter', HUB_FILTERS, 'all'));
+      this.searchQuery.set(qMap?.get('q') ?? '');
+    } finally {
+      this.isHydratingFromRoute = false;
+    }
+  }
+
+  private buildUrlQueryParams(): Record<string, string> {
+    const params: Record<string, string> = {};
+    if (this.activeHubTab() !== this.routeMode()) {
+      params['tab'] = this.activeHubTab();
+    }
+    if (this.activeFilter() !== 'all') {
+      params['filter'] = this.activeFilter();
+    }
+    const query = this.searchQuery().trim();
+    if (query) {
+      params['q'] = query;
+    }
+    return params;
   }
 }

@@ -102,9 +102,9 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
         await Expect(row.GetByTestId("list-col-select")).ToContainTextAsync("Done");
 
-        // Reload page and confirm inline list edits persisted
+        // Reload page and confirm view mode + inline list edits persisted without switching back to Kanban
         await Page.ReloadAsync();
-        await Page.GetByTestId("view-mode-list").ClickAsync();
+        await Expect(Page.GetByTestId("board-list-view")).ToBeVisibleAsync();
         var reloadedRow = Page.GetByTestId("board-list-view")
             .GetByTestId("list-view-row")
             .Filter(new() { HasText = "Configure SSO" });
@@ -328,6 +328,112 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         // Mark Done from My Focus removes card from active focus buckets
         await overdueBucket.GetByTestId("focus-mark-done-btn").First.ClickAsync();
         await Expect(focusPage.GetByTestId("focus-bucket-overdue")).ToHaveCountAsync(0);
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task UrlStatePersistence_AcrossRefreshAndCardDrawer_PreservesViewsFiltersAndHub()
+    {
+        await RegisterAndLoginAsync();
+        await CreateBoardAsync("URL State Lab", "URL");
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await QuickAddCardAsync(firstCol, "Alpha Spec");
+        await QuickAddCardAsync(firstCol, "Beta Bug");
+
+        // Switch to List View, sort by Priority, and filter by search query
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        var listView = Page.GetByTestId("board-list-view");
+        await Expect(listView).ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=list"));
+
+        await listView.Locator("button.sort-btn", new() { HasText = "Priority" }).ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]sort=priority"));
+
+        await Page.GetByTestId("card-filter-input").FillAsync("Alpha");
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]q=Alpha"));
+        await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(1);
+
+        // Reload preserves List view, sort param, and filtered query
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("board-list-view")).ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=list"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]sort=priority"));
+        await Expect(Page.GetByTestId("card-filter-input")).ToHaveValueAsync("Alpha");
+        await Expect(Page.GetByTestId("board-list-view").GetByTestId("list-view-row"))
+            .ToHaveCountAsync(1);
+
+        // Clear search, open card drawer from List view -> URL keeps view=list, survives reload & drawer close
+        await Page.GetByTestId("card-filter-input").FillAsync("");
+        await Expect(Page.GetByTestId("board-list-view").GetByTestId("list-view-row"))
+            .ToHaveCountAsync(2);
+        await Page.GetByTestId("board-list-view")
+            .GetByTestId("list-view-row")
+            .Filter(new() { HasText = "Alpha Spec" })
+            .Locator("button.title-link-btn")
+            .ClickAsync();
+
+        await Expect(Page.GetByTestId("card-detail-drawer")).ToBeVisibleAsync();
+        await Expect(Page)
+            .ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+/cards/URL-1\\?.*view=list"));
+
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("card-detail-drawer")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("board-list-view")).ToBeVisibleAsync();
+
+        await Page.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(Page.GetByTestId("card-detail-drawer")).Not.ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("board-list-view")).ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=list"));
+
+        // Calendar View (Week mode) survives refresh
+        await Page.GetByTestId("view-mode-calendar").ClickAsync();
+        var calendarView = Page.GetByTestId("board-calendar-view");
+        await Expect(calendarView).ToBeVisibleAsync();
+        await calendarView.GetByTestId("calendar-mode-week").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=calendar"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]calMode=week"));
+
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("board-calendar-view")).ToBeVisibleAsync();
+        await Expect(Page.Locator(".calendar-day-cell")).ToHaveCountAsync(7);
+
+        // Analytics View (90 days, Story Points) survives refresh
+        await Page.GetByTestId("view-mode-analytics").ClickAsync();
+        var analyticsView = Page.GetByTestId("board-analytics-view");
+        await Expect(analyticsView).ToBeVisibleAsync();
+        await analyticsView.GetByTestId("analytics-window-select").ClickAsync();
+        var opt90 = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Last 90 days" }
+        ).First;
+        await Expect(opt90).ToBeVisibleAsync();
+        await opt90.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+
+        await analyticsView
+            .GetByTestId("analytics-weight-toggle")
+            .Locator("mat-button-toggle", new() { HasText = "Story Points" })
+            .ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=analytics"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]days=90"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]weight=points"));
+
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("analytics-kpi-grid")).ToContainTextAsync("Completed (90d)");
+        await Expect(Page.GetByTestId("analytics-kpi-grid")).ToContainTextAsync("pts");
+
+        // Boards Hub: tab + filter persist across refresh
+        await Page.GotoAsync($"{ServerUrl}/boards");
+        await Page.GetByTestId("hub-tab-projects").ClickAsync();
+        await Page.Locator("mat-chip-option", new() { HasText = "Starred" }).ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]tab=projects"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]filter=starred"));
+
+        await Page.ReloadAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]tab=projects"));
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]filter=starred"));
+        await Expect(Page.GetByTestId("board-search-input")).ToBeVisibleAsync();
     }
 
     private async Task CreateBoardAsync(string title, string keyPrefix)

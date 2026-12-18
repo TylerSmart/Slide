@@ -17,6 +17,7 @@ import { PublicBoardComponent } from './public-board.component';
 describe('PublicBoardComponent', () => {
   let fixture: ComponentFixture<PublicBoardComponent>;
   const paramMap$ = new BehaviorSubject(convertToParamMap({ token: 'tok-pub-1' }));
+  const queryParamMap$ = new BehaviorSubject(convertToParamMap({}));
   const events$ = new Subject<BoardEventEnvelope>();
   const shareRevoked$ = new Subject<string>();
 
@@ -88,6 +89,8 @@ describe('PublicBoardComponent', () => {
   };
 
   beforeEach(async () => {
+    paramMap$.next(convertToParamMap({ token: 'tok-pub-1' }));
+    queryParamMap$.next(convertToParamMap({}));
     mockSharing.getPublicBoard.mockClear();
     mockRealtime.connectShare.mockClear();
 
@@ -95,7 +98,19 @@ describe('PublicBoardComponent', () => {
       imports: [PublicBoardComponent],
       providers: [
         provideRouter([]),
-        { provide: ActivatedRoute, useValue: { paramMap: paramMap$.asObservable() } },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            paramMap: paramMap$.asObservable(),
+            queryParamMap: queryParamMap$.asObservable(),
+            get snapshot() {
+              return {
+                paramMap: paramMap$.value,
+                queryParamMap: queryParamMap$.value,
+              };
+            },
+          },
+        },
         { provide: BoardSharingService, useValue: mockSharing },
         { provide: BoardRealtimeService, useValue: mockRealtime },
         {
@@ -121,5 +136,14 @@ describe('PublicBoardComponent', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="public-share-revoked"]'),
     ).toBeTruthy();
+  });
+
+  it('hydrates open public card modal from card query parameter', () => {
+    queryParamMap$.next(convertToParamMap({ card: 'PUB-1' }));
+    fixture.detectChanges();
+
+    const modal = fixture.nativeElement.querySelector('[data-testid="public-card-modal"]');
+    expect(modal).toBeTruthy();
+    expect(modal?.textContent).toContain('Ship Collaboration');
   });
 });

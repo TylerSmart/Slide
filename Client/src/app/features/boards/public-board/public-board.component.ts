@@ -1,16 +1,21 @@
 import { DatePipe } from '@angular/common';
-import { DestroyRef, Component, computed, effect, inject, signal } from '@angular/core';
+import { DestroyRef, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { ActivatedRoute, RouterLink } from '@angular/router';
-import { debounceTime } from 'rxjs';
+import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
+import { EMPTY, debounceTime } from 'rxjs';
 import { APP_BRAND_ICON, APP_NAME } from '../../../app.branding';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import {
+  navigateWithQueryParams,
+  paramMapToRecord,
+  serializeQueryParams,
+} from '../../../core/utils/url-query-sync';
 import {
   BoardBackgroundTypes,
   CardDensities,
@@ -59,13 +64,22 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
 })
 export class PublicBoardComponent {
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly sharingService = inject(BoardSharingService);
   private readonly realtimeService = inject(BoardRealtimeService);
   private readonly themeService = inject(ThemeService);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly paramMap = toSignal(this.route.paramMap);
+  private readonly paramMap = toSignal(this.route.paramMap, {
+    initialValue: this.route.snapshot?.paramMap ?? convertToParamMap({}),
+  });
+  private readonly queryParamMap = toSignal(this.route.queryParamMap ?? EMPTY, {
+    initialValue: this.route.snapshot?.queryParamMap ?? convertToParamMap({}),
+  });
   private activeToken: string | null = null;
+  private isHydratingFromRoute = false;
+  private pendingQuerySignature: string | null = null;
+  private prevSelectedCardKey: string | null = null;
 
   protected readonly brandName = APP_NAME;
   protected readonly brandIcon = APP_BRAND_ICON;
@@ -77,6 +91,7 @@ export class PublicBoardComponent {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly board = signal<PublicBoardDto | null>(null);
   protected readonly selectedCard = signal<PublicCardSummaryDto | null>(null);
+  protected readonly selectedCardKey = signal<string | null>(null);
   protected readonly mobileActiveColumnId = signal<string | null>(null);
 
   protected readonly themeIcon = computed(() => {
@@ -135,13 +150,74 @@ export class PublicBoardComponent {
   });
 
   constructor() {
+    this.hydrateQueryParams(this.route.snapshot?.queryParamMap);
+    this.prevSelectedCardKey = this.selectedCardKey();
+
     effect(() => {
       const token = this.paramMap()?.get('token') ?? null;
-      if (token && token !== this.activeToken) {
-        this.activeToken = token;
-        this.loadPublicBoard(token, true);
-        void this.realtimeService.connectShare(token);
+      const qMap = this.queryParamMap();
+
+      untracked(() => {
+        if (token && token !== this.activeToken) {
+          this.pendingQuerySignature = null;
+          this.hydrateQueryParams(qMap);
+          this.prevSelectedCardKey = this.selectedCardKey();
+          this.activeToken = token;
+          this.loadPublicBoard(token, true);
+          void this.realtimeService.connectShare(token);
+          return;
+        }
+
+        if (token && qMap) {
+          const incomingSig = serializeQueryParams(paramMapToRecord(qMap));
+          if (this.pendingQuerySignature !== null) {
+            if (incomingSig === this.pendingQuerySignature) {
+              this.pendingQuerySignature = null;
+            }
+          } else if (incomingSig !== serializeQueryParams(this.buildUrlQueryParams())) {
+            this.hydrateQueryParams(qMap);
+            this.prevSelectedCardKey = this.selectedCardKey();
+            const currentBoard = this.board();
+            const key = this.selectedCardKey();
+            if (currentBoard) {
+              this.selectedCard.set(
+                key
+                  ? (currentBoard.cards.find(
+                      (c) => c.cardKey.toLowerCase() === key.toLowerCase(),
+                    ) ?? null)
+                  : null,
+              );
+            } else if (!key) {
+              this.selectedCard.set(null);
+            }
+          }
+        }
+      });
+    });
+
+    effect(() => {
+      if (!this.activeToken || this.isHydratingFromRoute) {
+        return;
       }
+      const nextParams = this.buildUrlQueryParams();
+      const nextCardKey = this.selectedCardKey();
+      const nextSig = serializeQueryParams(nextParams);
+      const currentSig = serializeQueryParams(
+        paramMapToRecord(untracked(() => this.queryParamMap())),
+      );
+      if (nextSig === currentSig || nextSig === this.pendingQuerySignature) {
+        this.prevSelectedCardKey = nextCardKey;
+        return;
+      }
+
+      const pushHistory = nextCardKey !== this.prevSelectedCardKey;
+      this.prevSelectedCardKey = nextCardKey;
+      this.pendingQuerySignature = nextSig;
+      void navigateWithQueryParams(this.router, this.route, nextParams, !pushHistory).then(() => {
+        if (this.pendingQuerySignature === nextSig) {
+          this.pendingQuerySignature = null;
+        }
+      });
     });
 
     this.realtimeService.events$
@@ -211,10 +287,12 @@ export class PublicBoardComponent {
   }
 
   protected openCard(card: PublicCardSummaryDto): void {
+    this.selectedCardKey.set(card.cardKey);
     this.selectedCard.set(card);
   }
 
   protected closeCard(): void {
+    this.selectedCardKey.set(null);
     this.selectedCard.set(null);
   }
 
@@ -237,12 +315,22 @@ export class PublicBoardComponent {
           (!this.mobileActiveColumnId() ||
             !dto.columns.some((c) => c.id === this.mobileActiveColumnId()))
         ) {
-          this.mobileActiveColumnId.set(dto.columns[0].id);
+          this.mobileActiveColumnId.set(this.orderedColumns()[0]?.id ?? dto.columns[0].id);
         }
-        const open = this.selectedCard();
-        if (open) {
-          const freshCard = dto.cards.find((c) => c.id === open.id) ?? null;
-          this.selectedCard.set(freshCard);
+        const hydratedKey = this.selectedCardKey();
+        if (hydratedKey) {
+          const matchedCard =
+            dto.cards.find((c) => c.cardKey.toLowerCase() === hydratedKey.toLowerCase()) ?? null;
+          this.selectedCard.set(matchedCard);
+          if (!matchedCard) {
+            this.selectedCardKey.set(null);
+          }
+        } else {
+          const open = this.selectedCard();
+          if (open) {
+            const freshCard = dto.cards.find((c) => c.id === open.id) ?? null;
+            this.selectedCard.set(freshCard);
+          }
         }
         this.loading.set(false);
       },
@@ -256,5 +344,35 @@ export class PublicBoardComponent {
         );
       },
     });
+  }
+
+  private hydrateQueryParams(qMap: ParamMap | null | undefined): void {
+    this.isHydratingFromRoute = true;
+    try {
+      this.selectedCardKey.set(qMap?.get('card')?.trim() || null);
+      this.mobileActiveColumnId.set(qMap?.get('col') || null);
+    } finally {
+      this.isHydratingFromRoute = false;
+    }
+  }
+
+  private buildUrlQueryParams(): Record<string, string> {
+    const params: Record<string, string> = {};
+    const cardKey = this.selectedCardKey();
+    if (cardKey) {
+      params['card'] = cardKey;
+    }
+    const mobileColId = this.mobileActiveColumnId();
+    const currentBoard = this.board();
+    if (currentBoard) {
+      const cols = this.orderedColumns();
+      const firstColId = cols[0]?.id ?? null;
+      if (mobileColId && mobileColId !== firstColId && cols.some((c) => c.id === mobileColId)) {
+        params['col'] = mobileColId;
+      }
+    } else if (mobileColId) {
+      params['col'] = mobileColId;
+    }
+    return params;
   }
 }
