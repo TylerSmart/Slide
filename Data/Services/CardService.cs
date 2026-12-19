@@ -808,6 +808,12 @@ public sealed class CardService(
             || card.RecurrenceMode != request.RecurrenceMode
             || card.RecurrenceTargetColumnId != recurrenceTargetColumnId;
 
+        var dueDateChanged = card.DueDate != request.DueDate;
+        var alreadyRequeuedInDone =
+            card.Column.Stage == ColumnStage.Done
+            && card.LastRequeuedAt.HasValue
+            && !card.NextRequeueAt.HasValue;
+
         var now = DateTimeOffset.UtcNow;
 
         card.Title = request.Title.Trim();
@@ -841,7 +847,10 @@ public sealed class CardService(
         {
             card.NextRequeueAt = null;
         }
-        else if (recurrenceChanged || !card.NextRequeueAt.HasValue)
+        else if (
+            recurrenceChanged
+            || (!alreadyRequeuedInDone && (dueDateChanged || !card.NextRequeueAt.HasValue))
+        )
         {
             card.NextRequeueAt =
                 card.RecurrenceMode == CardRecurrenceMode.AfterCompletion

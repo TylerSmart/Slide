@@ -12,6 +12,7 @@ import {
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
   ColumnStages,
+  RecurrenceIntervalUnits,
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
@@ -19,7 +20,10 @@ import { CardCollaborationService } from '../../../core/services/card-collaborat
 import { CardService } from '../../../core/services/card/card.service';
 import { CustomFieldService } from '../../../core/services/custom-field/custom-field.service';
 import { TimeTrackingService } from '../../../core/services/time-tracking/time-tracking.service';
-import { MINIMAL_CHORES_FEATURES } from '../../../core/utils/board-features';
+import {
+  MINIMAL_CHORES_FEATURES,
+  formatRecurrenceDateShort,
+} from '../../../core/utils/board-features';
 import { CardDetailDrawerComponent } from './card-detail-drawer.component';
 
 describe('CardDetailDrawerComponent', () => {
@@ -937,5 +941,40 @@ describe('CardDetailDrawerComponent', () => {
     expect(component['form'].controls.recurrenceMode.value).toBe(
       CardRecurrenceModes.ImmediateOnCompletion,
     );
+  });
+
+  it('shows first-occurrence anchor hint and preview in edit mode and Next due in view mode', () => {
+    const recurringCard: CardDetailDto = {
+      ...mockCard,
+      dueDate: '2026-12-29T12:00:00.000Z',
+      recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+      recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
+      recurrenceIntervalValue: 2,
+      recurrenceDaysOfWeek: 4,
+      recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+      nextRequeueAt: null,
+    };
+
+    fixture.componentRef.setInput('card', recurringCard);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-due-date-hint"]')?.textContent,
+    ).toContain('Anchors the repeat schedule.');
+    const previewText = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-recurrence-preview"]',
+    )?.textContent;
+    expect(previewText).toContain('Every 2 weeks on Tue');
+    expect(previewText).toContain(formatRecurrenceDateShort(new Date(2026, 11, 29)));
+    expect(previewText).toContain(formatRecurrenceDateShort(new Date(2027, 0, 12)));
+
+    // View mode shows Next due date when nextRequeueAt is null
+    fixture.componentRef.setInput('canEdit', false);
+    fixture.detectChanges();
+    const viewMetaText = fixture.nativeElement.querySelector(
+      '[data-testid="view-meta-recurrence"]',
+    )?.textContent;
+    expect(viewMetaText).toContain('Every 2 weeks on Tue');
+    expect(viewMetaText).toContain(`Next due ${formatRecurrenceDateShort(new Date(2027, 0, 12))}`);
   });
 });

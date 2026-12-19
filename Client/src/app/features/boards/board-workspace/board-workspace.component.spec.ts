@@ -1318,37 +1318,81 @@ describe('BoardWorkspaceComponent', () => {
     expect(styles.alignSelf).toBe('flex-start');
   });
 
-  it('collapses and expands individual group rows and supports Collapse all / Expand all', () => {
+  it('auto-collapses empty group rows, supports manual toggle without persisting empty collapse, and reacts to filtering', () => {
     localStorage.clear();
     component['setGroupBy']('priority');
     fixture.detectChanges();
 
     const rows = fixture.nativeElement.querySelectorAll('[data-testid="swimlane-row"]');
     expect(rows.length).toBeGreaterThan(1);
-    expect(rows[0].querySelector('.swimlane-cells')).toBeTruthy();
 
-    const firstCollapseBtn = rows[0].querySelector(
+    // Urgent (rows[0]) has 0 cards -> auto-collapsed and marked empty
+    expect(rows[0].classList.contains('is-collapsed')).toBe(true);
+    expect(rows[0].classList.contains('is-empty')).toBe(true);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeNull();
+    expect(rows[0].querySelector('[data-testid="swimlane-row-count"]')?.textContent?.trim()).toBe(
+      '0',
+    );
+
+    // High (rows[1]) has 1 card (card-1) -> starts expanded
+    expect(rows[1].classList.contains('is-collapsed')).toBe(false);
+    expect(rows[1].classList.contains('is-empty')).toBe(false);
+    expect(rows[1].querySelector('.swimlane-cells')).toBeTruthy();
+
+    // Manually expanding an empty row works temporarily
+    const emptyCollapseBtn = rows[0].querySelector(
       '[data-testid="swimlane-collapse-btn"]',
     ) as HTMLButtonElement;
-    firstCollapseBtn.click();
+    emptyCollapseBtn.click();
     fixture.detectChanges();
+    expect(rows[0].classList.contains('is-collapsed')).toBe(false);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeTruthy();
 
+    // Re-collapsing an empty row does not persist it into collapsedSwimlaneRowIds
+    emptyCollapseBtn.click();
+    fixture.detectChanges();
     expect(rows[0].classList.contains('is-collapsed')).toBe(true);
-    expect(rows[0].querySelector('.swimlane-cells')).toBeNull();
-    expect(rows[0].querySelector('[data-testid="swimlane-row-count"]')).toBeTruthy();
+    expect(component['collapsedSwimlaneRowIds']().has('priority-4')).toBe(false);
 
+    // Filtering out card-1 auto-collapses High; clearing filter auto-expands it again
+    component['searchQuery'].set('nonexistent');
+    fixture.detectChanges();
+    expect(rows[1].classList.contains('is-collapsed')).toBe(true);
+    expect(rows[1].classList.contains('is-empty')).toBe(true);
+    expect(rows[1].querySelector('.swimlane-cells')).toBeNull();
+
+    component['searchQuery'].set('');
+    fixture.detectChanges();
+    expect(rows[1].classList.contains('is-collapsed')).toBe(false);
+    expect(rows[1].querySelector('.swimlane-cells')).toBeTruthy();
+
+    // Collapse/expand individual populated row persists in collapsedSwimlaneRowIds
+    const highCollapseBtn = rows[1].querySelector(
+      '[data-testid="swimlane-collapse-btn"]',
+    ) as HTMLButtonElement;
+    highCollapseBtn.click();
+    fixture.detectChanges();
+    expect(rows[1].classList.contains('is-collapsed')).toBe(true);
+    expect(component['collapsedSwimlaneRowIds']().size).toBe(1);
+
+    // All rows are now collapsed (High manually, others empty) -> button expands all including empty rows
     const toggleAllBtn = fixture.nativeElement.querySelector(
       '[data-testid="toggle-all-swimlanes-btn"]',
     ) as HTMLButtonElement;
     expect(toggleAllBtn).toBeTruthy();
-    toggleAllBtn.click();
-    fixture.detectChanges();
     expect(component['allSwimlaneRowsCollapsed']()).toBe(true);
 
     toggleAllBtn.click();
     fixture.detectChanges();
     expect(component['allSwimlaneRowsCollapsed']()).toBe(false);
     expect(rows[0].querySelector('.swimlane-cells')).toBeTruthy();
+    expect(rows[1].querySelector('.swimlane-cells')).toBeTruthy();
+
+    toggleAllBtn.click();
+    fixture.detectChanges();
+    expect(component['allSwimlaneRowsCollapsed']()).toBe(true);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeNull();
+    expect(rows[1].querySelector('.swimlane-cells')).toBeNull();
   });
 
   it('resolves board default view mode from default shared saved view or feature settings', () => {

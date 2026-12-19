@@ -43,6 +43,7 @@ import {
   RECURRENCE_UNIT_OPTIONS,
   RECURRENCE_WEEKDAYS,
   formatRecurrenceCadence,
+  formatRecurrencePreviewDetails,
   resolveBoardFeatures,
 } from '../../../core/utils/board-features';
 import { compareOrdinal } from '../../../core/utils/ordinal';
@@ -252,6 +253,10 @@ export class CreateCardDialogComponent {
     this.form.controls.recurrenceDaysOfWeek.setValue(current ^ bit);
   }
 
+  protected get isRecurring(): boolean {
+    return this.form.controls.recurrenceFrequency.value !== CardRecurrenceFrequencies.None;
+  }
+
   protected recurrencePreviewLabel(): string {
     const raw = this.form.getRawValue();
     return formatRecurrenceCadence(
@@ -262,6 +267,20 @@ export class CreateCardDialogComponent {
       raw.recurrenceDaysOfWeek,
       raw.recurrenceDayOfMonth,
     );
+  }
+
+  protected recurrencePreviewDetails(): string {
+    const raw = this.form.getRawValue();
+    return formatRecurrencePreviewDetails({
+      frequency: raw.recurrenceFrequency,
+      intervalDays: raw.recurrenceIntervalDays,
+      unit: raw.recurrenceIntervalUnit,
+      intervalValue: raw.recurrenceIntervalValue,
+      daysOfWeekMask: raw.recurrenceDaysOfWeek,
+      dayOfMonth: raw.recurrenceDayOfMonth,
+      dueDate: raw.dueDate,
+      mode: raw.recurrenceMode,
+    });
   }
 
   protected onWorkItemTypeChange(typeId: string | null): void {

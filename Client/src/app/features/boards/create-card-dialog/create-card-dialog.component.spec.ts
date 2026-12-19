@@ -18,6 +18,7 @@ import { CardService } from '../../../core/services/card/card.service';
 import {
   DEFAULT_BOARD_FEATURES,
   MINIMAL_CHORES_FEATURES,
+  formatRecurrenceDateShort,
 } from '../../../core/utils/board-features';
 import { CreateCardDialogComponent, CreateCardDialogData } from './create-card-dialog.component';
 
@@ -373,15 +374,30 @@ describe('CreateCardDialogComponent', () => {
     fixture.detectChanges();
 
     expect(
-      fixture.nativeElement.querySelector('[data-testid="create-card-recurrence-preview"]')
-        ?.textContent,
-    ).toContain('Every 2 weeks on Tue');
+      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-hint"]')?.textContent,
+    ).toContain('Set to anchor the first repeat date.');
+
+    component['form'].patchValue({
+      dueDate: new Date(2026, 11, 29),
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-hint"]')?.textContent,
+    ).toContain('Anchors the repeat schedule.');
+    const previewText = fixture.nativeElement.querySelector(
+      '[data-testid="create-card-recurrence-preview"]',
+    )?.textContent;
+    expect(previewText).toContain('Every 2 weeks on Tue');
+    expect(previewText).toContain(formatRecurrenceDateShort(new Date(2026, 11, 29)));
+    expect(previewText).toContain(formatRecurrenceDateShort(new Date(2027, 0, 12)));
 
     component['submit']();
     expect(mockCardService.createCard).toHaveBeenCalledWith(
       'b-1',
       expect.objectContaining({
         title: 'Recycling curb',
+        dueDate: '2026-12-29T12:00:00.000Z',
         recurrenceFrequency: CardRecurrenceFrequencies.Custom,
         recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
         recurrenceIntervalValue: 2,

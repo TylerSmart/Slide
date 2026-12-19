@@ -50,7 +50,8 @@ public sealed record UserNotificationPreferenceDto(
     int? QuietHoursEndUtc,
     bool NotifyOnDueToday = true,
     string? DueTodayReminderTime = "08:00",
-    string? TimeZoneId = null
+    string? TimeZoneId = null,
+    IReadOnlyList<string>? DueTodayReminderTimes = null
 );
 
 public sealed record UpdateNotificationPreferencesRequest(
@@ -66,8 +67,9 @@ public sealed record UpdateNotificationPreferencesRequest(
     [Range(0, 23)] int? QuietHoursStartUtc = null,
     [Range(0, 23)] int? QuietHoursEndUtc = null,
     bool NotifyOnDueToday = true,
-    [MaxLength(5)] string? DueTodayReminderTime = "08:00",
-    [MaxLength(100)] string? TimeZoneId = null
+    [MaxLength(200)] string? DueTodayReminderTime = "08:00",
+    [MaxLength(100)] string? TimeZoneId = null,
+    IReadOnlyList<string>? DueTodayReminderTimes = null
 );
 
 public sealed record CreateNotificationInput(

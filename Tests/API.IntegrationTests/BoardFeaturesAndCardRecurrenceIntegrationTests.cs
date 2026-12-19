@@ -715,6 +715,179 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.IsFalse(afterViews.Single(v => v.Id == v1.Id).IsDefault);
     }
 
+    [TestMethod]
+    public async Task CardRecurrence_FixedSchedule_UpdatingDueDateRecalculatesNextRequeueAt_WithoutRearmingRequeuedHistory()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "fixed-anchor@example.com", "fixedanchor");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Anchor Schedule", KeyPrefix: "ANCH")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var firstTuesday = today.AddDays(3);
+        while (firstTuesday.DayOfWeek != DayOfWeek.Tuesday)
+        {
+            firstTuesday = firstTuesday.AddDays(1);
+        }
+        var secondTuesday = firstTuesday.AddDays(7);
+        var firstDue = new DateTimeOffset(
+            firstTuesday.Year,
+            firstTuesday.Month,
+            firstTuesday.Day,
+            12,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+        var secondDue = new DateTimeOffset(
+            secondTuesday.Year,
+            secondTuesday.Month,
+            secondTuesday.Day,
+            12,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+
+        // 1. Calendar-pinned FixedSchedule (every 2 weeks on Tuesday)
+        var createPinnedResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Recycling pickup",
+                DueDate: firstDue,
+                RecurrenceFrequency: CardRecurrenceFrequency.Biweekly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceDaysOfWeek: 4
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createPinnedResp.StatusCode);
+        var pinned = await createPinnedResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(pinned);
+        Assert.IsNotNull(pinned.NextRequeueAt);
+        var initialPinnedNext = DateOnly.FromDateTime(pinned.NextRequeueAt.Value.UtcDateTime);
+        Assert.AreEqual(firstTuesday.AddDays(14), initialPinnedNext);
+
+        // Update only DueDate (+7 days) without changing recurrence fields
+        var updatePinnedResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{pinned.Id}",
+            new UpdateCardRequest(
+                Title: pinned.Title,
+                DueDate: secondDue,
+                RecurrenceFrequency: pinned.RecurrenceFrequency,
+                RecurrenceIntervalDays: pinned.RecurrenceIntervalDays,
+                RecurrenceMode: pinned.RecurrenceMode,
+                RecurrenceTargetColumnId: pinned.RecurrenceTargetColumnId,
+                RecurrenceResetChecklists: pinned.RecurrenceResetChecklists,
+                RecurrenceIntervalUnit: pinned.RecurrenceIntervalUnit,
+                RecurrenceIntervalValue: pinned.RecurrenceIntervalValue,
+                RecurrenceDaysOfWeek: pinned.RecurrenceDaysOfWeek,
+                RecurrenceDayOfMonth: pinned.RecurrenceDayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updatePinnedResp.StatusCode);
+        var updatedPinned = await updatePinnedResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(updatedPinned);
+        Assert.IsNotNull(updatedPinned.NextRequeueAt);
+        Assert.AreEqual(
+            secondTuesday.AddDays(14),
+            DateOnly.FromDateTime(updatedPinned.NextRequeueAt.Value.UtcDateTime)
+        );
+        Assert.AreEqual(
+            initialPinnedNext.AddDays(7),
+            DateOnly.FromDateTime(updatedPinned.NextRequeueAt.Value.UtcDateTime)
+        );
+
+        // 2. Non-pinned FixedSchedule (Biweekly with daysOfWeekMask = 0) with future DueDate
+        var createUnpinnedResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Filter swap",
+                DueDate: firstDue,
+                RecurrenceFrequency: CardRecurrenceFrequency.Biweekly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceDaysOfWeek: 0
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createUnpinnedResp.StatusCode);
+        var unpinned = await createUnpinnedResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(unpinned);
+        Assert.IsNotNull(unpinned.NextRequeueAt);
+        Assert.AreEqual(
+            firstTuesday.AddDays(14),
+            DateOnly.FromDateTime(unpinned.NextRequeueAt.Value.UtcDateTime)
+        );
+
+        var updateUnpinnedResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{unpinned.Id}",
+            new UpdateCardRequest(
+                Title: unpinned.Title,
+                DueDate: secondDue,
+                RecurrenceFrequency: unpinned.RecurrenceFrequency,
+                RecurrenceIntervalDays: unpinned.RecurrenceIntervalDays,
+                RecurrenceMode: unpinned.RecurrenceMode,
+                RecurrenceTargetColumnId: unpinned.RecurrenceTargetColumnId,
+                RecurrenceResetChecklists: unpinned.RecurrenceResetChecklists,
+                RecurrenceIntervalUnit: unpinned.RecurrenceIntervalUnit,
+                RecurrenceIntervalValue: unpinned.RecurrenceIntervalValue,
+                RecurrenceDaysOfWeek: unpinned.RecurrenceDaysOfWeek,
+                RecurrenceDayOfMonth: unpinned.RecurrenceDayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateUnpinnedResp.StatusCode);
+        var updatedUnpinned = await updateUnpinnedResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(updatedUnpinned);
+        Assert.IsNotNull(updatedUnpinned.NextRequeueAt);
+        Assert.AreEqual(
+            secondTuesday.AddDays(14),
+            DateOnly.FromDateTime(updatedUnpinned.NextRequeueAt.Value.UtcDateTime)
+        );
+
+        // 3. Move to Done, trigger /requeue, then edit historical completed card -> NextRequeueAt stays null
+        var moveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{pinned.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
+
+        var requeueResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{pinned.Id}/requeue",
+            new { }
+        );
+        Assert.AreEqual(HttpStatusCode.OK, requeueResp.StatusCode);
+
+        var editHistoryResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{pinned.Id}",
+            new UpdateCardRequest(
+                Title: "Recycling pickup (completed note)",
+                DueDate: firstDue,
+                RecurrenceFrequency: updatedPinned.RecurrenceFrequency,
+                RecurrenceIntervalDays: updatedPinned.RecurrenceIntervalDays,
+                RecurrenceMode: updatedPinned.RecurrenceMode,
+                RecurrenceTargetColumnId: updatedPinned.RecurrenceTargetColumnId,
+                RecurrenceResetChecklists: updatedPinned.RecurrenceResetChecklists,
+                RecurrenceIntervalUnit: updatedPinned.RecurrenceIntervalUnit,
+                RecurrenceIntervalValue: updatedPinned.RecurrenceIntervalValue,
+                RecurrenceDaysOfWeek: updatedPinned.RecurrenceDaysOfWeek,
+                RecurrenceDayOfMonth: updatedPinned.RecurrenceDayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, editHistoryResp.StatusCode);
+        var historyCard = await editHistoryResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(historyCard);
+        Assert.AreEqual(doneCol.Id, historyCard.ColumnId);
+        Assert.IsNotNull(historyCard.LastRequeuedAt);
+        Assert.IsNull(historyCard.NextRequeueAt);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

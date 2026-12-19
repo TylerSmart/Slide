@@ -1,3 +1,4 @@
+import { fromIsoDateString } from '../api/iso-date';
 import {
   BoardCardSortDirection,
   BoardCardSortField,
@@ -489,4 +490,180 @@ export function formatRequeueCountdown(
   }
   const totalDays = Math.ceil(diffMs / 86_400_000);
   return `in ${totalDays}d`;
+}
+
+export interface RecurrencePreviewInput {
+  readonly frequency: CardRecurrenceFrequency | undefined | null;
+  readonly intervalDays?: number | null;
+  readonly unit?: RecurrenceIntervalUnit | null;
+  readonly intervalValue?: number | null;
+  readonly daysOfWeekMask?: number | null;
+  readonly dayOfMonth?: number | null;
+  readonly dueDate?: Date | string | null;
+  readonly referenceDate?: Date | null;
+}
+
+function toLocalDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addDaysLocal(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function daysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function parseAnchorDate(value: Date | string | null | undefined): Date | null {
+  if (!value) {
+    return null;
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : toLocalDay(value);
+  }
+  return fromIsoDateString(value);
+}
+
+export function calculateNextRecurrenceOccurrence(
+  schedule: ResolvedRecurrenceSchedule,
+  anchorDate: Date,
+): Date {
+  const anchor = toLocalDay(anchorDate);
+  const interval = Math.min(3650, Math.max(1, Math.round(schedule.interval)));
+
+  switch (schedule.unit) {
+    case RecurrenceIntervalUnits.Weeks: {
+      const mask = schedule.daysOfWeekMask & 127;
+      if (mask === 0) {
+        return addDaysLocal(anchor, 7 * interval);
+      }
+
+      const anchorDow = anchor.getDay();
+      for (let d = anchorDow + 1; d <= 6; d++) {
+        if ((mask & (1 << d)) !== 0) {
+          return addDaysLocal(anchor, d - anchorDow);
+        }
+      }
+
+      const weekStart = addDaysLocal(anchor, -anchorDow);
+      const nextWeekStart = addDaysLocal(weekStart, 7 * interval);
+      for (let d = 0; d <= 6; d++) {
+        if ((mask & (1 << d)) !== 0) {
+          return addDaysLocal(nextWeekStart, d);
+        }
+      }
+
+      return addDaysLocal(anchor, 7 * interval);
+    }
+
+    case RecurrenceIntervalUnits.Months: {
+      const totalMonths = anchor.getFullYear() * 12 + anchor.getMonth() + interval;
+      const targetYear = Math.floor(totalMonths / 12);
+      const targetMonth = totalMonths % 12;
+      const desiredDay = schedule.dayOfMonth ?? anchor.getDate();
+      const clampedDay = Math.min(
+        Math.min(31, Math.max(1, desiredDay)),
+        daysInMonth(targetYear, targetMonth),
+      );
+      return new Date(targetYear, targetMonth, clampedDay);
+    }
+
+    case RecurrenceIntervalUnits.Years: {
+      const targetYear = anchor.getFullYear() + interval;
+      const targetMonth = anchor.getMonth();
+      const desiredDay = schedule.dayOfMonth ?? anchor.getDate();
+      const clampedDay = Math.min(
+        Math.min(31, Math.max(1, desiredDay)),
+        daysInMonth(targetYear, targetMonth),
+      );
+      return new Date(targetYear, targetMonth, clampedDay);
+    }
+
+    default:
+      return addDaysLocal(anchor, interval);
+  }
+}
+
+export function calculateNextRecurrenceDate(input: RecurrencePreviewInput): Date | null {
+  if (!input.frequency || input.frequency === CardRecurrenceFrequencies.None) {
+    return null;
+  }
+
+  const schedule = resolveCardRecurrenceSchedule(
+    input.frequency,
+    input.intervalDays,
+    input.unit,
+    input.intervalValue,
+    input.daysOfWeekMask,
+    input.dayOfMonth,
+  );
+  const reference = toLocalDay(
+    input.referenceDate && !Number.isNaN(input.referenceDate.getTime())
+      ? input.referenceDate
+      : new Date(),
+  );
+  const explicitAnchor = parseAnchorDate(input.dueDate);
+
+  if (!explicitAnchor) {
+    if (schedule.unit === RecurrenceIntervalUnits.Months && schedule.dayOfMonth !== null) {
+      const clampedThisMonth = Math.min(
+        Math.min(31, Math.max(1, schedule.dayOfMonth)),
+        daysInMonth(reference.getFullYear(), reference.getMonth()),
+      );
+      if (reference.getDate() < clampedThisMonth) {
+        return new Date(reference.getFullYear(), reference.getMonth(), clampedThisMonth);
+      }
+    }
+    return calculateNextRecurrenceOccurrence(schedule, reference);
+  }
+
+  const isCalendarPinned = schedule.daysOfWeekMask !== 0 || schedule.dayOfMonth !== null;
+  if (!isCalendarPinned) {
+    const baseDate = explicitAnchor.getTime() > reference.getTime() ? explicitAnchor : reference;
+    return calculateNextRecurrenceOccurrence(schedule, baseDate);
+  }
+
+  const strictlyAfter = explicitAnchor.getTime() > reference.getTime() ? explicitAnchor : reference;
+  let next = calculateNextRecurrenceOccurrence(schedule, explicitAnchor);
+  let guard = 0;
+  while (next.getTime() <= strictlyAfter.getTime() && guard++ < 4000) {
+    next = calculateNextRecurrenceOccurrence(schedule, next);
+  }
+  return next.getTime() <= strictlyAfter.getTime()
+    ? calculateNextRecurrenceOccurrence(schedule, strictlyAfter)
+    : next;
+}
+
+export function formatRecurrenceDateShort(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+export function formatRecurrencePreviewDetails(
+  input: RecurrencePreviewInput & { readonly mode?: CardRecurrenceMode | null },
+): string {
+  const nextDate = calculateNextRecurrenceDate(input);
+  if (!nextDate) {
+    return '';
+  }
+
+  const nextLabel = formatRecurrenceDateShort(nextDate);
+  const anchor = parseAnchorDate(input.dueDate);
+  const isFixed = input.mode === CardRecurrenceModes.FixedSchedule;
+
+  if (anchor) {
+    const firstLabel = formatRecurrenceDateShort(anchor);
+    return isFixed
+      ? `First occurrence ${firstLabel} · Next requeue ${nextLabel}`
+      : `First occurrence ${firstLabel} · Next due ${nextLabel}`;
+  }
+
+  return isFixed
+    ? `Next requeue ${nextLabel} (set Due date above to pick a specific start date)`
+    : `Next due ${nextLabel} if completed today (set Due date above to pick a specific start date)`;
 }

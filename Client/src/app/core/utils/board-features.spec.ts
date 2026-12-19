@@ -2,6 +2,7 @@ import {
   BoardFeatureSettingsDto,
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
+  RecurrenceIntervalUnits,
 } from '../models/board.models';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
@@ -10,7 +11,10 @@ import {
   DEFAULT_RESOLUTION_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
+  calculateNextRecurrenceDate,
   formatRecurrenceCadence,
+  formatRecurrenceDateShort,
+  formatRecurrencePreviewDetails,
   formatRequeueCountdown,
   isDuplicateResolution,
   resolutionTone,
@@ -157,5 +161,141 @@ describe('board-features utilities', () => {
     });
     expect(due.defaultCardSortField).toBe('dueDate');
     expect(due.defaultCardSortDirection).toBe('asc');
+  });
+
+  it('calculateNextRecurrenceDate mirrors backend parity, future anchors, clamping, and blank fallback', () => {
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.None,
+        dueDate: new Date(2026, 11, 29),
+      }),
+    ).toBeNull();
+
+    // Biweekly on Tue (bit 4): early, on-time, and late completions preserve Tuesday parity
+    const biweeklyTueEarly = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeekMask: 4,
+      dueDate: new Date(2026, 11, 22),
+      referenceDate: new Date(2026, 11, 21),
+    });
+    expect(biweeklyTueEarly).toEqual(new Date(2027, 0, 5));
+
+    const biweeklyTueLate = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeekMask: 4,
+      dueDate: new Date(2026, 11, 8),
+      referenceDate: new Date(2026, 11, 23),
+    });
+    expect(biweeklyTueLate).toEqual(new Date(2027, 0, 5));
+
+    // Non-pinned future anchor advances from the future due date
+    const futureUnpinned = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Biweekly,
+      daysOfWeekMask: 0,
+      dueDate: new Date(2026, 11, 29),
+      referenceDate: new Date(2026, 11, 18),
+    });
+    expect(futureUnpinned).toEqual(new Date(2027, 0, 12));
+
+    // Non-pinned late completion stays relative to referenceDate
+    const lateUnpinned = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Days,
+      intervalValue: 10,
+      dueDate: new Date(2026, 11, 1),
+      referenceDate: new Date(2026, 11, 15),
+    });
+    expect(lateUnpinned).toEqual(new Date(2026, 11, 25));
+
+    // Monthly day 31 clamps to Feb 28 in non-leap year 2027
+    const monthlyClamped = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Monthly,
+      dayOfMonth: 31,
+      dueDate: new Date(2027, 0, 31),
+      referenceDate: new Date(2027, 0, 31),
+    });
+    expect(monthlyClamped).toEqual(new Date(2027, 1, 28));
+
+    // Yearly leap day Feb 29 clamps to Feb 28 in 2025
+    const yearlyClamped = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Yearly,
+      dayOfMonth: 29,
+      dueDate: new Date(2024, 1, 29),
+      referenceDate: new Date(2024, 1, 29),
+    });
+    expect(yearlyClamped).toEqual(new Date(2025, 1, 28));
+
+    // Blank dueDate falls back to referenceDate (or upcoming dayOfMonth in same month)
+    const blankMonthly = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Monthly,
+      dayOfMonth: 25,
+      dueDate: null,
+      referenceDate: new Date(2026, 11, 18),
+    });
+    expect(blankMonthly).toEqual(new Date(2026, 11, 25));
+
+    const blankWeekly = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Weekly,
+      dueDate: null,
+      referenceDate: new Date(2026, 11, 18),
+    });
+    expect(blankWeekly).toEqual(new Date(2026, 11, 25));
+  });
+
+  it('formatRecurrencePreviewDetails formats first occurrence and next due/requeue labels', () => {
+    const first = new Date(2026, 11, 29);
+    const next = new Date(2027, 0, 12);
+
+    const immediateWithDue = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeekMask: 4,
+      dueDate: first,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.ImmediateOnCompletion,
+    });
+    expect(immediateWithDue).toBe(
+      `First occurrence ${formatRecurrenceDateShort(first)} · Next due ${formatRecurrenceDateShort(next)}`,
+    );
+
+    const fixedWithDue = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeekMask: 4,
+      dueDate: first,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.FixedSchedule,
+    });
+    expect(fixedWithDue).toBe(
+      `First occurrence ${formatRecurrenceDateShort(first)} · Next requeue ${formatRecurrenceDateShort(next)}`,
+    );
+
+    const immediateBlank = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Weekly,
+      dueDate: null,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.ImmediateOnCompletion,
+    });
+    expect(immediateBlank).toContain(
+      `Next due ${formatRecurrenceDateShort(new Date(2026, 11, 25))} if completed today`,
+    );
+    expect(immediateBlank).toContain('set Due date above');
+
+    const fixedBlank = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Weekly,
+      dueDate: null,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.FixedSchedule,
+    });
+    expect(fixedBlank).toContain(
+      `Next requeue ${formatRecurrenceDateShort(new Date(2026, 11, 25))}`,
+    );
+    expect(fixedBlank).toContain('set Due date above');
   });
 });

@@ -445,6 +445,32 @@ public sealed class CardRecurrenceHelperTests
                 referenceDate: new DateOnly(2026, 12, 15)
             )
         );
+
+        // Non-pinned schedule with a future explicit due date anchors from the future due date
+        var biweeklyNoDay = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Biweekly,
+            14,
+            RecurrenceIntervalUnit.Weeks,
+            2,
+            0,
+            null
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 12),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                biweeklyNoDay,
+                explicitAnchorDate: new DateOnly(2026, 12, 29),
+                referenceDate: new DateOnly(2026, 12, 18)
+            )
+        );
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                rel10,
+                explicitAnchorDate: new DateOnly(2026, 12, 18),
+                referenceDate: new DateOnly(2026, 12, 18)
+            )
+        );
     }
 
     [TestMethod]

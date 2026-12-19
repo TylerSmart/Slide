@@ -285,8 +285,10 @@
             }
 
             @if (features().dates || features().recurrence) {
-              <mat-form-field appearance="outline">
-                <mat-label>Due date</mat-label>
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>{{
+                  isRecurringDraft ? 'Due date (first occurrence)' : 'Due date'
+                }}</mat-label>
                 <input
                   matInput
                   [matDatepicker]="dueDatePicker"
@@ -295,6 +297,15 @@
                 />
                 <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker"></mat-datepicker-toggle>
                 <mat-datepicker #dueDatePicker></mat-datepicker>
+                @if (isRecurringDraft) {
+                  <mat-hint data-testid="drawer-due-date-hint">
+                    {{
+                      form.controls.dueDate.value
+                        ? 'Anchors the repeat schedule.'
+                        : 'Set to anchor the first repeat date.'
+                    }}
+                  </mat-hint>
+                }
               </mat-form-field>
             }
           </div>
@@ -518,6 +529,9 @@
             ) {
               <p class="recurrence-status-note" data-testid="drawer-recurrence-preview">
                 Schedule: {{ recurrenceDraftPreviewLabel() }}
+                @if (recurrenceDraftPreviewDetails(); as details) {
+                  · {{ details }}
+                }
               </p>
             }
 
@@ -660,6 +674,8 @@
                     {{ recurrenceCadenceSummary() }}
                     @if (nextRequeueSummary()) {
                       · {{ nextRequeueSummary() }}
+                    } @else if (viewNextRecurrenceLabel()) {
+                      · Next due {{ viewNextRecurrenceLabel() }}
                     }
                   </span>
                 </span>

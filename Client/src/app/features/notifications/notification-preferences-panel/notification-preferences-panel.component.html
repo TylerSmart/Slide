@@ -48,25 +48,70 @@
       </div>
 
       @if (form.controls.notifyOnDueToday.value) {
-        <div class="due-today-row">
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Daily reminder time</mat-label>
-            <input
-              matInput
-              type="time"
-              formControlName="dueTodayReminderTime"
-              data-testid="pref-due-today-time"
-            />
-          </mat-form-field>
+        <div class="due-today-section">
+          <div class="due-today-row">
+            <div class="reminder-time-adder">
+              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                <mat-label>Add reminder time</mat-label>
+                <input
+                  matInput
+                  type="time"
+                  [value]="draftReminderTime()"
+                  (input)="onDraftReminderTimeInput($event)"
+                  (keydown.enter)="$event.preventDefault(); addReminderTime()"
+                  data-testid="pref-due-today-time"
+                />
+              </mat-form-field>
+              <button
+                mat-stroked-button
+                type="button"
+                class="add-time-btn"
+                [disabled]="!canAddDraftReminderTime()"
+                [matTooltip]="draftAddHint()"
+                (click)="addReminderTime()"
+                data-testid="pref-add-reminder-time-btn"
+              >
+                <mat-icon>add</mat-icon>
+                <span>Add</span>
+              </button>
+            </div>
 
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Time zone</mat-label>
-            <mat-select formControlName="timeZoneId" data-testid="pref-timezone-select">
-              @for (tz of timeZoneOptions(); track tz) {
-                <mat-option [value]="tz">{{ tz }}</mat-option>
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Time zone</mat-label>
+              <mat-select formControlName="timeZoneId" data-testid="pref-timezone-select">
+                @for (tz of timeZoneOptions(); track tz) {
+                  <mat-option [value]="tz">{{ tz }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          </div>
+
+          <div class="reminder-times-list">
+            <span class="reminder-times-label">
+              Scheduled times ({{ reminderTimes().length }}/{{ maxReminderTimes }})
+            </span>
+            <mat-chip-set aria-label="Daily reminder times" data-testid="pref-due-today-times-list">
+              @for (time of reminderTimes(); track time) {
+                <mat-chip
+                  [removable]="reminderTimes().length > 1"
+                  (removed)="removeReminderTime(time)"
+                  [attr.data-testid]="'pref-reminder-time-chip-' + time"
+                >
+                  {{ formatReminderTimeLabel(time) }}
+                  @if (reminderTimes().length > 1) {
+                    <button
+                      matChipRemove
+                      type="button"
+                      [attr.aria-label]="'Remove reminder at ' + formatReminderTimeLabel(time)"
+                      [attr.data-testid]="'pref-remove-reminder-time-' + time"
+                    >
+                      <mat-icon>cancel</mat-icon>
+                    </button>
+                  }
+                </mat-chip>
               }
-            </mat-select>
-          </mat-form-field>
+            </mat-chip-set>
+          </div>
         </div>
       }
 

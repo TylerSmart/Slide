@@ -121,8 +121,9 @@ public sealed class NotificationService(
                 QuietHoursStartUtc: null,
                 QuietHoursEndUtc: null,
                 NotifyOnDueToday: true,
-                DueTodayReminderTime: "08:00",
-                TimeZoneId: null
+                DueTodayReminderTime: DueTodayReminderTimeHelper.DefaultTime,
+                TimeZoneId: null,
+                DueTodayReminderTimes: [DueTodayReminderTimeHelper.DefaultTime]
             )
             : MapPreferences(prefs);
     }
@@ -141,29 +142,11 @@ public sealed class NotificationService(
             );
         }
 
-        string? normalizedReminderTime = null;
-        if (!string.IsNullOrWhiteSpace(request.DueTodayReminderTime))
-        {
-            var rawTime = request.DueTodayReminderTime.Trim();
-            if (
-                !TimeSpan.TryParseExact(
-                    rawTime,
-                    @"hh\:mm",
-                    CultureInfo.InvariantCulture,
-                    out var parsedTime
-                )
-                || parsedTime < TimeSpan.Zero
-                || parsedTime >= TimeSpan.FromHours(24)
-            )
-            {
-                throw new DomainValidationException(
-                    "Due-today reminder time must be in 24-hour HH:mm format (00:00 to 23:59).",
-                    "Invalid reminder time"
-                );
-            }
-
-            normalizedReminderTime = parsedTime.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
-        }
+        var normalizedReminderTimes = DueTodayReminderTimeHelper.ValidateAndNormalizeRequest(
+            request.DueTodayReminderTimes,
+            request.DueTodayReminderTime,
+            request.NotifyOnDueToday
+        );
 
         string? normalizedTimeZoneId = null;
         if (!string.IsNullOrWhiteSpace(request.TimeZoneId))
@@ -210,7 +193,9 @@ public sealed class NotificationService(
         prefs.QuietHoursStartUtc = request.QuietHoursStartUtc;
         prefs.QuietHoursEndUtc = request.QuietHoursEndUtc;
         prefs.NotifyOnDueToday = request.NotifyOnDueToday;
-        prefs.DueTodayReminderTime = normalizedReminderTime ?? "08:00";
+        prefs.DueTodayReminderTime = DueTodayReminderTimeHelper.SerializeTimes(
+            normalizedReminderTimes
+        );
         prefs.TimeZoneId = normalizedTimeZoneId;
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -370,24 +355,11 @@ public sealed class NotificationService(
 
             var tz = ResolveTimeZone(prefs?.TimeZoneId);
             var localNow = TimeZoneInfo.ConvertTime(now, tz);
-            var reminderTimeStr = string.IsNullOrWhiteSpace(prefs?.DueTodayReminderTime)
-                ? "08:00"
-                : prefs!.DueTodayReminderTime!.Trim();
-
-            if (
-                !TimeSpan.TryParseExact(
-                    reminderTimeStr,
-                    @"hh\:mm",
-                    CultureInfo.InvariantCulture,
-                    out var reminderTime
-                )
-            )
-            {
-                reminderTime = TimeSpan.FromHours(8);
-                reminderTimeStr = "08:00";
-            }
-
-            if (localNow.TimeOfDay < reminderTime)
+            var dueSlot = DueTodayReminderTimeHelper.ResolveLatestDueSlot(
+                prefs?.DueTodayReminderTime,
+                localNow.TimeOfDay
+            );
+            if (dueSlot is null)
             {
                 continue;
             }
@@ -404,7 +376,7 @@ public sealed class NotificationService(
             }
 
             var dedupKey =
-                $"duetoday:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}:{reminderTimeStr}";
+                $"duetoday:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}:{dueSlot}";
             string title;
             string body;
             string actionUrl;
@@ -610,8 +582,10 @@ public sealed class NotificationService(
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
 
-    private static UserNotificationPreferenceDto MapPreferences(UserNotificationPreference p) =>
-        new(
+    private static UserNotificationPreferenceDto MapPreferences(UserNotificationPreference p)
+    {
+        var times = DueTodayReminderTimeHelper.ParseStoredTimes(p.DueTodayReminderTime);
+        return new(
             p.NotifyOnMention,
             p.NotifyOnAssignment,
             p.NotifyOnComment,
@@ -624,7 +598,9 @@ public sealed class NotificationService(
             p.QuietHoursStartUtc,
             p.QuietHoursEndUtc,
             p.NotifyOnDueToday,
-            p.DueTodayReminderTime ?? "08:00",
-            p.TimeZoneId
+            times[0],
+            p.TimeZoneId,
+            times
         );
+    }
 }

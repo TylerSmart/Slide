@@ -376,6 +376,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly savedViewBusy = signal(false);
 
   protected readonly collapsedSwimlaneRowIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly manuallyExpandedEmptySwimlaneRowIds = signal<ReadonlySet<string>>(new Set());
 
   protected readonly selectionMode = signal(false);
   protected readonly selectedCardIds = signal<ReadonlySet<string>>(new Set());
@@ -896,13 +897,39 @@ export class BoardWorkspaceComponent implements OnInit {
     ];
   });
 
+  protected readonly swimlaneRowCounts = computed<ReadonlyMap<string, number>>(() => {
+    const rows = this.swimlaneRows();
+    const cols = this.visibleBoardColumns();
+    const mode = this.groupBy();
+    const counts = new Map<string, number>();
+    if (rows.length === 0 || cols.length === 0 || mode === 'none') {
+      return counts;
+    }
+    const cards = this.filteredCards();
+    const colStatusSets = cols.map((col) => new Set(col.mappedStatusIds));
+    for (const row of rows) {
+      let total = 0;
+      for (const card of cards) {
+        if (!this.cardMatchesSwimlaneRow(card, mode, row)) {
+          continue;
+        }
+        for (const statusSet of colStatusSets) {
+          if (statusSet.has(card.columnId)) {
+            total++;
+          }
+        }
+      }
+      counts.set(row.id, total);
+    }
+    return counts;
+  });
+
   protected readonly allSwimlaneRowsCollapsed = computed<boolean>(() => {
     const rows = this.swimlaneRows();
     if (rows.length === 0) {
       return false;
     }
-    const collapsed = this.collapsedSwimlaneRowIds();
-    return rows.every((r) => collapsed.has(r.id));
+    return rows.every((r) => this.isSwimlaneRowCollapsed(r));
   });
 
   constructor() {
@@ -911,6 +938,28 @@ export class BoardWorkspaceComponent implements OnInit {
       this.route.snapshot?.paramMap?.get('boardId') ?? null,
     );
     this.prevNavKey = this.currentNavKey();
+
+    effect(() => {
+      const counts = this.swimlaneRowCounts();
+      untracked(() => {
+        const expanded = this.manuallyExpandedEmptySwimlaneRowIds();
+        if (expanded.size === 0) {
+          return;
+        }
+        let changed = false;
+        const next = new Set<string>();
+        for (const id of expanded) {
+          if ((counts.get(id) ?? 0) === 0) {
+            next.add(id);
+          } else {
+            changed = true;
+          }
+        }
+        if (changed) {
+          this.manuallyExpandedEmptySwimlaneRowIds.set(next);
+        }
+      });
+    });
 
     effect(() => {
       const params = this.paramMap();
@@ -1503,6 +1552,39 @@ export class BoardWorkspaceComponent implements OnInit {
     );
   }
 
+  private cardMatchesSwimlaneRow(
+    card: CardSummaryDto,
+    mode: GroupByMode,
+    row: SwimlaneRowView,
+  ): boolean {
+    if (mode === 'none') {
+      return true;
+    }
+    if (mode === 'custom') {
+      return card.swimlaneId === row.swimlaneId;
+    }
+    if (mode === 'epic') {
+      return row.dynamicValue ? card.parentCardId === row.dynamicValue : !card.parentCardId;
+    }
+    if (mode === 'workType') {
+      return card.workItemTypeId === row.dynamicValue;
+    }
+    if (mode === 'priority') {
+      return card.priority === row.dynamicValue;
+    }
+    if (mode === 'assignee') {
+      return row.dynamicValue
+        ? card.assignees.some((a) => a.userId === row.dynamicValue)
+        : card.assignees.length === 0;
+    }
+    if (mode === 'label') {
+      return row.dynamicValue
+        ? card.labelIds.includes(String(row.dynamicValue))
+        : card.labelIds.length === 0;
+    }
+    return true;
+  }
+
   protected getBoardColumnCards(
     boardCol: ProjectBoardColumnDto,
     row?: SwimlaneRowView,
@@ -1515,32 +1597,10 @@ export class BoardWorkspaceComponent implements OnInit {
         if (!mappedSet.has(card.columnId)) {
           return false;
         }
-        if (!row || mode === 'none') {
+        if (!row) {
           return true;
         }
-        if (mode === 'custom') {
-          return card.swimlaneId === row.swimlaneId;
-        }
-        if (mode === 'epic') {
-          return row.dynamicValue ? card.parentCardId === row.dynamicValue : !card.parentCardId;
-        }
-        if (mode === 'workType') {
-          return card.workItemTypeId === row.dynamicValue;
-        }
-        if (mode === 'priority') {
-          return card.priority === row.dynamicValue;
-        }
-        if (mode === 'assignee') {
-          return row.dynamicValue
-            ? card.assignees.some((a) => a.userId === row.dynamicValue)
-            : card.assignees.length === 0;
-        }
-        if (mode === 'label') {
-          return row.dynamicValue
-            ? card.labelIds.includes(String(row.dynamicValue))
-            : card.labelIds.length === 0;
-        }
-        return true;
+        return this.cardMatchesSwimlaneRow(card, mode, row);
       })
       .sort((a, b) =>
         compareCardsByBoardSort(a, b, this.boardSortField(), this.boardSortDirection()),
@@ -1743,22 +1803,54 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected isSwimlaneRowCollapsed(row: SwimlaneRowView): boolean {
-    return this.collapsedSwimlaneRowIds().has(row.id);
+    if (this.collapsedSwimlaneRowIds().has(row.id)) {
+      return true;
+    }
+    return (
+      this.swimlaneRowCardCount(row) === 0 &&
+      !this.manuallyExpandedEmptySwimlaneRowIds().has(row.id)
+    );
   }
 
   protected toggleSwimlaneRow(row: SwimlaneRowView): void {
     const boardId = this.board()?.id ?? this.loadedBoardId;
     const mode = this.groupBy();
-    this.collapsedSwimlaneRowIds.update((prev) => {
-      const next = new Set(prev);
-      if (next.has(row.id)) {
-        next.delete(row.id);
-      } else {
-        next.add(row.id);
+    const wasCollapsed = this.isSwimlaneRowCollapsed(row);
+    const isEmpty = this.swimlaneRowCardCount(row) === 0;
+
+    if (wasCollapsed) {
+      if (this.collapsedSwimlaneRowIds().has(row.id)) {
+        this.collapsedSwimlaneRowIds.update((prev) => {
+          const next = new Set(prev);
+          next.delete(row.id);
+          this.writeStoredCollapsedLaneIds(boardId, mode, next);
+          return next;
+        });
       }
-      this.writeStoredCollapsedLaneIds(boardId, mode, next);
-      return next;
-    });
+      if (isEmpty) {
+        this.manuallyExpandedEmptySwimlaneRowIds.update((prev) => {
+          const next = new Set(prev);
+          next.add(row.id);
+          return next;
+        });
+      }
+    } else {
+      if (this.manuallyExpandedEmptySwimlaneRowIds().has(row.id)) {
+        this.manuallyExpandedEmptySwimlaneRowIds.update((prev) => {
+          const next = new Set(prev);
+          next.delete(row.id);
+          return next;
+        });
+      }
+      if (!isEmpty) {
+        this.collapsedSwimlaneRowIds.update((prev) => {
+          const next = new Set(prev);
+          next.add(row.id);
+          this.writeStoredCollapsedLaneIds(boardId, mode, next);
+          return next;
+        });
+      }
+    }
   }
 
   protected toggleAllSwimlaneRows(): void {
@@ -1768,19 +1860,23 @@ export class BoardWorkspaceComponent implements OnInit {
     if (rows.length === 0) {
       return;
     }
-    const next = this.allSwimlaneRowsCollapsed()
-      ? new Set<string>()
-      : new Set<string>(rows.map((r) => r.id));
-    this.collapsedSwimlaneRowIds.set(next);
-    this.writeStoredCollapsedLaneIds(boardId, mode, next);
+    if (this.allSwimlaneRowsCollapsed()) {
+      const emptyIds = new Set(
+        rows.filter((r) => this.swimlaneRowCardCount(r) === 0).map((r) => r.id),
+      );
+      this.collapsedSwimlaneRowIds.set(new Set());
+      this.writeStoredCollapsedLaneIds(boardId, mode, new Set());
+      this.manuallyExpandedEmptySwimlaneRowIds.set(emptyIds);
+    } else {
+      const allIds = new Set<string>(rows.map((r) => r.id));
+      this.manuallyExpandedEmptySwimlaneRowIds.set(new Set());
+      this.collapsedSwimlaneRowIds.set(allIds);
+      this.writeStoredCollapsedLaneIds(boardId, mode, allIds);
+    }
   }
 
   protected swimlaneRowCardCount(row: SwimlaneRowView): number {
-    let total = 0;
-    for (const col of this.visibleBoardColumns()) {
-      total += this.getBoardColumnCards(col, row).length;
-    }
-    return total;
+    return this.swimlaneRowCounts().get(row.id) ?? 0;
   }
 
   protected selectBoardSort(field: BoardCardSortField): void {
@@ -3783,6 +3879,7 @@ export class BoardWorkspaceComponent implements OnInit {
     group: GroupByMode,
     detail?: BoardDetailDto | null,
   ): void {
+    this.manuallyExpandedEmptySwimlaneRowIds.set(new Set());
     if (group === 'none') {
       this.collapsedSwimlaneRowIds.set(new Set());
       return;

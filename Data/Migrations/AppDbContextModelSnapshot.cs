@@ -2322,8 +2322,8 @@ namespace App.Data.Migrations
 
                     b.Property<string>("DueTodayReminderTime")
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(5)
-                        .HasColumnType("nvarchar(5)")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
                         .HasDefaultValue("08:00");
 
                     b.Property<bool>("EnableEmailDigest")

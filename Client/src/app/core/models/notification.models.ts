@@ -55,6 +55,7 @@ export interface UserNotificationPreferenceDto {
   readonly quietHoursEndUtc: number | null;
   readonly notifyOnDueToday?: boolean;
   readonly dueTodayReminderTime?: string | null;
+  readonly dueTodayReminderTimes?: readonly string[] | null;
   readonly timeZoneId?: string | null;
 }
 

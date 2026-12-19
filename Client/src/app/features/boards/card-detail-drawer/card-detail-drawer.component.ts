@@ -69,7 +69,10 @@ import {
   CARD_RECURRENCE_OPTIONS,
   RECURRENCE_UNIT_OPTIONS,
   RECURRENCE_WEEKDAYS,
+  calculateNextRecurrenceDate,
   formatRecurrenceCadence,
+  formatRecurrenceDateShort,
+  formatRecurrencePreviewDetails,
   formatRequeueCountdown,
   resolveBoardFeatures,
   resolveResolutionOptions,
@@ -398,6 +401,10 @@ export class CardDetailDrawerComponent {
     }
   }
 
+  protected get isRecurringDraft(): boolean {
+    return this.form.controls.recurrenceFrequency.value !== CardRecurrenceFrequencies.None;
+  }
+
   protected recurrenceDraftPreviewLabel(): string {
     const raw = this.form.getRawValue();
     return formatRecurrenceCadence(
@@ -408,6 +415,20 @@ export class CardDetailDrawerComponent {
       raw.recurrenceDaysOfWeek,
       raw.recurrenceDayOfMonth,
     );
+  }
+
+  protected recurrenceDraftPreviewDetails(): string {
+    const raw = this.form.getRawValue();
+    return formatRecurrencePreviewDetails({
+      frequency: raw.recurrenceFrequency,
+      intervalDays: raw.recurrenceIntervalDays,
+      unit: raw.recurrenceIntervalUnit,
+      intervalValue: raw.recurrenceIntervalValue,
+      daysOfWeekMask: raw.recurrenceDaysOfWeek,
+      dayOfMonth: raw.recurrenceDayOfMonth,
+      dueDate: raw.dueDate,
+      mode: raw.recurrenceMode,
+    });
   }
 
   protected readonly resolutionSelectOptions = computed<readonly string[]>(() => {
@@ -450,6 +471,29 @@ export class CardDetailDrawerComponent {
   protected readonly nextRequeueSummary = computed(() =>
     formatRequeueCountdown(this.card().nextRequeueAt, this.nowTickMs()),
   );
+
+  protected readonly viewNextRecurrenceLabel = computed(() => {
+    const current = this.card();
+    if (
+      !current.recurrenceFrequency ||
+      current.recurrenceFrequency === CardRecurrenceFrequencies.None ||
+      this.nextRequeueSummary() ||
+      this.currentColumnStage() === ColumnStages.Done
+    ) {
+      return '';
+    }
+    const nextDate = calculateNextRecurrenceDate({
+      frequency: current.recurrenceFrequency,
+      intervalDays: current.recurrenceIntervalDays,
+      unit: current.recurrenceIntervalUnit,
+      intervalValue: current.recurrenceIntervalValue,
+      daysOfWeekMask: current.recurrenceDaysOfWeek,
+      dayOfMonth: current.recurrenceDayOfMonth,
+      dueDate: current.dueDate,
+      referenceDate: new Date(this.nowTickMs()),
+    });
+    return nextDate ? formatRecurrenceDateShort(nextDate) : '';
+  });
 
   protected readonly viewDescriptionHtml = computed(() =>
     renderMarkdownPreview(this.card().descriptionMarkdown ?? ''),

@@ -1546,10 +1546,12 @@
               </div>
             }
             @for (row of swimlaneRows(); track row.id) {
+              @let rowCount = swimlaneRowCardCount(row);
               @let collapsed = isSwimlaneRowCollapsed(row);
               <section
                 class="swimlane-row"
                 [class.is-collapsed]="collapsed"
+                [class.is-empty]="rowCount === 0"
                 data-testid="swimlane-row"
               >
                 <header class="swimlane-row-header">
@@ -1582,7 +1584,7 @@
                     }
                     <h2>{{ row.title }}</h2>
                     <span class="swimlane-count-badge" data-testid="swimlane-row-count">
-                      {{ swimlaneRowCardCount(row) }}
+                      {{ rowCount }}
                     </span>
                   </div>
                   @if (row.isCustom && row.customLane && canEdit()) {

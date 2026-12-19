@@ -51,6 +51,12 @@
   gap: 10px 14px;
 }
 
+.due-today-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .due-today-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -59,6 +65,34 @@
   @media (max-width: 600px) {
     grid-template-columns: 1fr;
   }
+}
+
+.reminder-time-adder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+
+  mat-form-field {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .add-time-btn {
+    flex-shrink: 0;
+    height: 48px;
+  }
+}
+
+.reminder-times-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reminder-times-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--mat-sys-on-surface-variant);
 }
 
 .select-row {

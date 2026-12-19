@@ -229,7 +229,9 @@ public static class CardRecurrenceHelper
 
         if (!IsCalendarPinned(schedule))
         {
-            return CalculateNextOccurrence(schedule, referenceDate);
+            var baseDate =
+                explicitAnchorDate.Value > referenceDate ? explicitAnchorDate.Value : referenceDate;
+            return CalculateNextOccurrence(schedule, baseDate);
         }
 
         var strictlyAfter =

@@ -626,6 +626,188 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         StringAssert.Contains(pushMsg.Title, "Take out trash");
     }
 
+    [TestMethod]
+    public async Task ScanDueTodayNotifications_SupportsMultipleReminderTimesPerDayAndSkipsWhenCompleted()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(ownerClient, "multitime@example.com", "multitime");
+
+        // Save unsorted + duplicate reminder times
+        var prefResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueToday: true,
+                DueTodayReminderTimes: ["20:00", "08:00", "08:00"],
+                TimeZoneId: "UTC",
+                EnableWebPush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefResp.StatusCode);
+        var updatedPrefs =
+            await prefResp.Content.ReadFromJsonAsync<UserNotificationPreferenceDto>();
+        Assert.IsNotNull(updatedPrefs);
+        Assert.AreEqual("08:00", updatedPrefs.DueTodayReminderTime);
+        Assert.IsNotNull(updatedPrefs.DueTodayReminderTimes);
+        CollectionAssert.AreEqual(
+            new[] { "08:00", "20:00" },
+            updatedPrefs.DueTodayReminderTimes.ToArray()
+        );
+
+        var fetchedPrefs = await ownerClient.GetFromJsonAsync<UserNotificationPreferenceDto>(
+            "/api/notifications/preferences"
+        );
+        Assert.IsNotNull(fetchedPrefs);
+        Assert.AreEqual("08:00", fetchedPrefs.DueTodayReminderTime);
+        Assert.IsNotNull(fetchedPrefs.DueTodayReminderTimes);
+        CollectionAssert.AreEqual(
+            new[] { "08:00", "20:00" },
+            fetchedPrefs.DueTodayReminderTimes.ToArray()
+        );
+
+        // Validation errors: empty when enabled, malformed, >12 distinct times
+        var emptyResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueToday: true,
+                DueTodayReminderTimes: [],
+                TimeZoneId: "UTC"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, emptyResp.StatusCode);
+
+        var malformedResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueToday: true,
+                DueTodayReminderTimes: ["25:00"],
+                TimeZoneId: "UTC"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, malformedResp.StatusCode);
+
+        var tooManyResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueToday: true,
+                DueTodayReminderTimes: Enumerable.Range(0, 13).Select(h => $"{h:D2}:00").ToList(),
+                TimeZoneId: "UTC"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, tooManyResp.StatusCode);
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Twice Daily Chores", KeyPrefix: "TDC")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        // Day 1 card due Dec 20, 2026
+        var day1Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Feed pets",
+                DueDate: new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, day1Resp.StatusCode);
+
+        // Day 2 card due Dec 21, 2026 (will be completed before 20:00)
+        var day2Resp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Run dishwasher",
+                DueDate: new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, day2Resp.StatusCode);
+        var day2Card = await day2Resp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(day2Card);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 20, 7, 59, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 20, 8, 5, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 20, 14, 0, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 20, 20, 2, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 20, 21, 30, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Day 2 morning fires once
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 8, 5, 0, TimeSpan.Zero)
+                )
+            );
+        }
+
+        // Complete day 2 card before evening reminder -> 20:05 scan sends 0
+        var moveResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{day2Card.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 20, 5, 0, TimeSpan.Zero)
+                )
+            );
+        }
+
+        var sentList = recordingPush.Sent.ToArray();
+        Assert.HasCount(3, sentList);
+        Assert.IsTrue(sentList[0].Message.Tag!.EndsWith(":08:00", StringComparison.Ordinal));
+        Assert.IsTrue(sentList[1].Message.Tag!.EndsWith(":20:00", StringComparison.Ordinal));
+        Assert.IsTrue(sentList[2].Message.Tag!.EndsWith(":08:00", StringComparison.Ordinal));
+    }
+
     private sealed record UnreadCountPayload(int UnreadCount);
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
