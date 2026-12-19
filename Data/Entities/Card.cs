@@ -48,7 +48,17 @@ public sealed class Card : IAuditable
 
     public int RecurrenceIntervalDays { get; set; } = 7;
 
-    public CardRecurrenceMode RecurrenceMode { get; set; } = CardRecurrenceMode.AfterCompletion;
+    public RecurrenceIntervalUnit RecurrenceIntervalUnit { get; set; } =
+        RecurrenceIntervalUnit.Days;
+
+    public int RecurrenceIntervalValue { get; set; } = 1;
+
+    public int RecurrenceDaysOfWeek { get; set; }
+
+    public int? RecurrenceDayOfMonth { get; set; }
+
+    public CardRecurrenceMode RecurrenceMode { get; set; } =
+        CardRecurrenceMode.ImmediateOnCompletion;
 
     public Guid? RecurrenceTargetColumnId { get; set; }
 

@@ -36,4 +36,9 @@ public interface INotificationService
         DateTimeOffset? nowOverride = null,
         CancellationToken cancellationToken = default
     );
+
+    Task<int> ScanDueTodayNotificationsAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    );
 }

@@ -529,9 +529,21 @@ public sealed class CardService(
         var cardKey = $"{board.KeyPrefix}-{cardNumber}";
 
         var now = DateTimeOffset.UtcNow;
-        var recurrenceIntervalDays = CardRecurrenceHelper.NormalizeIntervalDays(
+        var recurrenceSchedule = CardRecurrenceHelper.NormalizeSchedule(
             request.RecurrenceFrequency,
-            request.RecurrenceIntervalDays
+            request.RecurrenceIntervalDays,
+            request.RecurrenceIntervalUnit,
+            request.RecurrenceIntervalValue,
+            request.RecurrenceDaysOfWeek,
+            request.RecurrenceDayOfMonth
+        );
+        var recurrenceIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
+            request.RecurrenceFrequency,
+            request.RecurrenceIntervalDays,
+            request.RecurrenceIntervalUnit,
+            request.RecurrenceIntervalValue,
+            request.RecurrenceDaysOfWeek,
+            request.RecurrenceDayOfMonth
         );
         var initialNextRequeueAt =
             request.RecurrenceFrequency == CardRecurrenceFrequency.None
@@ -544,14 +556,24 @@ public sealed class CardService(
                                 ? CardRecurrenceHelper.CalculateNextRequeueAt(
                                     request.RecurrenceFrequency,
                                     recurrenceIntervalDays,
-                                    now
+                                    recurrenceSchedule.Unit,
+                                    recurrenceSchedule.Interval,
+                                    recurrenceSchedule.DaysOfWeekMask,
+                                    recurrenceSchedule.DayOfMonth,
+                                    now,
+                                    request.DueDate
                                 )
                                 : null
                         )
                         : CardRecurrenceHelper.CalculateNextRequeueAt(
                             request.RecurrenceFrequency,
                             recurrenceIntervalDays,
-                            now
+                            recurrenceSchedule.Unit,
+                            recurrenceSchedule.Interval,
+                            recurrenceSchedule.DaysOfWeekMask,
+                            recurrenceSchedule.DayOfMonth,
+                            now,
+                            request.DueDate
                         )
                 );
 
@@ -579,6 +601,10 @@ public sealed class CardService(
                 column.Stage == ColumnStage.Done ? NormalizeOptional(request.Resolution) : null,
             RecurrenceFrequency = request.RecurrenceFrequency,
             RecurrenceIntervalDays = recurrenceIntervalDays,
+            RecurrenceIntervalUnit = recurrenceSchedule.Unit,
+            RecurrenceIntervalValue = recurrenceSchedule.Interval,
+            RecurrenceDaysOfWeek = recurrenceSchedule.DaysOfWeekMask,
+            RecurrenceDayOfMonth = recurrenceSchedule.DayOfMonth,
             RecurrenceMode = request.RecurrenceMode,
             RecurrenceTargetColumnId = recurrenceTargetColumnId,
             NextRequeueAt = initialNextRequeueAt,
@@ -743,6 +769,10 @@ public sealed class CardService(
         var oldParentCardKey = card.ParentCard?.CardKey;
         var oldRecurrenceFrequency = card.RecurrenceFrequency;
         var oldRecurrenceIntervalDays = card.RecurrenceIntervalDays;
+        var oldRecurrenceIntervalUnit = card.RecurrenceIntervalUnit;
+        var oldRecurrenceIntervalValue = card.RecurrenceIntervalValue;
+        var oldRecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek;
+        var oldRecurrenceDayOfMonth = card.RecurrenceDayOfMonth;
         var oldRecurrenceMode = card.RecurrenceMode;
         var oldRecurrenceTargetColumnId = card.RecurrenceTargetColumnId;
         var oldRecurrenceResetChecklists = card.RecurrenceResetChecklists;
@@ -752,13 +782,29 @@ public sealed class CardService(
             request.RecurrenceTargetColumnId,
             cancellationToken
         );
-        var normalizedIntervalDays = CardRecurrenceHelper.NormalizeIntervalDays(
+        var normalizedSchedule = CardRecurrenceHelper.NormalizeSchedule(
             request.RecurrenceFrequency,
-            request.RecurrenceIntervalDays
+            request.RecurrenceIntervalDays,
+            request.RecurrenceIntervalUnit,
+            request.RecurrenceIntervalValue,
+            request.RecurrenceDaysOfWeek,
+            request.RecurrenceDayOfMonth
+        );
+        var normalizedIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
+            request.RecurrenceFrequency,
+            request.RecurrenceIntervalDays,
+            request.RecurrenceIntervalUnit,
+            request.RecurrenceIntervalValue,
+            request.RecurrenceDaysOfWeek,
+            request.RecurrenceDayOfMonth
         );
         var recurrenceChanged =
             card.RecurrenceFrequency != request.RecurrenceFrequency
             || card.RecurrenceIntervalDays != normalizedIntervalDays
+            || card.RecurrenceIntervalUnit != normalizedSchedule.Unit
+            || card.RecurrenceIntervalValue != normalizedSchedule.Interval
+            || card.RecurrenceDaysOfWeek != normalizedSchedule.DaysOfWeekMask
+            || card.RecurrenceDayOfMonth != normalizedSchedule.DayOfMonth
             || card.RecurrenceMode != request.RecurrenceMode
             || card.RecurrenceTargetColumnId != recurrenceTargetColumnId;
 
@@ -780,6 +826,10 @@ public sealed class CardService(
         }
         card.RecurrenceFrequency = request.RecurrenceFrequency;
         card.RecurrenceIntervalDays = normalizedIntervalDays;
+        card.RecurrenceIntervalUnit = normalizedSchedule.Unit;
+        card.RecurrenceIntervalValue = normalizedSchedule.Interval;
+        card.RecurrenceDaysOfWeek = normalizedSchedule.DaysOfWeekMask;
+        card.RecurrenceDayOfMonth = normalizedSchedule.DayOfMonth;
         card.RecurrenceMode = request.RecurrenceMode;
         card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
         card.RecurrenceResetChecklists = request.RecurrenceResetChecklists;
@@ -800,14 +850,24 @@ public sealed class CardService(
                             ? CardRecurrenceHelper.CalculateNextRequeueAt(
                                 card.RecurrenceFrequency,
                                 card.RecurrenceIntervalDays,
-                                card.CompletedAt ?? now
+                                card.RecurrenceIntervalUnit,
+                                card.RecurrenceIntervalValue,
+                                card.RecurrenceDaysOfWeek,
+                                card.RecurrenceDayOfMonth,
+                                card.CompletedAt ?? now,
+                                card.DueDate
                             )
                             : null
                     )
                     : CardRecurrenceHelper.CalculateNextRequeueAt(
                         card.RecurrenceFrequency,
                         card.RecurrenceIntervalDays,
-                        now
+                        card.RecurrenceIntervalUnit,
+                        card.RecurrenceIntervalValue,
+                        card.RecurrenceDaysOfWeek,
+                        card.RecurrenceDayOfMonth,
+                        now,
+                        card.DueDate
                     );
         }
 
@@ -1103,11 +1163,19 @@ public sealed class CardService(
             CardActivityChangeFormatter.FormatRecurrenceChange(
                 oldRecurrenceFrequency,
                 oldRecurrenceIntervalDays,
+                oldRecurrenceIntervalUnit,
+                oldRecurrenceIntervalValue,
+                oldRecurrenceDaysOfWeek,
+                oldRecurrenceDayOfMonth,
                 oldRecurrenceMode,
                 oldRecurrenceTargetColumnId,
                 oldRecurrenceResetChecklists,
                 card.RecurrenceFrequency,
                 card.RecurrenceIntervalDays,
+                card.RecurrenceIntervalUnit,
+                card.RecurrenceIntervalValue,
+                card.RecurrenceDaysOfWeek,
+                card.RecurrenceDayOfMonth,
                 card.RecurrenceMode,
                 card.RecurrenceTargetColumnId,
                 card.RecurrenceResetChecklists
@@ -1115,11 +1183,19 @@ public sealed class CardService(
             CardActivityChangeFormatter.CreateRecurrenceChange(
                 oldRecurrenceFrequency,
                 oldRecurrenceIntervalDays,
+                oldRecurrenceIntervalUnit,
+                oldRecurrenceIntervalValue,
+                oldRecurrenceDaysOfWeek,
+                oldRecurrenceDayOfMonth,
                 oldRecurrenceMode,
                 oldRecurrenceTargetColumnId,
                 oldRecurrenceResetChecklists,
                 card.RecurrenceFrequency,
                 card.RecurrenceIntervalDays,
+                card.RecurrenceIntervalUnit,
+                card.RecurrenceIntervalValue,
+                card.RecurrenceDaysOfWeek,
+                card.RecurrenceDayOfMonth,
                 card.RecurrenceMode,
                 card.RecurrenceTargetColumnId,
                 card.RecurrenceResetChecklists
@@ -3240,6 +3316,10 @@ public sealed class CardService(
                             ? CardRecurrenceHelper.AdvanceSchedulePast(
                                 card.RecurrenceFrequency,
                                 card.RecurrenceIntervalDays,
+                                card.RecurrenceIntervalUnit,
+                                card.RecurrenceIntervalValue,
+                                card.RecurrenceDaysOfWeek,
+                                card.RecurrenceDayOfMonth,
                                 card.NextRequeueAt ?? now,
                                 now
                             )
@@ -3266,6 +3346,10 @@ public sealed class CardService(
                         ? CardRecurrenceHelper.AdvanceSchedulePast(
                             card.RecurrenceFrequency,
                             card.RecurrenceIntervalDays,
+                            card.RecurrenceIntervalUnit,
+                            card.RecurrenceIntervalValue,
+                            card.RecurrenceDaysOfWeek,
+                            card.RecurrenceDayOfMonth,
                             card.NextRequeueAt ?? now,
                             now
                         )
@@ -3313,7 +3397,11 @@ public sealed class CardService(
                     ? CardRecurrenceHelper.AdvanceSchedulePast(
                         card.RecurrenceFrequency,
                         card.RecurrenceIntervalDays,
-                        card.NextRequeueAt ?? now,
+                        card.RecurrenceIntervalUnit,
+                        card.RecurrenceIntervalValue,
+                        card.RecurrenceDaysOfWeek,
+                        card.RecurrenceDayOfMonth,
+                        card.NextRequeueAt ?? card.DueDate ?? now,
                         now
                     )
                     : card.NextRequeueAt;
@@ -3325,7 +3413,12 @@ public sealed class CardService(
                 ? CardRecurrenceHelper.CalculateAdvanceDueDate(
                     card.RecurrenceFrequency,
                     card.RecurrenceIntervalDays,
-                    now
+                    card.RecurrenceIntervalUnit,
+                    card.RecurrenceIntervalValue,
+                    card.RecurrenceDaysOfWeek,
+                    card.RecurrenceDayOfMonth,
+                    now,
+                    card.DueDate
                 )
                 : CardRecurrenceHelper.CalculateRequeuedDueDate(now);
 
@@ -3352,6 +3445,10 @@ public sealed class CardService(
             Resolution = null,
             RecurrenceFrequency = card.RecurrenceFrequency,
             RecurrenceIntervalDays = card.RecurrenceIntervalDays,
+            RecurrenceIntervalUnit = card.RecurrenceIntervalUnit,
+            RecurrenceIntervalValue = card.RecurrenceIntervalValue,
+            RecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek,
+            RecurrenceDayOfMonth = card.RecurrenceDayOfMonth,
             RecurrenceMode = card.RecurrenceMode,
             RecurrenceTargetColumnId = card.RecurrenceTargetColumnId,
             NextRequeueAt = newCardNextRequeueAt,
@@ -3419,7 +3516,11 @@ public sealed class CardService(
 
         var cadence = CardRecurrenceHelper.FormatCadenceLabel(
             card.RecurrenceFrequency,
-            card.RecurrenceIntervalDays
+            card.RecurrenceIntervalDays,
+            card.RecurrenceIntervalUnit,
+            card.RecurrenceIntervalValue,
+            card.RecurrenceDaysOfWeek,
+            card.RecurrenceDayOfMonth
         );
         var originalSummary = isAutomatic
             ? $"Auto-requeued {card.CardKey} -> created {newCard.CardKey} in {targetColumn.Title} ({cadence})"
@@ -3588,7 +3689,12 @@ public sealed class CardService(
                 card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
                     card.RecurrenceFrequency,
                     card.RecurrenceIntervalDays,
-                    now
+                    card.RecurrenceIntervalUnit,
+                    card.RecurrenceIntervalValue,
+                    card.RecurrenceDaysOfWeek,
+                    card.RecurrenceDayOfMonth,
+                    now,
+                    card.DueDate
                 );
             }
             else if (!card.NextRequeueAt.HasValue || card.NextRequeueAt.Value <= now)
@@ -3596,7 +3702,11 @@ public sealed class CardService(
                 card.NextRequeueAt = CardRecurrenceHelper.AdvanceSchedulePast(
                     card.RecurrenceFrequency,
                     card.RecurrenceIntervalDays,
-                    card.NextRequeueAt ?? now,
+                    card.RecurrenceIntervalUnit,
+                    card.RecurrenceIntervalValue,
+                    card.RecurrenceDaysOfWeek,
+                    card.RecurrenceDayOfMonth,
+                    card.NextRequeueAt ?? card.DueDate ?? now,
                     now
                 );
             }
@@ -3612,7 +3722,12 @@ public sealed class CardService(
                 card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
                     card.RecurrenceFrequency,
                     card.RecurrenceIntervalDays,
-                    now
+                    card.RecurrenceIntervalUnit,
+                    card.RecurrenceIntervalValue,
+                    card.RecurrenceDaysOfWeek,
+                    card.RecurrenceDayOfMonth,
+                    now,
+                    card.DueDate
                 );
             }
         }

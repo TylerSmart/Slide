@@ -16,6 +16,12 @@ public sealed class UserNotificationPreference : IAuditable
 
     public bool NotifyOnDueSoon { get; set; } = true;
 
+    public bool NotifyOnDueToday { get; set; } = true;
+
+    public string? DueTodayReminderTime { get; set; } = "08:00";
+
+    public string? TimeZoneId { get; set; }
+
     public bool NotifyOnBoardShare { get; set; } = true;
 
     public bool NotifyOnAutomation { get; set; } = true;

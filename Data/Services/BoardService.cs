@@ -398,6 +398,7 @@ public sealed class BoardService(
                     BoardId = board.Id,
                     Name = "Bug",
                     Color = "#dc2626",
+                    Position = 0,
                 },
                 new BoardLabel
                 {
@@ -405,6 +406,7 @@ public sealed class BoardService(
                     BoardId = board.Id,
                     Name = "Feature",
                     Color = "#2563eb",
+                    Position = 1,
                 },
                 new BoardLabel
                 {
@@ -412,6 +414,7 @@ public sealed class BoardService(
                     BoardId = board.Id,
                     Name = "Urgent",
                     Color = "#ea580c",
+                    Position = 2,
                 },
                 new BoardLabel
                 {
@@ -419,6 +422,7 @@ public sealed class BoardService(
                     BoardId = board.Id,
                     Name = "Chore",
                     Color = "#64748b",
+                    Position = 3,
                 },
             };
 
@@ -1608,12 +1612,21 @@ public sealed class BoardService(
             );
         }
 
+        var existingMaxPosition =
+            await dbContext
+                .BoardLabels.AsNoTracking()
+                .Where(l => l.BoardId == boardId)
+                .Select(l => (int?)l.Position)
+                .MaxAsync(cancellationToken)
+            ?? -1;
+
         var label = new BoardLabel
         {
             Id = Guid.NewGuid(),
             BoardId = boardId,
             Name = trimmedName,
             Color = request.Color.Trim(),
+            Position = existingMaxPosition + 1,
         };
 
         dbContext.BoardLabels.Add(label);
@@ -1752,6 +1765,86 @@ public sealed class BoardService(
         );
     }
 
+    public async Task<IReadOnlyList<BoardLabelDto>> ReorderLabelsAsync(
+        Guid userId,
+        Guid boardId,
+        ReorderBoardLabelsRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (request.LabelIds is null || request.LabelIds.Count == 0)
+        {
+            throw new DomainValidationException(
+                "At least one label ID is required to reorder labels.",
+                "Invalid label order"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var existing = await dbContext
+            .BoardLabels.Where(l => l.BoardId == boardId)
+            .OrderBy(l => l.Position)
+            .ThenBy(l => l.Name)
+            .ToListAsync(cancellationToken);
+
+        var byId = existing.ToDictionary(l => l.Id);
+        var ordered = new List<BoardLabel>(existing.Count);
+        var seen = new HashSet<Guid>();
+
+        foreach (var id in request.LabelIds)
+        {
+            if (!byId.TryGetValue(id, out var label))
+            {
+                throw new DomainValidationException(
+                    $"Label '{id}' was not found on this board.",
+                    "Invalid label ID"
+                );
+            }
+
+            if (seen.Add(id))
+            {
+                ordered.Add(label);
+            }
+        }
+
+        foreach (var label in existing)
+        {
+            if (seen.Add(label.Id))
+            {
+                ordered.Add(label);
+            }
+        }
+
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Position = i;
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.LabelChanged,
+            null,
+            userId,
+            includePublicShare: true,
+            detail: "Reordered labels",
+            cancellationToken
+        );
+
+        return ordered.Select(MapLabel).ToList();
+    }
+
     private async Task<BoardSummaryDto> LoadBoardSummaryAsync(
         Guid boardId,
         BoardMember membership,
@@ -1849,7 +1942,7 @@ public sealed class BoardService(
         );
 
     private static BoardLabelDto MapLabel(BoardLabel label) =>
-        new(label.Id, label.BoardId, label.Name, label.Color);
+        new(label.Id, label.BoardId, label.Name, label.Color, label.Position);
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

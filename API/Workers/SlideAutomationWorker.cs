@@ -55,6 +55,11 @@ public sealed class SlideAutomationWorker(
             stoppingToken
         );
         await ExecuteStepAsync(
+            "due-today notification scan",
+            () => notificationService.ScanDueTodayNotificationsAsync(null, stoppingToken),
+            stoppingToken
+        );
+        await ExecuteStepAsync(
             "due-date automation scan",
             () => automationEngine.ProcessDueApproachingAsync(null, stoppingToken),
             stoppingToken

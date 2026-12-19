@@ -14,6 +14,9 @@ public sealed class UserNotificationPreferenceConfiguration
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
 
+        builder.Property(x => x.NotifyOnDueToday).HasDefaultValue(true).HasSentinel(true);
+        builder.Property(x => x.DueTodayReminderTime).HasMaxLength(5).HasDefaultValue("08:00");
+        builder.Property(x => x.TimeZoneId).HasMaxLength(100);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 

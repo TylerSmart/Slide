@@ -266,10 +266,8 @@ export class PublicBoardComponent {
   }
 
   protected cardLabels(card: PublicCardSummaryDto): PublicLabelDto[] {
-    const map = this.labelLookup();
-    return card.labelIds
-      .map((id) => map.get(id))
-      .filter((l): l is PublicLabelDto => l !== undefined);
+    const idSet = new Set(card.labelIds);
+    return (this.board()?.labels ?? []).filter((l) => idSet.has(l.id));
   }
 
   protected coverThumbnailUrl(cardId: string, attachmentId: string): string {

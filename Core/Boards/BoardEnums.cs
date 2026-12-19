@@ -72,6 +72,16 @@ public enum CardRecurrenceFrequency
     Biweekly = 3,
     Monthly = 4,
     CustomDays = 5,
+    Custom = 6,
+    Yearly = 7,
+}
+
+public enum RecurrenceIntervalUnit
+{
+    Days = 0,
+    Weeks = 1,
+    Months = 2,
+    Years = 3,
 }
 
 public enum CardRecurrenceMode

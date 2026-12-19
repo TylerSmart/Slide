@@ -1,3 +1,10 @@
+import {
+  CdkDrag,
+  CdkDragDrop,
+  CdkDragHandle,
+  CdkDropList,
+  moveItemInArray,
+} from '@angular/cdk/drag-drop';
 import { Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -39,6 +46,9 @@ const LABEL_COLORS = [
   selector: 'app-label-manager-dialog',
   imports: [
     ReactiveFormsModule,
+    CdkDropList,
+    CdkDrag,
+    CdkDragHandle,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,
@@ -101,11 +111,7 @@ export class LabelManagerDialogComponent {
         .updateLabel(this.data.boardId, editingId, { name: raw.name.trim(), color: raw.color })
         .subscribe({
           next: (updated) => {
-            this.labels.update((items) =>
-              items
-                .map((l) => (l.id === updated.id ? updated : l))
-                .sort((a, b) => a.name.localeCompare(b.name)),
-            );
+            this.labels.update((items) => items.map((l) => (l.id === updated.id ? updated : l)));
             this.busy.set(false);
             this.cancelEdit();
           },
@@ -121,15 +127,54 @@ export class LabelManagerDialogComponent {
       .createLabel(this.data.boardId, { name: raw.name.trim(), color: raw.color })
       .subscribe({
         next: (created) => {
-          this.labels.update((items) =>
-            [...items, created].sort((a, b) => a.name.localeCompare(b.name)),
-          );
+          this.labels.update((items) => [...items, created]);
           this.busy.set(false);
           this.form.reset({ name: '', color: '#2563eb' });
         },
         error: (err) => {
           this.busy.set(false);
           this.errorMessage.set(apiErrorMessage(err, 'Unable to create label.'));
+        },
+      });
+  }
+
+  protected onLabelDrop(event: CdkDragDrop<BoardLabelDto[]>): void {
+    if (!this.data.canEdit || this.busy() || event.previousIndex === event.currentIndex) {
+      return;
+    }
+    const previous = [...this.labels()];
+    const next = [...previous];
+    moveItemInArray(next, event.previousIndex, event.currentIndex);
+    this.persistLabelOrder(next, previous);
+  }
+
+  protected moveLabel(index: number, delta: -1 | 1): void {
+    const targetIndex = index + delta;
+    const previous = [...this.labels()];
+    if (!this.data.canEdit || this.busy() || targetIndex < 0 || targetIndex >= previous.length) {
+      return;
+    }
+    const next = [...previous];
+    moveItemInArray(next, index, targetIndex);
+    this.persistLabelOrder(next, previous);
+  }
+
+  private persistLabelOrder(next: BoardLabelDto[], previous: BoardLabelDto[]): void {
+    this.labels.set(next);
+    this.busy.set(true);
+    this.errorMessage.set(null);
+
+    this.boardService
+      .reorderLabels(this.data.boardId, { labelIds: next.map((l) => l.id) })
+      .subscribe({
+        next: (reordered) => {
+          this.labels.set(reordered);
+          this.busy.set(false);
+        },
+        error: (err) => {
+          this.labels.set(previous);
+          this.busy.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to reorder labels.'));
         },
       });
   }

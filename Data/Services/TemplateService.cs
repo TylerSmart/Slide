@@ -259,7 +259,8 @@ public sealed class TemplateService(
             .ToList();
 
         var labels = board
-            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Labels.OrderBy(l => l.Position)
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
             .Select(l => new BoardTemplateLabelDef(l.Name, l.Color))
             .ToList();
 
@@ -415,6 +416,7 @@ public sealed class TemplateService(
         }
 
         var seenLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var labelPos = 0;
         foreach (var label in template.Labels)
         {
             if (seenLabels.Add(label.Name))
@@ -426,6 +428,7 @@ public sealed class TemplateService(
                         BoardId = board.Id,
                         Name = label.Name,
                         Color = label.Color,
+                        Position = labelPos++,
                     }
                 );
             }

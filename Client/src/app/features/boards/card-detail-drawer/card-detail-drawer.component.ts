@@ -42,6 +42,8 @@ import {
   CardRecurrenceModes,
   ColumnStages,
   CustomFieldTypes,
+  RecurrenceIntervalUnit,
+  RecurrenceIntervalUnits,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import {
@@ -65,6 +67,8 @@ import {
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
   CARD_RECURRENCE_OPTIONS,
+  RECURRENCE_UNIT_OPTIONS,
+  RECURRENCE_WEEKDAYS,
   formatRecurrenceCadence,
   formatRequeueCountdown,
   resolveBoardFeatures,
@@ -235,7 +239,10 @@ export class CardDetailDrawerComponent {
   protected readonly features = computed(() => resolveBoardFeatures(this.board()));
   protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
+  protected readonly recurrenceUnitOptions = RECURRENCE_UNIT_OPTIONS;
+  protected readonly recurrenceWeekdays = RECURRENCE_WEEKDAYS;
   protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
+  protected readonly recurrenceUnitConstants = RecurrenceIntervalUnits;
   protected readonly recurrenceModeConstants = CardRecurrenceModes;
   protected readonly columnStageConstants = ColumnStages;
 
@@ -342,11 +349,66 @@ export class CardDetailDrawerComponent {
     coverColor: [''],
     recurrenceFrequency: [CardRecurrenceFrequencies.None as CardRecurrenceFrequency],
     recurrenceIntervalDays: [7, [Validators.min(1), Validators.max(3650)]],
-    recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
+    recurrenceIntervalUnit: [RecurrenceIntervalUnits.Weeks as RecurrenceIntervalUnit],
+    recurrenceIntervalValue: [1, [Validators.min(1), Validators.max(3650)]],
+    recurrenceDaysOfWeek: [0],
+    recurrenceDayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
+    recurrenceMode: [CardRecurrenceModes.ImmediateOnCompletion as CardRecurrenceMode],
     recurrenceTargetColumnId: [null as string | null],
     recurrenceResetChecklists: [true],
     resolution: ['' as string | null],
   });
+
+  protected get effectiveRecurrenceUnit(): RecurrenceIntervalUnit | null {
+    const freq = this.form.controls.recurrenceFrequency.value;
+    switch (freq) {
+      case CardRecurrenceFrequencies.Daily:
+      case CardRecurrenceFrequencies.CustomDays:
+        return RecurrenceIntervalUnits.Days;
+      case CardRecurrenceFrequencies.Weekly:
+      case CardRecurrenceFrequencies.Biweekly:
+        return RecurrenceIntervalUnits.Weeks;
+      case CardRecurrenceFrequencies.Monthly:
+        return RecurrenceIntervalUnits.Months;
+      case CardRecurrenceFrequencies.Yearly:
+        return RecurrenceIntervalUnits.Years;
+      case CardRecurrenceFrequencies.Custom:
+        return this.form.controls.recurrenceIntervalUnit.value;
+      default:
+        return null;
+    }
+  }
+
+  protected isWeekdaySelected(bit: number): boolean {
+    return (this.form.controls.recurrenceDaysOfWeek.value & bit) !== 0;
+  }
+
+  protected toggleWeekday(bit: number): void {
+    const current = this.form.controls.recurrenceDaysOfWeek.value;
+    this.form.controls.recurrenceDaysOfWeek.setValue(current ^ bit);
+  }
+
+  protected onRecurrenceFrequencyChange(nextFrequency: CardRecurrenceFrequency): void {
+    if (
+      (this.card().recurrenceFrequency ?? CardRecurrenceFrequencies.None) ===
+        CardRecurrenceFrequencies.None &&
+      nextFrequency !== CardRecurrenceFrequencies.None
+    ) {
+      this.form.controls.recurrenceMode.setValue(CardRecurrenceModes.ImmediateOnCompletion);
+    }
+  }
+
+  protected recurrenceDraftPreviewLabel(): string {
+    const raw = this.form.getRawValue();
+    return formatRecurrenceCadence(
+      raw.recurrenceFrequency,
+      raw.recurrenceIntervalDays,
+      raw.recurrenceIntervalUnit,
+      raw.recurrenceIntervalValue,
+      raw.recurrenceDaysOfWeek,
+      raw.recurrenceDayOfMonth,
+    );
+  }
 
   protected readonly resolutionSelectOptions = computed<readonly string[]>(() => {
     const base = resolveResolutionOptions(this.board());
@@ -378,6 +440,10 @@ export class CardDetailDrawerComponent {
     formatRecurrenceCadence(
       this.card().recurrenceFrequency ?? CardRecurrenceFrequencies.None,
       this.card().recurrenceIntervalDays,
+      this.card().recurrenceIntervalUnit,
+      this.card().recurrenceIntervalValue,
+      this.card().recurrenceDaysOfWeek,
+      this.card().recurrenceDayOfMonth,
     ),
   );
 
@@ -412,10 +478,8 @@ export class CardDetailDrawerComponent {
   );
 
   protected readonly assignedLabels = computed(() => {
-    const labelMap = new Map(this.board().labels.map((l) => [l.id, l]));
-    return this.card()
-      .labelIds.map((id) => labelMap.get(id))
-      .filter((l): l is NonNullable<typeof l> => Boolean(l));
+    const idSet = new Set(this.card().labelIds);
+    return this.board().labels.filter((l) => idSet.has(l.id));
   });
 
   protected readonly isOverdue = computed(() => {
@@ -577,6 +641,8 @@ export class CardDetailDrawerComponent {
         this.newChildTitle.set('');
         this.newChildWorkItemTypeId.set(this.pickDefaultChildWorkTypeId(current));
       }
+      const rawFreq = current.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+      const isLegacyCustomDays = rawFreq === CardRecurrenceFrequencies.CustomDays;
       this.form.reset({
         title: current.title,
         descriptionMarkdown: current.descriptionMarkdown ?? '',
@@ -585,9 +651,20 @@ export class CardDetailDrawerComponent {
         dueDate: fromIsoDateString(current.dueDate),
         storyPoints: current.storyPoints !== null ? String(current.storyPoints) : '',
         coverColor: current.coverColor ?? '',
-        recurrenceFrequency: current.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
+        recurrenceFrequency: isLegacyCustomDays ? CardRecurrenceFrequencies.Custom : rawFreq,
         recurrenceIntervalDays: current.recurrenceIntervalDays ?? 7,
-        recurrenceMode: current.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
+        recurrenceIntervalUnit: isLegacyCustomDays
+          ? RecurrenceIntervalUnits.Days
+          : (current.recurrenceIntervalUnit ?? RecurrenceIntervalUnits.Weeks),
+        recurrenceIntervalValue: isLegacyCustomDays
+          ? (current.recurrenceIntervalDays ?? 7)
+          : (current.recurrenceIntervalValue ?? 1),
+        recurrenceDaysOfWeek: current.recurrenceDaysOfWeek ?? 0,
+        recurrenceDayOfMonth: current.recurrenceDayOfMonth ?? null,
+        recurrenceMode:
+          rawFreq === CardRecurrenceFrequencies.None
+            ? CardRecurrenceModes.ImmediateOnCompletion
+            : (current.recurrenceMode ?? CardRecurrenceModes.ImmediateOnCompletion),
         recurrenceTargetColumnId: current.recurrenceTargetColumnId ?? null,
         recurrenceResetChecklists: current.recurrenceResetChecklists ?? true,
         resolution: current.resolution ?? '',
@@ -912,6 +989,19 @@ export class CardDetailDrawerComponent {
         ? Math.min(3650, Math.round(rawInterval))
         : 7;
 
+    const rawUnitVal = Number(raw.recurrenceIntervalValue);
+    const intervalValue =
+      Number.isFinite(rawUnitVal) && rawUnitVal >= 1 ? Math.min(3650, Math.round(rawUnitVal)) : 1;
+
+    const rawDom =
+      raw.recurrenceDayOfMonth === null || raw.recurrenceDayOfMonth === undefined
+        ? null
+        : Number(raw.recurrenceDayOfMonth);
+    const dayOfMonth =
+      rawDom !== null && Number.isFinite(rawDom)
+        ? Math.min(31, Math.max(1, Math.round(rawDom)))
+        : null;
+
     const updatePayload = {
       title: raw.title.trim(),
       descriptionMarkdown: raw.descriptionMarkdown.trim() || null,
@@ -924,6 +1014,10 @@ export class CardDetailDrawerComponent {
       assigneeIds: this.selectedAssigneeIds(),
       recurrenceFrequency: raw.recurrenceFrequency,
       recurrenceIntervalDays: intervalDays,
+      recurrenceIntervalUnit: raw.recurrenceIntervalUnit,
+      recurrenceIntervalValue: intervalValue,
+      recurrenceDaysOfWeek: raw.recurrenceDaysOfWeek,
+      recurrenceDayOfMonth: dayOfMonth,
       recurrenceMode: raw.recurrenceMode,
       recurrenceTargetColumnId: raw.recurrenceTargetColumnId || null,
       recurrenceResetChecklists: raw.recurrenceResetChecklists,

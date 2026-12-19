@@ -795,7 +795,32 @@
                   >
                     <mat-icon>{{ sv.isShared ? 'public' : 'person' }}</mat-icon>
                     <span>{{ sv.name }}</span>
+                    @if (sv.isDefault) {
+                      <span class="saved-view-default-badge" data-testid="saved-view-default-badge">
+                        Default
+                      </span>
+                    }
                   </button>
+                  @if (canEdit() && sv.isShared) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      (click)="$event.stopPropagation(); toggleDefaultSavedView(sv)"
+                      [attr.aria-label]="
+                        sv.isDefault
+                          ? 'Remove ' + sv.name + ' as board default'
+                          : 'Set ' + sv.name + ' as board default for everyone'
+                      "
+                      [matTooltip]="
+                        sv.isDefault
+                          ? 'Remove as board default'
+                          : 'Set as board default for everyone'
+                      "
+                      data-testid="toggle-default-saved-view-btn"
+                    >
+                      <mat-icon>{{ sv.isDefault ? 'star' : 'star_outline' }}</mat-icon>
+                    </button>
+                  }
                   <button
                     mat-icon-button
                     type="button"
@@ -1009,10 +1034,17 @@
             @if (canEdit()) {
               <mat-checkbox
                 [checked]="newSavedViewShared()"
-                (change)="newSavedViewShared.set($event.checked)"
+                (change)="onNewSavedViewSharedChange($event.checked)"
                 data-testid="save-view-shared-checkbox"
               >
                 Share with project
+              </mat-checkbox>
+              <mat-checkbox
+                [checked]="newSavedViewDefault()"
+                (change)="onNewSavedViewDefaultChange($event.checked)"
+                data-testid="save-view-default-checkbox"
+              >
+                Set as default for everyone
               </mat-checkbox>
             }
             <button
@@ -1497,10 +1529,50 @@
           </mat-tab-nav-panel>
         } @else {
           <div class="swimlane-matrix" cdkDropListGroup>
+            @if (swimlaneRows().length > 1) {
+              <div class="swimlane-matrix-toolbar">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="compact-btn"
+                  (click)="toggleAllSwimlaneRows()"
+                  data-testid="toggle-all-swimlanes-btn"
+                >
+                  <mat-icon>
+                    {{ allSwimlaneRowsCollapsed() ? 'unfold_more' : 'unfold_less' }}
+                  </mat-icon>
+                  <span>{{ allSwimlaneRowsCollapsed() ? 'Expand all' : 'Collapse all' }}</span>
+                </button>
+              </div>
+            }
             @for (row of swimlaneRows(); track row.id) {
-              <section class="swimlane-row" data-testid="swimlane-row">
+              @let collapsed = isSwimlaneRowCollapsed(row);
+              <section
+                class="swimlane-row"
+                [class.is-collapsed]="collapsed"
+                data-testid="swimlane-row"
+              >
                 <header class="swimlane-row-header">
-                  <div class="swimlane-row-title">
+                  <div
+                    class="swimlane-row-title"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-expanded]="!collapsed"
+                    (click)="toggleSwimlaneRow(row)"
+                    (keydown.enter)="toggleSwimlaneRow(row)"
+                    (keydown.space)="$event.preventDefault(); toggleSwimlaneRow(row)"
+                  >
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="compact-icon-btn swimlane-collapse-btn"
+                      [attr.aria-label]="(collapsed ? 'Expand ' : 'Collapse ') + row.title"
+                      [attr.aria-expanded]="!collapsed"
+                      (click)="$event.stopPropagation(); toggleSwimlaneRow(row)"
+                      data-testid="swimlane-collapse-btn"
+                    >
+                      <mat-icon>{{ collapsed ? 'chevron_right' : 'expand_more' }}</mat-icon>
+                    </button>
                     @if (row.icon) {
                       <mat-icon [style.color]="row.color" aria-hidden="true">
                         {{ row.icon }}
@@ -1509,6 +1581,9 @@
                       <span class="lane-dot" [style.background-color]="row.color"></span>
                     }
                     <h2>{{ row.title }}</h2>
+                    <span class="swimlane-count-badge" data-testid="swimlane-row-count">
+                      {{ swimlaneRowCardCount(row) }}
+                    </span>
                   </div>
                   @if (row.isCustom && row.customLane && canEdit()) {
                     <div class="swimlane-row-actions">
@@ -1534,61 +1609,63 @@
                   }
                 </header>
 
-                <div class="swimlane-cells">
-                  @for (col of visibleBoardColumns(); track col.id) {
-                    <div
-                      class="swimlane-cell"
-                      [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
-                    >
-                      <div class="cell-column-label">
-                        <span>{{ col.title }}</span>
-                        <span>({{ getBoardColumnCards(col, row).length }})</span>
-                      </div>
-
+                @if (!collapsed) {
+                  <div class="swimlane-cells">
+                    @for (col of visibleBoardColumns(); track col.id) {
                       <div
-                        class="card-drop-zone"
-                        cdkDropList
-                        [cdkDropListData]="dropTarget(col.id, row.swimlaneId, row.dynamicValue)"
-                        [cdkDropListSortingDisabled]="isBoardSorted()"
-                        (cdkDropListDropped)="onCardDrop($event)"
+                        class="swimlane-cell"
+                        [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
                       >
-                        @for (card of getBoardColumnCards(col, row); track card.id) {
-                          <article
-                            class="kanban-card"
-                            [class.density-compact]="density() === cardDensityConstants.Compact"
-                            [class.density-detailed]="density() === cardDensityConstants.Detailed"
-                            [class.is-selected]="selectedCardIds().has(card.id)"
-                            cdkDrag
-                            [cdkDragData]="card"
-                            [cdkDragDisabled]="!canEdit()"
-                            (cdkDragStarted)="draggingCard.set(card)"
-                            (cdkDragEnded)="draggingCard.set(null)"
-                            data-testid="kanban-card"
-                            [attr.data-card-key]="card.cardKey"
+                        <div class="cell-column-label">
+                          <span>{{ col.title }}</span>
+                          <span>({{ getBoardColumnCards(col, row).length }})</span>
+                        </div>
+
+                        <div
+                          class="card-drop-zone"
+                          cdkDropList
+                          [cdkDropListData]="dropTarget(col.id, row.swimlaneId, row.dynamicValue)"
+                          [cdkDropListSortingDisabled]="isBoardSorted()"
+                          (cdkDropListDropped)="onCardDrop($event)"
+                        >
+                          @for (card of getBoardColumnCards(col, row); track card.id) {
+                            <article
+                              class="kanban-card"
+                              [class.density-compact]="density() === cardDensityConstants.Compact"
+                              [class.density-detailed]="density() === cardDensityConstants.Detailed"
+                              [class.is-selected]="selectedCardIds().has(card.id)"
+                              cdkDrag
+                              [cdkDragData]="card"
+                              [cdkDragDisabled]="!canEdit()"
+                              (cdkDragStarted)="draggingCard.set(card)"
+                              (cdkDragEnded)="draggingCard.set(null)"
+                              data-testid="kanban-card"
+                              [attr.data-card-key]="card.cardKey"
+                            >
+                              <ng-container
+                                [ngTemplateOutlet]="kanbanCardBodyTpl"
+                                [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
+                              />
+                            </article>
+                          }
+                        </div>
+
+                        @if (canCreateInBoardColumn(col)) {
+                          <button
+                            mat-button
+                            type="button"
+                            class="quick-add-trigger"
+                            (click)="openCreateCardDialog(col, row)"
+                            data-testid="quick-add-trigger"
                           >
-                            <ng-container
-                              [ngTemplateOutlet]="kanbanCardBodyTpl"
-                              [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
-                            />
-                          </article>
+                            <mat-icon>add</mat-icon>
+                            <span>Create</span>
+                          </button>
                         }
                       </div>
-
-                      @if (canCreateInBoardColumn(col)) {
-                        <button
-                          mat-button
-                          type="button"
-                          class="quick-add-trigger"
-                          (click)="openCreateCardDialog(col, row)"
-                          data-testid="quick-add-trigger"
-                        >
-                          <mat-icon>add</mat-icon>
-                          <span>Create</span>
-                        </button>
-                      }
-                    </div>
-                  }
-                </div>
+                    }
+                  </div>
+                }
               </section>
             }
           </div>

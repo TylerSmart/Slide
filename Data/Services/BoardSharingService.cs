@@ -537,7 +537,8 @@ public sealed class BoardSharingService(
             .ToList();
 
         var labels = board
-            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Labels.OrderBy(l => l.Position)
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
             .Select(l => new PublicLabelDto(l.Id, l.Name, l.Color))
             .ToList();
 

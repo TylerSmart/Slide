@@ -62,15 +62,62 @@
       </form>
     }
 
-    <div class="label-list">
+    <div
+      class="label-list"
+      cdkDropList
+      [cdkDropListDisabled]="!data.canEdit || busy()"
+      (cdkDropListDropped)="onLabelDrop($event)"
+      data-testid="label-reorder-list"
+    >
       @if (labels().length === 0) {
         <p class="empty-note">No labels defined on this board yet.</p>
       } @else {
-        @for (label of labels(); track label.id) {
-          <div class="label-row">
-            <span class="label-pill" [style.background-color]="label.color">{{ label.name }}</span>
+        @for (label of labels(); track label.id; let idx = $index; let last = $last) {
+          <div
+            class="label-row"
+            cdkDrag
+            [cdkDragDisabled]="!data.canEdit || busy()"
+            data-testid="label-row"
+          >
+            <div class="label-row-main">
+              @if (data.canEdit) {
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="drag-handle-btn"
+                  cdkDragHandle
+                  [attr.aria-label]="'Drag to reorder ' + label.name"
+                  data-testid="label-drag-handle"
+                >
+                  <mat-icon>drag_indicator</mat-icon>
+                </button>
+              }
+              <span class="label-pill" [style.background-color]="label.color">{{
+                label.name
+              }}</span>
+            </div>
             @if (data.canEdit) {
               <div class="row-actions">
+                <button
+                  mat-icon-button
+                  type="button"
+                  [disabled]="idx === 0 || busy()"
+                  (click)="moveLabel(idx, -1)"
+                  [attr.aria-label]="'Move label ' + label.name + ' up'"
+                  data-testid="label-move-up-btn"
+                >
+                  <mat-icon>arrow_upward</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  [disabled]="last || busy()"
+                  (click)="moveLabel(idx, 1)"
+                  [attr.aria-label]="'Move label ' + label.name + ' down'"
+                  data-testid="label-move-down-btn"
+                >
+                  <mat-icon>arrow_downward</mat-icon>
+                </button>
                 <button
                   mat-icon-button
                   type="button"

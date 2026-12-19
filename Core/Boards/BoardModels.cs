@@ -83,7 +83,13 @@ public sealed record BoardSwimlaneDto(
     DateTimeOffset? ArchivedAt
 );
 
-public sealed record BoardLabelDto(Guid Id, Guid BoardId, string Name, string Color);
+public sealed record BoardLabelDto(
+    Guid Id,
+    Guid BoardId,
+    string Name,
+    string Color,
+    int Position = 0
+);
 
 public sealed record BoardDetailDto(
     Guid Id,
@@ -215,3 +221,5 @@ public sealed record UpdateBoardLabelRequest(
     [Required, MaxLength(60)] string Name,
     [Required, MaxLength(32)] string Color
 );
+
+public sealed record ReorderBoardLabelsRequest([Required] IReadOnlyList<Guid> LabelIds);

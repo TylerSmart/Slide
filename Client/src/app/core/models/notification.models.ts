@@ -1,4 +1,4 @@
-export type NotificationType = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export type NotificationType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const NotificationTypes = {
   Mentioned: 0 as NotificationType,
@@ -8,6 +8,7 @@ export const NotificationTypes = {
   Overdue: 4 as NotificationType,
   BoardShared: 5 as NotificationType,
   AutomationTriggered: 6 as NotificationType,
+  DueToday: 7 as NotificationType,
 } as const;
 
 export type DigestFrequency = 0 | 1 | 2;
@@ -52,6 +53,9 @@ export interface UserNotificationPreferenceDto {
   readonly digestFrequency: DigestFrequency;
   readonly quietHoursStartUtc: number | null;
   readonly quietHoursEndUtc: number | null;
+  readonly notifyOnDueToday?: boolean;
+  readonly dueTodayReminderTime?: string | null;
+  readonly timeZoneId?: string | null;
 }
 
 export type UpdateNotificationPreferencesRequest = UserNotificationPreferenceDto;

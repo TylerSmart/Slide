@@ -8,6 +8,8 @@ import {
   CardRecurrenceFrequency,
   CardRecurrenceMode,
   CardRecurrenceModes,
+  RecurrenceIntervalUnit,
+  RecurrenceIntervalUnits,
 } from '../models/board.models';
 import { normalizeBoardSortDirection, normalizeBoardSortField } from './board-sort';
 
@@ -59,6 +61,7 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
+  defaultViewMode: null,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -86,6 +89,7 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
+  defaultViewMode: null,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -113,6 +117,7 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
+  defaultViewMode: null,
 };
 
 export function resolveBoardFeatures(
@@ -156,7 +161,36 @@ export function resolveBoardFeatures(
     initialColumnCardLimit: resolveInitialColumnCardLimit({ featureSettings: s }),
     defaultCardSortField: normalizedSortField,
     defaultCardSortDirection: normalizedSortDir,
+    defaultViewMode: normalizeDefaultViewMode(
+      s.defaultViewMode,
+      s.treeView ?? true,
+      s.calendarView ?? true,
+      s.analyticsView ?? true,
+    ),
   };
+}
+
+export function normalizeDefaultViewMode(
+  mode?: string | null,
+  treeView = true,
+  calendarView = true,
+  analyticsView = true,
+): 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null {
+  if (!mode) {
+    return null;
+  }
+  switch (mode.trim().toLowerCase()) {
+    case 'list':
+      return 'list';
+    case 'tree':
+      return treeView ? 'tree' : null;
+    case 'calendar':
+      return calendarView ? 'calendar' : null;
+    case 'analytics':
+      return analyticsView ? 'analytics' : null;
+    default:
+      return null;
+  }
 }
 
 export function resolveInitialColumnCardLimit(
@@ -226,15 +260,137 @@ export const CARD_RECURRENCE_OPTIONS: readonly {
     shortLabel: 'One-time',
   },
   { value: CardRecurrenceFrequencies.Daily, label: 'Daily', shortLabel: 'Daily' },
-  { value: CardRecurrenceFrequencies.Weekly, label: 'Weekly (Every 7 days)', shortLabel: 'Weekly' },
+  { value: CardRecurrenceFrequencies.Weekly, label: 'Weekly', shortLabel: 'Weekly' },
   { value: CardRecurrenceFrequencies.Biweekly, label: 'Every 2 weeks', shortLabel: 'Biweekly' },
   { value: CardRecurrenceFrequencies.Monthly, label: 'Monthly', shortLabel: 'Monthly' },
+  { value: CardRecurrenceFrequencies.Yearly, label: 'Yearly', shortLabel: 'Yearly' },
   {
-    value: CardRecurrenceFrequencies.CustomDays,
-    label: 'Custom (Every N days)',
+    value: CardRecurrenceFrequencies.Custom,
+    label: 'Custom...',
     shortLabel: 'Custom',
   },
 ];
+
+export const RECURRENCE_UNIT_OPTIONS: readonly {
+  readonly value: RecurrenceIntervalUnit;
+  readonly label: string;
+}[] = [
+  { value: RecurrenceIntervalUnits.Days, label: 'Days' },
+  { value: RecurrenceIntervalUnits.Weeks, label: 'Weeks' },
+  { value: RecurrenceIntervalUnits.Months, label: 'Months' },
+  { value: RecurrenceIntervalUnits.Years, label: 'Years' },
+];
+
+export const RECURRENCE_WEEKDAYS: readonly {
+  readonly index: number;
+  readonly bit: number;
+  readonly initial: string;
+  readonly shortLabel: string;
+  readonly fullLabel: string;
+}[] = [
+  { index: 0, bit: 1, initial: 'S', shortLabel: 'Sun', fullLabel: 'Sunday' },
+  { index: 1, bit: 2, initial: 'M', shortLabel: 'Mon', fullLabel: 'Monday' },
+  { index: 2, bit: 4, initial: 'T', shortLabel: 'Tue', fullLabel: 'Tuesday' },
+  { index: 3, bit: 8, initial: 'W', shortLabel: 'Wed', fullLabel: 'Wednesday' },
+  { index: 4, bit: 16, initial: 'T', shortLabel: 'Thu', fullLabel: 'Thursday' },
+  { index: 5, bit: 32, initial: 'F', shortLabel: 'Fri', fullLabel: 'Friday' },
+  { index: 6, bit: 64, initial: 'S', shortLabel: 'Sat', fullLabel: 'Saturday' },
+];
+
+export interface ResolvedRecurrenceSchedule {
+  readonly unit: RecurrenceIntervalUnit;
+  readonly interval: number;
+  readonly daysOfWeekMask: number;
+  readonly dayOfMonth: number | null;
+}
+
+export function resolveCardRecurrenceSchedule(
+  frequency: CardRecurrenceFrequency | undefined | null,
+  legacyIntervalDays?: number | null,
+  unit?: RecurrenceIntervalUnit | null,
+  intervalValue?: number | null,
+  daysOfWeekMask?: number | null,
+  dayOfMonth?: number | null,
+): ResolvedRecurrenceSchedule {
+  const mask = (daysOfWeekMask ?? 0) & 127;
+  const clampedDay =
+    dayOfMonth !== null && dayOfMonth !== undefined && Number.isFinite(dayOfMonth)
+      ? Math.min(31, Math.max(1, Math.round(dayOfMonth)))
+      : null;
+  const clampedInterval = Math.min(3650, Math.max(1, Math.round(intervalValue ?? 1)));
+  const clampedLegacy = Math.min(3650, Math.max(1, Math.round(legacyIntervalDays ?? 7)));
+
+  switch (frequency) {
+    case CardRecurrenceFrequencies.Daily:
+      return {
+        unit: RecurrenceIntervalUnits.Days,
+        interval: 1,
+        daysOfWeekMask: 0,
+        dayOfMonth: null,
+      };
+    case CardRecurrenceFrequencies.Weekly:
+      return {
+        unit: RecurrenceIntervalUnits.Weeks,
+        interval: 1,
+        daysOfWeekMask: mask,
+        dayOfMonth: null,
+      };
+    case CardRecurrenceFrequencies.Biweekly:
+      return {
+        unit: RecurrenceIntervalUnits.Weeks,
+        interval: 2,
+        daysOfWeekMask: mask,
+        dayOfMonth: null,
+      };
+    case CardRecurrenceFrequencies.Monthly:
+      return {
+        unit: RecurrenceIntervalUnits.Months,
+        interval: 1,
+        daysOfWeekMask: 0,
+        dayOfMonth: clampedDay,
+      };
+    case CardRecurrenceFrequencies.Yearly:
+      return {
+        unit: RecurrenceIntervalUnits.Years,
+        interval: 1,
+        daysOfWeekMask: 0,
+        dayOfMonth: clampedDay,
+      };
+    case CardRecurrenceFrequencies.CustomDays:
+      return {
+        unit: RecurrenceIntervalUnits.Days,
+        interval: clampedLegacy,
+        daysOfWeekMask: 0,
+        dayOfMonth: null,
+      };
+    case CardRecurrenceFrequencies.Custom: {
+      const effectiveUnit = unit ?? RecurrenceIntervalUnits.Days;
+      return {
+        unit: effectiveUnit,
+        interval: clampedInterval,
+        daysOfWeekMask: effectiveUnit === RecurrenceIntervalUnits.Weeks ? mask : 0,
+        dayOfMonth:
+          effectiveUnit === RecurrenceIntervalUnits.Months ||
+          effectiveUnit === RecurrenceIntervalUnits.Years
+            ? clampedDay
+            : null,
+      };
+    }
+    default:
+      return {
+        unit: RecurrenceIntervalUnits.Days,
+        interval: 1,
+        daysOfWeekMask: 0,
+        dayOfMonth: null,
+      };
+  }
+}
+
+export function formatWeekdayMask(mask: number): string {
+  return RECURRENCE_WEEKDAYS.filter((day) => (mask & day.bit) !== 0)
+    .map((day) => day.shortLabel)
+    .join(', ');
+}
 
 export const CARD_RECURRENCE_MODE_OPTIONS: readonly {
   readonly value: CardRecurrenceMode;
@@ -257,22 +413,59 @@ export const CARD_RECURRENCE_MODE_OPTIONS: readonly {
 export function formatRecurrenceCadence(
   frequency: CardRecurrenceFrequency | undefined | null,
   intervalDays?: number | null,
+  unit?: RecurrenceIntervalUnit | null,
+  intervalValue?: number | null,
+  daysOfWeekMask?: number | null,
+  dayOfMonth?: number | null,
 ): string {
-  const days = Math.min(3650, Math.max(1, Math.round(intervalDays ?? 7)));
-  switch (frequency) {
-    case CardRecurrenceFrequencies.Daily:
-      return 'Daily';
-    case CardRecurrenceFrequencies.Weekly:
-      return 'Weekly';
-    case CardRecurrenceFrequencies.Biweekly:
-      return 'Every 2 weeks';
-    case CardRecurrenceFrequencies.Monthly:
-      return 'Monthly';
-    case CardRecurrenceFrequencies.CustomDays:
-      return days === 1 ? 'Daily' : `Every ${days}d`;
-    default:
-      return '';
+  if (!frequency || frequency === CardRecurrenceFrequencies.None) {
+    return '';
   }
+
+  const schedule = resolveCardRecurrenceSchedule(
+    frequency,
+    intervalDays,
+    unit,
+    intervalValue,
+    daysOfWeekMask,
+    dayOfMonth,
+  );
+
+  let baseLabel: string;
+  switch (schedule.unit) {
+    case RecurrenceIntervalUnits.Days:
+      baseLabel = schedule.interval === 1 ? 'Daily' : `Every ${schedule.interval} days`;
+      break;
+    case RecurrenceIntervalUnits.Weeks:
+      baseLabel = schedule.interval === 1 ? 'Weekly' : `Every ${schedule.interval} weeks`;
+      break;
+    case RecurrenceIntervalUnits.Months:
+      baseLabel = schedule.interval === 1 ? 'Monthly' : `Every ${schedule.interval} months`;
+      break;
+    case RecurrenceIntervalUnits.Years:
+      baseLabel = schedule.interval === 1 ? 'Yearly' : `Every ${schedule.interval} years`;
+      break;
+    default:
+      baseLabel = 'Weekly';
+      break;
+  }
+
+  if (schedule.unit === RecurrenceIntervalUnits.Weeks && schedule.daysOfWeekMask !== 0) {
+    const daysText = formatWeekdayMask(schedule.daysOfWeekMask);
+    if (daysText) {
+      return `${baseLabel} on ${daysText}`;
+    }
+  }
+
+  if (
+    (schedule.unit === RecurrenceIntervalUnits.Months ||
+      schedule.unit === RecurrenceIntervalUnits.Years) &&
+    schedule.dayOfMonth !== null
+  ) {
+    return `${baseLabel} on day ${schedule.dayOfMonth}`;
+  }
+
+  return baseLabel;
 }
 
 export function formatRequeueCountdown(

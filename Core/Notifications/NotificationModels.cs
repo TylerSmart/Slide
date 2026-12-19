@@ -11,6 +11,7 @@ public enum NotificationType
     Overdue = 4,
     BoardShared = 5,
     AutomationTriggered = 6,
+    DueToday = 7,
 }
 
 public enum DigestFrequency
@@ -46,7 +47,10 @@ public sealed record UserNotificationPreferenceDto(
     bool EnableEmailDigest,
     DigestFrequency DigestFrequency,
     int? QuietHoursStartUtc,
-    int? QuietHoursEndUtc
+    int? QuietHoursEndUtc,
+    bool NotifyOnDueToday = true,
+    string? DueTodayReminderTime = "08:00",
+    string? TimeZoneId = null
 );
 
 public sealed record UpdateNotificationPreferencesRequest(
@@ -60,7 +64,10 @@ public sealed record UpdateNotificationPreferencesRequest(
     bool EnableEmailDigest = false,
     DigestFrequency DigestFrequency = DigestFrequency.Daily,
     [Range(0, 23)] int? QuietHoursStartUtc = null,
-    [Range(0, 23)] int? QuietHoursEndUtc = null
+    [Range(0, 23)] int? QuietHoursEndUtc = null,
+    bool NotifyOnDueToday = true,
+    [MaxLength(5)] string? DueTodayReminderTime = "08:00",
+    [MaxLength(100)] string? TimeZoneId = null
 );
 
 public sealed record CreateNotificationInput(

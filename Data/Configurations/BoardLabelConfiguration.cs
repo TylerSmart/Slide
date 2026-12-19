@@ -15,10 +15,12 @@ public sealed class BoardLabelConfiguration : IEntityTypeConfiguration<BoardLabe
 
         builder.Property(l => l.Name).IsRequired().HasMaxLength(60);
         builder.Property(l => l.Color).IsRequired().HasMaxLength(32);
+        builder.Property(l => l.Position).HasDefaultValue(0);
         builder.Property(l => l.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(l => l.ModifiedBy).IsRequired().HasMaxLength(256);
 
         builder.HasIndex(l => new { l.BoardId, l.Name }).IsUnique();
+        builder.HasIndex(l => new { l.BoardId, l.Position });
 
         builder
             .HasOne(l => l.Board)

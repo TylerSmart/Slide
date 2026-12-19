@@ -119,7 +119,10 @@ public sealed class NotificationService(
                 EnableEmailDigest: false,
                 DigestFrequency: DigestFrequency.Daily,
                 QuietHoursStartUtc: null,
-                QuietHoursEndUtc: null
+                QuietHoursEndUtc: null,
+                NotifyOnDueToday: true,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: null
             )
             : MapPreferences(prefs);
     }
@@ -136,6 +139,45 @@ public sealed class NotificationService(
                 "Both quiet hours start and end UTC hours must be set together.",
                 "Invalid quiet hours"
             );
+        }
+
+        string? normalizedReminderTime = null;
+        if (!string.IsNullOrWhiteSpace(request.DueTodayReminderTime))
+        {
+            var rawTime = request.DueTodayReminderTime.Trim();
+            if (
+                !TimeSpan.TryParseExact(
+                    rawTime,
+                    @"hh\:mm",
+                    CultureInfo.InvariantCulture,
+                    out var parsedTime
+                )
+                || parsedTime < TimeSpan.Zero
+                || parsedTime >= TimeSpan.FromHours(24)
+            )
+            {
+                throw new DomainValidationException(
+                    "Due-today reminder time must be in 24-hour HH:mm format (00:00 to 23:59).",
+                    "Invalid reminder time"
+                );
+            }
+
+            normalizedReminderTime = parsedTime.ToString(@"hh\:mm", CultureInfo.InvariantCulture);
+        }
+
+        string? normalizedTimeZoneId = null;
+        if (!string.IsNullOrWhiteSpace(request.TimeZoneId))
+        {
+            var tzCandidate = request.TimeZoneId.Trim();
+            if (!TimeZoneInfo.TryFindSystemTimeZoneById(tzCandidate, out _))
+            {
+                throw new DomainValidationException(
+                    $"Time zone '{tzCandidate}' is not recognized.",
+                    "Invalid time zone"
+                );
+            }
+
+            normalizedTimeZoneId = tzCandidate;
         }
 
         var userExists = await dbContext
@@ -167,6 +209,9 @@ public sealed class NotificationService(
         prefs.DigestFrequency = request.DigestFrequency;
         prefs.QuietHoursStartUtc = request.QuietHoursStartUtc;
         prefs.QuietHoursEndUtc = request.QuietHoursEndUtc;
+        prefs.NotifyOnDueToday = request.NotifyOnDueToday;
+        prefs.DueTodayReminderTime = normalizedReminderTime ?? "08:00";
+        prefs.TimeZoneId = normalizedTimeZoneId;
 
         await dbContext.SaveChangesAsync(cancellationToken);
         return MapPreferences(prefs);
@@ -248,6 +293,182 @@ public sealed class NotificationService(
         }
 
         return created;
+    }
+
+    public async Task<int> ScanDueTodayNotificationsAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var now = nowOverride ?? DateTimeOffset.UtcNow;
+        var windowStart = now.UtcDateTime.Date.AddDays(-2);
+        var windowEnd = now.UtcDateTime.Date.AddDays(3);
+
+        var candidateCards = await dbContext
+            .Cards.AsNoTracking()
+            .Include(c => c.Board)
+                .ThenInclude(b => b.Members)
+            .Include(c => c.Column)
+            .Include(c => c.Assignees)
+            .Where(c =>
+                !c.IsArchived
+                && !c.Board.IsArchived
+                && !c.Column.IsArchived
+                && c.Column.Stage != ColumnStage.Done
+                && c.DueDate.HasValue
+                && c.DueDate.Value >= windowStart
+                && c.DueDate.Value < windowEnd
+            )
+            .ToListAsync(cancellationToken);
+
+        if (candidateCards.Count == 0)
+        {
+            return 0;
+        }
+
+        var cardsByUser = new Dictionary<Guid, List<Card>>();
+        foreach (var card in candidateCards)
+        {
+            var recipients =
+                card.Assignees.Count > 0
+                    ? card.Assignees.Select(a => a.UserId)
+                    : card
+                        .Board.Members.Where(m => m.Role <= BoardRole.Editor)
+                        .Select(m => m.UserId);
+
+            foreach (var recipientId in recipients.Distinct())
+            {
+                if (!cardsByUser.TryGetValue(recipientId, out var list))
+                {
+                    list = [];
+                    cardsByUser[recipientId] = list;
+                }
+
+                list.Add(card);
+            }
+        }
+
+        if (cardsByUser.Count == 0)
+        {
+            return 0;
+        }
+
+        var userIds = cardsByUser.Keys.ToList();
+        var prefsByUser = await dbContext
+            .UserNotificationPreferences.AsNoTracking()
+            .Where(p => userIds.Contains(p.UserId))
+            .ToDictionaryAsync(p => p.UserId, cancellationToken);
+
+        var created = 0;
+        foreach (var (userId, userCards) in cardsByUser)
+        {
+            prefsByUser.TryGetValue(userId, out var prefs);
+            if (prefs is { NotifyOnDueToday: false })
+            {
+                continue;
+            }
+
+            var tz = ResolveTimeZone(prefs?.TimeZoneId);
+            var localNow = TimeZoneInfo.ConvertTime(now, tz);
+            var reminderTimeStr = string.IsNullOrWhiteSpace(prefs?.DueTodayReminderTime)
+                ? "08:00"
+                : prefs!.DueTodayReminderTime!.Trim();
+
+            if (
+                !TimeSpan.TryParseExact(
+                    reminderTimeStr,
+                    @"hh\:mm",
+                    CultureInfo.InvariantCulture,
+                    out var reminderTime
+                )
+            )
+            {
+                reminderTime = TimeSpan.FromHours(8);
+                reminderTimeStr = "08:00";
+            }
+
+            if (localNow.TimeOfDay < reminderTime)
+            {
+                continue;
+            }
+
+            var localToday = DateOnly.FromDateTime(localNow.DateTime);
+            var dueTodayCards = userCards
+                .Where(c => DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) == localToday)
+                .OrderBy(c => c.CardKey, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (dueTodayCards.Count == 0)
+            {
+                continue;
+            }
+
+            var dedupKey =
+                $"duetoday:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}:{reminderTimeStr}";
+            string title;
+            string body;
+            string actionUrl;
+            Guid? boardId;
+            Guid? cardId;
+
+            if (dueTodayCards.Count == 1)
+            {
+                var single = dueTodayCards[0];
+                title = $"Due today: {single.CardKey} — {single.Title}";
+                body = $"{single.Board.Title} · Due today";
+                actionUrl = $"/boards/{single.BoardId}/cards/{single.CardKey}";
+                boardId = single.BoardId;
+                cardId = single.Id;
+            }
+            else
+            {
+                title = $"{dueTodayCards.Count} items due today";
+                var preview = string.Join(
+                    ", ",
+                    dueTodayCards.Take(3).Select(c => $"{c.CardKey} {c.Title}")
+                );
+                var overflow = dueTodayCards.Count > 3 ? $", +{dueTodayCards.Count - 3} more" : "";
+                body = $"{preview}{overflow}";
+                var distinctBoards = dueTodayCards.Select(c => c.BoardId).Distinct().ToList();
+                boardId = distinctBoards.Count == 1 ? distinctBoards[0] : null;
+                cardId = null;
+                actionUrl = boardId.HasValue ? $"/boards/{boardId.Value}" : "/focus";
+            }
+
+            var inserted = await NotifyCoreAsync(
+                new CreateNotificationInput(
+                    userId,
+                    NotificationType.DueToday,
+                    title,
+                    body,
+                    actionUrl,
+                    boardId,
+                    cardId,
+                    dedupKey
+                ),
+                now,
+                cancellationToken
+            );
+            if (inserted)
+            {
+                created++;
+            }
+        }
+
+        return created;
+    }
+
+    private static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
+    {
+        if (
+            !string.IsNullOrWhiteSpace(timeZoneId)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId.Trim(), out var resolved)
+        )
+        {
+            return resolved;
+        }
+
+        return TimeZoneInfo.Utc;
     }
 
     private async Task<bool> NotifyCoreAsync(
@@ -355,6 +576,7 @@ public sealed class NotificationService(
             NotificationType.CardAssigned => prefs.NotifyOnAssignment,
             NotificationType.CommentAdded => prefs.NotifyOnComment,
             NotificationType.DueSoon or NotificationType.Overdue => prefs.NotifyOnDueSoon,
+            NotificationType.DueToday => prefs.NotifyOnDueToday,
             NotificationType.BoardShared => prefs.NotifyOnBoardShare,
             NotificationType.AutomationTriggered => prefs.NotifyOnAutomation,
             _ => true,
@@ -400,6 +622,9 @@ public sealed class NotificationService(
             p.EnableEmailDigest,
             p.DigestFrequency,
             p.QuietHoursStartUtc,
-            p.QuietHoursEndUtc
+            p.QuietHoursEndUtc,
+            p.NotifyOnDueToday,
+            p.DueTodayReminderTime ?? "08:00",
+            p.TimeZoneId
         );
 }

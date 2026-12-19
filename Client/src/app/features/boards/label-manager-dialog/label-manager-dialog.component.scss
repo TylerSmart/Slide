@@ -68,6 +68,31 @@
   padding: 0.35rem 0.6rem;
   border-radius: 0.6rem;
   background: var(--mat-sys-surface-container-low);
+
+  &.cdk-drag-preview {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+    border: 1px solid var(--mat-sys-outline-variant);
+  }
+
+  &.cdk-drag-placeholder {
+    opacity: 0.4;
+  }
+}
+
+.label-row-main {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.drag-handle-btn {
+  cursor: grab;
+  color: var(--mat-sys-on-surface-variant);
+
+  &:active {
+    cursor: grabbing;
+  }
 }
 
 .label-pill {

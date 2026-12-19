@@ -55,6 +55,20 @@ public sealed class BoardLabelsController(IBoardService boardService) : KanbanCo
             )
         );
 
+    [HttpPut("reorder")]
+    [ProducesResponseType(typeof(IReadOnlyList<BoardLabelDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ReorderLabels(
+        Guid boardId,
+        [FromBody] ReorderBoardLabelsRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await boardService.ReorderLabelsAsync(userId, boardId, request, cancellationToken))
+        );
+
     [HttpDelete("{labelId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

@@ -293,4 +293,178 @@ public sealed class CardRecurrenceHelperTests
             )
         );
     }
+
+    [TestMethod]
+    public void GoogleCalendarRecurrence_BiweeklyTuesday_PreservesParityAcrossCompletionTimings()
+    {
+        // Bitmask: Sun=1, Mon=2, Tue=4, Wed=8, Thu=16, Fri=32, Sat=64
+        const int tuesdayMask = 4;
+        var schedule = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Custom,
+            legacyIntervalDays: 7,
+            RecurrenceIntervalUnit.Weeks,
+            intervalValue: 2,
+            daysOfWeekMask: tuesdayMask,
+            dayOfMonth: null
+        );
+
+        Assert.AreEqual(
+            "Every 2 weeks on Tue",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Custom,
+                7,
+                RecurrenceIntervalUnit.Weeks,
+                2,
+                tuesdayMask,
+                null
+            )
+        );
+
+        // Early completion (due Tue Dec 22, completed Mon Dec 21) -> Tue Jan 5
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 5),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                schedule,
+                explicitAnchorDate: new DateOnly(2026, 12, 22),
+                referenceDate: new DateOnly(2026, 12, 21)
+            )
+        );
+
+        // On-time completion (due Tue Dec 22, completed Tue Dec 22) -> Tue Jan 5
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 5),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                schedule,
+                explicitAnchorDate: new DateOnly(2026, 12, 22),
+                referenceDate: new DateOnly(2026, 12, 22)
+            )
+        );
+
+        // Late completion (due Tue Dec 8, completed Wed Dec 23) -> preserves parity -> Tue Jan 5
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 5),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                schedule,
+                explicitAnchorDate: new DateOnly(2026, 12, 8),
+                referenceDate: new DateOnly(2026, 12, 23)
+            )
+        );
+    }
+
+    [TestMethod]
+    public void GoogleCalendarRecurrence_MultiWeekdayMonthlyClampingYearlyAndRelative()
+    {
+        // Weekly on Mon, Wed, Fri (2 + 8 + 32 = 42)
+        var mwf = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            daysOfWeekMask: 42,
+            null
+        );
+        Assert.AreEqual(
+            "Weekly on Mon, Wed, Fri",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Weekly,
+                7,
+                RecurrenceIntervalUnit.Weeks,
+                1,
+                42,
+                null
+            )
+        );
+        // Mon Dec 21 -> Wed Dec 23
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 23),
+            CardRecurrenceHelper.CalculateNextOccurrence(mwf, new DateOnly(2026, 12, 21))
+        );
+        // Fri Dec 25 -> Mon Dec 28
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(mwf, new DateOnly(2026, 12, 25))
+        );
+
+        // Monthly on day 31 clamps to Feb 28 (non-leap) and snaps back to Mar 31
+        var monthly31 = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            dayOfMonth: 31
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(monthly31, new DateOnly(2027, 1, 31))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 31),
+            CardRecurrenceHelper.CalculateNextOccurrence(monthly31, new DateOnly(2027, 2, 28))
+        );
+        Assert.AreEqual(
+            "Monthly on day 31",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                31
+            )
+        );
+
+        // Yearly Feb 29 (leap year 2024 -> 2025 Feb 28)
+        var yearlyLeap = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Yearly,
+            365,
+            RecurrenceIntervalUnit.Years,
+            1,
+            0,
+            dayOfMonth: 29
+        );
+        Assert.AreEqual(
+            new DateOnly(2025, 2, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(yearlyLeap, new DateOnly(2024, 2, 29))
+        );
+
+        // Pure relative (every 10 days, not calendar-pinned): due Dec 1, completed late Dec 15 -> Dec 25
+        var rel10 = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Custom,
+            10,
+            RecurrenceIntervalUnit.Days,
+            10,
+            0,
+            null
+        );
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 25),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                rel10,
+                explicitAnchorDate: new DateOnly(2026, 12, 1),
+                referenceDate: new DateOnly(2026, 12, 15)
+            )
+        );
+    }
+
+    [TestMethod]
+    public void BoardFeatureSettings_NormalizesDefaultViewModeAgainstEnabledFlags()
+    {
+        Assert.IsNull(BoardFeatureSettingsDto.NormalizeDefaultViewMode("board", true, true, true));
+        Assert.AreEqual(
+            "list",
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("LIST", false, false, false)
+        );
+        Assert.AreEqual(
+            "calendar",
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("calendar", false, true, false)
+        );
+        Assert.IsNull(
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("calendar", true, false, true)
+        );
+        Assert.IsNull(BoardFeatureSettingsDto.NormalizeDefaultViewMode("tree", false, true, true));
+        Assert.IsNull(
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("analytics", true, true, false)
+        );
+    }
 }
