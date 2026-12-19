@@ -206,4 +206,11 @@ public interface IBoardService
         Guid labelId,
         CancellationToken cancellationToken = default
     );
+
+    Task<IReadOnlyList<BoardLabelDto>> ReorderLabelsAsync(
+        Guid userId,
+        Guid boardId,
+        ReorderBoardLabelsRequest request,
+        CancellationToken cancellationToken = default
+    );
 }

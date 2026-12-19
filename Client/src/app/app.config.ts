@@ -14,6 +14,7 @@ import { RouteReuseStrategy, provideRouter, withInMemoryScrolling } from '@angul
 import { provideServiceWorker } from '@angular/service-worker';
 import { lenserInterceptor, provideLenser } from '@tylersmart/lenser-angular';
 import { AppRouteReuseStrategy } from './core/routing/app-route-reuse.strategy';
+import { AppScrollService } from './core/routing/app-scroll.service';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { AuthService } from './core/services/auth/auth.service';
@@ -40,7 +41,7 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideRouter(
       routes,
-      withInMemoryScrolling({ scrollPositionRestoration: 'enabled', anchorScrolling: 'enabled' }),
+      withInMemoryScrolling({ scrollPositionRestoration: 'disabled', anchorScrolling: 'enabled' }),
     ),
     { provide: RouteReuseStrategy, useClass: AppRouteReuseStrategy },
     provideNativeDateAdapter(),
@@ -60,6 +61,7 @@ export const appConfig: ApplicationConfig = {
       inject(ThemeService);
       inject(PwaService);
       inject(PushNotificationService);
+      inject(AppScrollService);
       return inject(AuthService).initAuth();
     }),
   ],

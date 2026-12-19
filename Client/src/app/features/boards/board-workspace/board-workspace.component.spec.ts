@@ -1317,4 +1317,69 @@ describe('BoardWorkspaceComponent', () => {
     expect(styles.position).toBe('sticky');
     expect(styles.alignSelf).toBe('flex-start');
   });
+
+  it('collapses and expands individual group rows and supports Collapse all / Expand all', () => {
+    localStorage.clear();
+    component['setGroupBy']('priority');
+    fixture.detectChanges();
+
+    const rows = fixture.nativeElement.querySelectorAll('[data-testid="swimlane-row"]');
+    expect(rows.length).toBeGreaterThan(1);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeTruthy();
+
+    const firstCollapseBtn = rows[0].querySelector(
+      '[data-testid="swimlane-collapse-btn"]',
+    ) as HTMLButtonElement;
+    firstCollapseBtn.click();
+    fixture.detectChanges();
+
+    expect(rows[0].classList.contains('is-collapsed')).toBe(true);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeNull();
+    expect(rows[0].querySelector('[data-testid="swimlane-row-count"]')).toBeTruthy();
+
+    const toggleAllBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-all-swimlanes-btn"]',
+    ) as HTMLButtonElement;
+    expect(toggleAllBtn).toBeTruthy();
+    toggleAllBtn.click();
+    fixture.detectChanges();
+    expect(component['allSwimlaneRowsCollapsed']()).toBe(true);
+
+    toggleAllBtn.click();
+    fixture.detectChanges();
+    expect(component['allSwimlaneRowsCollapsed']()).toBe(false);
+    expect(rows[0].querySelector('.swimlane-cells')).toBeTruthy();
+  });
+
+  it('resolves board default view mode from default shared saved view or feature settings', () => {
+    expect(
+      component['resolveEffectiveDefaultViewMode']({
+        ...mockBoard,
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, defaultViewMode: 'calendar' },
+        savedViews: [],
+      }),
+    ).toBe('calendar');
+
+    expect(
+      component['resolveEffectiveDefaultViewMode']({
+        ...mockBoard,
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, defaultViewMode: 'calendar' },
+        savedViews: [
+          {
+            id: 'sv-def',
+            boardId: 'b-1',
+            createdByUserId: 'u-1',
+            createdByUsername: 'alice',
+            name: 'Team List',
+            viewMode: 'list',
+            filterJson: '{}',
+            isShared: true,
+            isDefault: true,
+            createdAt: '',
+            modifiedAt: '',
+          },
+        ],
+      }),
+    ).toBe('list');
+  });
 });

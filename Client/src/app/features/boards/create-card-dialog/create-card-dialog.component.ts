@@ -31,6 +31,8 @@ import {
   CardRecurrenceModes,
   ColumnStages,
   ProjectBoardDto,
+  RecurrenceIntervalUnit,
+  RecurrenceIntervalUnits,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardDetailDto, CardSummaryDto } from '../../../core/models/card.models';
@@ -38,6 +40,9 @@ import { CardService } from '../../../core/services/card/card.service';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
   CARD_RECURRENCE_OPTIONS,
+  RECURRENCE_UNIT_OPTIONS,
+  RECURRENCE_WEEKDAYS,
+  formatRecurrenceCadence,
   resolveBoardFeatures,
 } from '../../../core/utils/board-features';
 import { compareOrdinal } from '../../../core/utils/ordinal';
@@ -112,7 +117,10 @@ export class CreateCardDialogComponent {
   protected readonly priorityOptions = PRIORITY_OPTIONS;
   protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
+  protected readonly recurrenceUnitOptions = RECURRENCE_UNIT_OPTIONS;
+  protected readonly recurrenceWeekdays = RECURRENCE_WEEKDAYS;
   protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
+  protected readonly recurrenceUnitConstants = RecurrenceIntervalUnits;
 
   protected readonly nonDoneColumns: readonly BoardColumnDto[] = [...this.data.board.columns]
     .filter((c) => !c.isArchived && c.stage !== ColumnStages.Done)
@@ -208,8 +216,53 @@ export class CreateCardDialogComponent {
     swimlaneId: [this.data.initialSwimlaneId ?? (null as string | null)],
     recurrenceFrequency: [CardRecurrenceFrequencies.None as CardRecurrenceFrequency],
     recurrenceIntervalDays: [7],
-    recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
+    recurrenceIntervalUnit: [RecurrenceIntervalUnits.Weeks as RecurrenceIntervalUnit],
+    recurrenceIntervalValue: [1, [Validators.min(1), Validators.max(3650)]],
+    recurrenceDaysOfWeek: [0],
+    recurrenceDayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
+    recurrenceMode: [CardRecurrenceModes.ImmediateOnCompletion as CardRecurrenceMode],
   });
+
+  protected get effectiveRecurrenceUnit(): RecurrenceIntervalUnit | null {
+    const freq = this.form.controls.recurrenceFrequency.value;
+    switch (freq) {
+      case CardRecurrenceFrequencies.Daily:
+      case CardRecurrenceFrequencies.CustomDays:
+        return RecurrenceIntervalUnits.Days;
+      case CardRecurrenceFrequencies.Weekly:
+      case CardRecurrenceFrequencies.Biweekly:
+        return RecurrenceIntervalUnits.Weeks;
+      case CardRecurrenceFrequencies.Monthly:
+        return RecurrenceIntervalUnits.Months;
+      case CardRecurrenceFrequencies.Yearly:
+        return RecurrenceIntervalUnits.Years;
+      case CardRecurrenceFrequencies.Custom:
+        return this.form.controls.recurrenceIntervalUnit.value;
+      default:
+        return null;
+    }
+  }
+
+  protected isWeekdaySelected(bit: number): boolean {
+    return (this.form.controls.recurrenceDaysOfWeek.value & bit) !== 0;
+  }
+
+  protected toggleWeekday(bit: number): void {
+    const current = this.form.controls.recurrenceDaysOfWeek.value;
+    this.form.controls.recurrenceDaysOfWeek.setValue(current ^ bit);
+  }
+
+  protected recurrencePreviewLabel(): string {
+    const raw = this.form.getRawValue();
+    return formatRecurrenceCadence(
+      raw.recurrenceFrequency,
+      raw.recurrenceIntervalDays,
+      raw.recurrenceIntervalUnit,
+      raw.recurrenceIntervalValue,
+      raw.recurrenceDaysOfWeek,
+      raw.recurrenceDayOfMonth,
+    );
+  }
 
   protected onWorkItemTypeChange(typeId: string | null): void {
     this.selectedWorkItemTypeId.set(typeId);
@@ -260,6 +313,19 @@ export class CreateCardDialogComponent {
         ? Math.min(3650, Math.round(rawInterval))
         : 7;
 
+    const rawUnitVal = Number(raw.recurrenceIntervalValue);
+    const recurrenceIntervalValue =
+      Number.isFinite(rawUnitVal) && rawUnitVal >= 1 ? Math.min(3650, Math.round(rawUnitVal)) : 1;
+
+    const rawDom =
+      raw.recurrenceDayOfMonth === null || raw.recurrenceDayOfMonth === undefined
+        ? null
+        : Number(raw.recurrenceDayOfMonth);
+    const recurrenceDayOfMonth =
+      rawDom !== null && Number.isFinite(rawDom)
+        ? Math.min(31, Math.max(1, Math.round(rawDom)))
+        : null;
+
     this.saving.set(true);
     this.errorMessage.set(null);
 
@@ -284,6 +350,10 @@ export class CreateCardDialogComponent {
           ? {
               recurrenceFrequency: raw.recurrenceFrequency,
               recurrenceIntervalDays,
+              recurrenceIntervalUnit: raw.recurrenceIntervalUnit,
+              recurrenceIntervalValue,
+              recurrenceDaysOfWeek: raw.recurrenceDaysOfWeek,
+              recurrenceDayOfMonth,
               recurrenceMode: raw.recurrenceMode,
             }
           : {}),

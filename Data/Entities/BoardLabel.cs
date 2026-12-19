@@ -10,6 +10,8 @@ public sealed class BoardLabel : IAuditable
 
     public string Color { get; set; } = "#6366f1";
 
+    public int Position { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

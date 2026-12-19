@@ -62,7 +62,16 @@ describe('board-features utilities', () => {
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Biweekly)).toBe('Every 2 weeks');
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Monthly)).toBe('Monthly');
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 1)).toBe('Daily');
-    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 5)).toBe('Every 5d');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 5)).toBe('Every 5 days');
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Custom, 7, 1, 2, 4, null)).toBe(
+      'Every 2 weeks on Tue',
+    );
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Monthly, 30, 2, 1, 0, 15)).toBe(
+      'Monthly on day 15',
+    );
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Yearly, 365, 3, 1, 0, null)).toBe(
+      'Yearly',
+    );
   });
 
   it('formatRequeueCountdown handles due now, hours, days, and invalid dates', () => {

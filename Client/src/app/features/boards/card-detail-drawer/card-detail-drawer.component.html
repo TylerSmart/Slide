@@ -396,6 +396,7 @@
                 <mat-label>Cadence</mat-label>
                 <mat-select
                   formControlName="recurrenceFrequency"
+                  (selectionChange)="onRecurrenceFrequencyChange($event.value)"
                   data-testid="drawer-recurrence-frequency-select"
                 >
                   @for (opt of recurrenceOptions; track opt.value) {
@@ -404,7 +405,32 @@
                 </mat-select>
               </mat-form-field>
 
-              @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays) {
+              @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.Custom) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Every</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    max="3650"
+                    formControlName="recurrenceIntervalValue"
+                    data-testid="drawer-recurrence-interval-value-input"
+                  />
+                </mat-form-field>
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Unit</mat-label>
+                  <mat-select
+                    formControlName="recurrenceIntervalUnit"
+                    data-testid="drawer-recurrence-interval-unit-select"
+                  >
+                    @for (u of recurrenceUnitOptions; track u.value) {
+                      <mat-option [value]="u.value">{{ u.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              } @else if (
+                form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays
+              ) {
                 <mat-form-field appearance="outline" subscriptSizing="dynamic">
                   <mat-label>Every N days</mat-label>
                   <input
@@ -414,6 +440,23 @@
                     max="3650"
                     formControlName="recurrenceIntervalDays"
                     data-testid="drawer-recurrence-interval-input"
+                  />
+                </mat-form-field>
+              }
+
+              @if (
+                effectiveRecurrenceUnit === recurrenceUnitConstants.Months ||
+                effectiveRecurrenceUnit === recurrenceUnitConstants.Years
+              ) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>Day of month (1-31, optional)</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="1"
+                    max="31"
+                    formControlName="recurrenceDayOfMonth"
+                    data-testid="drawer-recurrence-day-of-month-input"
                   />
                 </mat-form-field>
               }
@@ -447,6 +490,36 @@
                 }
               }
             </div>
+
+            @if (effectiveRecurrenceUnit === recurrenceUnitConstants.Weeks) {
+              <div class="weekday-picker" role="group" aria-label="Repeat on days of week">
+                <span class="recurrence-sub-label">Repeat on</span>
+                <div class="weekday-pills">
+                  @for (day of recurrenceWeekdays; track day.index) {
+                    <button
+                      type="button"
+                      class="weekday-pill"
+                      [class.selected]="isWeekdaySelected(day.bit)"
+                      [attr.aria-label]="day.fullLabel"
+                      [attr.aria-pressed]="isWeekdaySelected(day.bit)"
+                      [attr.data-testid]="'drawer-recurrence-weekday-' + day.index"
+                      (click)="toggleWeekday(day.bit)"
+                    >
+                      {{ day.initial }}
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (
+              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+              recurrenceDraftPreviewLabel()
+            ) {
+              <p class="recurrence-status-note" data-testid="drawer-recurrence-preview">
+                Schedule: {{ recurrenceDraftPreviewLabel() }}
+              </p>
+            }
 
             @if (
               form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
@@ -491,18 +564,6 @@
             placeholder="Add notes, checklists, code blocks, or links..."
           ></app-markdown-editor>
         </section>
-
-        <div class="save-row">
-          <button
-            mat-flat-button
-            color="primary"
-            type="submit"
-            [disabled]="saving()"
-            data-testid="save-card-btn"
-          >
-            {{ saving() ? 'Saving...' : 'Save Card Details' }}
-          </button>
-        </div>
       </form>
     } @else {
       <div class="card-view-container" data-testid="card-view-mode">
@@ -1525,26 +1586,38 @@
 
   @if (isEditMode()) {
     <footer class="drawer-footer">
+      <div class="drawer-footer-secondary">
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="archiveOrRestore()"
+          [disabled]="busySubAction()"
+          data-testid="drawer-archive-btn"
+        >
+          <mat-icon>{{ card().isArchived ? 'unarchive' : 'archive' }}</mat-icon>
+          <span>{{ card().isArchived ? 'Restore Card' : 'Archive Card' }}</span>
+        </button>
+        <button
+          mat-button
+          color="warn"
+          type="button"
+          (click)="deletePermanently()"
+          [disabled]="busySubAction()"
+          data-testid="drawer-delete-btn"
+        >
+          <mat-icon>delete_forever</mat-icon>
+          <span>Delete</span>
+        </button>
+      </div>
       <button
-        mat-stroked-button
+        mat-flat-button
+        color="primary"
         type="button"
-        (click)="archiveOrRestore()"
-        [disabled]="busySubAction()"
-        data-testid="drawer-archive-btn"
+        [disabled]="saving() || form.invalid"
+        (click)="saveCard()"
+        data-testid="save-card-btn"
       >
-        <mat-icon>{{ card().isArchived ? 'unarchive' : 'archive' }}</mat-icon>
-        <span>{{ card().isArchived ? 'Restore Card' : 'Archive Card' }}</span>
-      </button>
-      <button
-        mat-button
-        color="warn"
-        type="button"
-        (click)="deletePermanently()"
-        [disabled]="busySubAction()"
-        data-testid="drawer-delete-btn"
-      >
-        <mat-icon>delete_forever</mat-icon>
-        <span>Delete</span>
+        {{ saving() ? 'Saving...' : 'Save Card Details' }}
       </button>
     </footer>
   }

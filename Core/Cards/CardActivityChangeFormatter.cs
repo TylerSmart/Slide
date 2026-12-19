@@ -142,6 +142,47 @@ public static class CardActivityChangeFormatter
         CardRecurrenceMode newMode,
         Guid? newTargetColumnId,
         bool newResetChecklists
+    ) =>
+        FormatRecurrenceChange(
+            oldFrequency,
+            oldIntervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            null,
+            oldMode,
+            oldTargetColumnId,
+            oldResetChecklists,
+            newFrequency,
+            newIntervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            null,
+            newMode,
+            newTargetColumnId,
+            newResetChecklists
+        );
+
+    public static string? FormatRecurrenceChange(
+        CardRecurrenceFrequency oldFrequency,
+        int oldIntervalDays,
+        RecurrenceIntervalUnit oldUnit,
+        int oldIntervalValue,
+        int oldDaysOfWeek,
+        int? oldDayOfMonth,
+        CardRecurrenceMode oldMode,
+        Guid? oldTargetColumnId,
+        bool oldResetChecklists,
+        CardRecurrenceFrequency newFrequency,
+        int newIntervalDays,
+        RecurrenceIntervalUnit newUnit,
+        int newIntervalValue,
+        int newDaysOfWeek,
+        int? newDayOfMonth,
+        CardRecurrenceMode newMode,
+        Guid? newTargetColumnId,
+        bool newResetChecklists
     )
     {
         if (
@@ -152,18 +193,26 @@ public static class CardActivityChangeFormatter
             return null;
         }
 
-        var normalizedOldInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+        var oldSchedule = CardRecurrenceHelper.NormalizeSchedule(
             oldFrequency,
-            oldIntervalDays
+            oldIntervalDays,
+            oldUnit,
+            oldIntervalValue,
+            oldDaysOfWeek,
+            oldDayOfMonth
         );
-        var normalizedNewInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+        var newSchedule = CardRecurrenceHelper.NormalizeSchedule(
             newFrequency,
-            newIntervalDays
+            newIntervalDays,
+            newUnit,
+            newIntervalValue,
+            newDaysOfWeek,
+            newDayOfMonth
         );
 
         if (
             oldFrequency == newFrequency
-            && normalizedOldInterval == normalizedNewInterval
+            && oldSchedule == newSchedule
             && oldMode == newMode
             && oldTargetColumnId == newTargetColumnId
             && oldResetChecklists == newResetChecklists
@@ -172,13 +221,26 @@ public static class CardActivityChangeFormatter
             return null;
         }
 
+        var oldCadence = CardRecurrenceHelper.FormatCadenceLabel(
+            oldFrequency,
+            oldIntervalDays,
+            oldUnit,
+            oldIntervalValue,
+            oldDaysOfWeek,
+            oldDayOfMonth
+        );
+        var newCadence = CardRecurrenceHelper.FormatCadenceLabel(
+            newFrequency,
+            newIntervalDays,
+            newUnit,
+            newIntervalValue,
+            newDaysOfWeek,
+            newDayOfMonth
+        );
+
         if (oldFrequency == CardRecurrenceFrequency.None)
         {
-            var cadence = CardRecurrenceHelper.FormatCadenceLabel(
-                newFrequency,
-                normalizedNewInterval
-            );
-            return $"Recurrence: enabled ({cadence})";
+            return $"Recurrence: enabled ({newCadence})";
         }
 
         if (newFrequency == CardRecurrenceFrequency.None)
@@ -186,16 +248,8 @@ public static class CardActivityChangeFormatter
             return "Recurrence: disabled";
         }
 
-        if (oldFrequency != newFrequency || normalizedOldInterval != normalizedNewInterval)
+        if (!string.Equals(oldCadence, newCadence, StringComparison.Ordinal))
         {
-            var oldCadence = CardRecurrenceHelper.FormatCadenceLabel(
-                oldFrequency,
-                normalizedOldInterval
-            );
-            var newCadence = CardRecurrenceHelper.FormatCadenceLabel(
-                newFrequency,
-                normalizedNewInterval
-            );
             return $"Recurrence: {oldCadence} -> {newCadence}";
         }
 
@@ -492,6 +546,47 @@ public static class CardActivityChangeFormatter
         CardRecurrenceMode newMode,
         Guid? newTargetColumnId,
         bool newResetChecklists
+    ) =>
+        CreateRecurrenceChange(
+            oldFrequency,
+            oldIntervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            null,
+            oldMode,
+            oldTargetColumnId,
+            oldResetChecklists,
+            newFrequency,
+            newIntervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            null,
+            newMode,
+            newTargetColumnId,
+            newResetChecklists
+        );
+
+    public static CardActivityChangeDto? CreateRecurrenceChange(
+        CardRecurrenceFrequency oldFrequency,
+        int oldIntervalDays,
+        RecurrenceIntervalUnit oldUnit,
+        int oldIntervalValue,
+        int oldDaysOfWeek,
+        int? oldDayOfMonth,
+        CardRecurrenceMode oldMode,
+        Guid? oldTargetColumnId,
+        bool oldResetChecklists,
+        CardRecurrenceFrequency newFrequency,
+        int newIntervalDays,
+        RecurrenceIntervalUnit newUnit,
+        int newIntervalValue,
+        int newDaysOfWeek,
+        int? newDayOfMonth,
+        CardRecurrenceMode newMode,
+        Guid? newTargetColumnId,
+        bool newResetChecklists
     )
     {
         if (
@@ -502,18 +597,26 @@ public static class CardActivityChangeFormatter
             return null;
         }
 
-        var normalizedOldInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+        var oldSchedule = CardRecurrenceHelper.NormalizeSchedule(
             oldFrequency,
-            oldIntervalDays
+            oldIntervalDays,
+            oldUnit,
+            oldIntervalValue,
+            oldDaysOfWeek,
+            oldDayOfMonth
         );
-        var normalizedNewInterval = CardRecurrenceHelper.NormalizeIntervalDays(
+        var newSchedule = CardRecurrenceHelper.NormalizeSchedule(
             newFrequency,
-            newIntervalDays
+            newIntervalDays,
+            newUnit,
+            newIntervalValue,
+            newDaysOfWeek,
+            newDayOfMonth
         );
 
         if (
             oldFrequency == newFrequency
-            && normalizedOldInterval == normalizedNewInterval
+            && oldSchedule == newSchedule
             && oldMode == newMode
             && oldTargetColumnId == newTargetColumnId
             && oldResetChecklists == newResetChecklists
@@ -524,12 +627,20 @@ public static class CardActivityChangeFormatter
 
         var oldDescriptor = FormatRecurrenceDescriptor(
             oldFrequency,
-            normalizedOldInterval,
+            oldIntervalDays,
+            oldUnit,
+            oldIntervalValue,
+            oldDaysOfWeek,
+            oldDayOfMonth,
             oldMode
         );
         var newDescriptor = FormatRecurrenceDescriptor(
             newFrequency,
-            normalizedNewInterval,
+            newIntervalDays,
+            newUnit,
+            newIntervalValue,
+            newDaysOfWeek,
+            newDayOfMonth,
             newMode
         );
 
@@ -584,7 +695,11 @@ public static class CardActivityChangeFormatter
 
     private static string? FormatRecurrenceDescriptor(
         CardRecurrenceFrequency frequency,
-        int normalizedIntervalDays,
+        int legacyIntervalDays,
+        RecurrenceIntervalUnit unit,
+        int intervalValue,
+        int daysOfWeekMask,
+        int? dayOfMonth,
         CardRecurrenceMode mode
     )
     {
@@ -593,7 +708,14 @@ public static class CardActivityChangeFormatter
             return null;
         }
 
-        var cadence = CardRecurrenceHelper.FormatCadenceLabel(frequency, normalizedIntervalDays);
+        var cadence = CardRecurrenceHelper.FormatCadenceLabel(
+            frequency,
+            legacyIntervalDays,
+            unit,
+            intervalValue,
+            daysOfWeekMask,
+            dayOfMonth
+        );
         var modeLabel = mode switch
         {
             CardRecurrenceMode.FixedSchedule => "Fixed schedule",

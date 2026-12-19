@@ -16,6 +16,7 @@ public sealed class SavedBoardViewConfiguration : IEntityTypeConfiguration<Saved
         builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
         builder.Property(x => x.ViewMode).IsRequired().HasMaxLength(24);
         builder.Property(x => x.FilterJson).IsRequired().HasMaxLength(4000);
+        builder.Property(x => x.IsDefault).HasDefaultValue(false);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 

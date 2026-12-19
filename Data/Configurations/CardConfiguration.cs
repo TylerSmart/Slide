@@ -1,3 +1,4 @@
+using App.Core.Boards;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -21,6 +22,15 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
         builder.Property(c => c.CoverColor).HasMaxLength(32);
         builder.Property(c => c.Resolution).HasMaxLength(80);
         builder.Property(c => c.RecurrenceIntervalDays).HasDefaultValue(7);
+        builder
+            .Property(c => c.RecurrenceMode)
+            .HasDefaultValue(CardRecurrenceMode.ImmediateOnCompletion)
+            .HasSentinel((CardRecurrenceMode)(-1));
+        builder
+            .Property(c => c.RecurrenceIntervalUnit)
+            .HasDefaultValue(RecurrenceIntervalUnit.Days);
+        builder.Property(c => c.RecurrenceIntervalValue).HasDefaultValue(1);
+        builder.Property(c => c.RecurrenceDaysOfWeek).HasDefaultValue(0);
         builder.Property(c => c.RecurrenceResetChecklists).HasDefaultValue(true);
         builder.Property(c => c.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(c => c.ModifiedBy).IsRequired().HasMaxLength(256);

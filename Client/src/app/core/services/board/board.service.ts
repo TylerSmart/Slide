@@ -19,6 +19,7 @@ import {
   CreateBoardSwimlaneRequest,
   MoveBoardColumnRequest,
   MoveBoardSwimlaneRequest,
+  ReorderBoardLabelsRequest,
   UpdateBoardColumnRequest,
   UpdateBoardFolderRequest,
   UpdateBoardLabelRequest,
@@ -205,5 +206,9 @@ export class BoardService {
 
   deleteLabel(boardId: string, labelId: string): Observable<void> {
     return this.http.delete<void>(apiUrl(`/boards/${boardId}/labels/${labelId}`));
+  }
+
+  reorderLabels(boardId: string, request: ReorderBoardLabelsRequest): Observable<BoardLabelDto[]> {
+    return this.http.put<BoardLabelDto[]>(apiUrl(`/boards/${boardId}/labels/reorder`), request);
   }
 }

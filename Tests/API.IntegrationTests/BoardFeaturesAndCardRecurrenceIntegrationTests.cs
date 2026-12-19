@@ -580,6 +580,141 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.IsNotNull(third.DueDate);
     }
 
+    [TestMethod]
+    public async Task CreateCard_DefaultsRecurrenceModeToImmediate_AndBiweeklyTuesdayCreatesNextTuesday()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "biweekly-tue@example.com", "biweeklytue");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Curb Schedule", KeyPrefix: "CURB")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        // Tue Dec 22, 2026
+        var dueTuesday = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        var createResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Recycling bin to curb",
+                DueDate: dueTuesday,
+                RecurrenceFrequency: CardRecurrenceFrequency.Custom,
+                RecurrenceIntervalUnit: RecurrenceIntervalUnit.Weeks,
+                RecurrenceIntervalValue: 2,
+                RecurrenceDaysOfWeek: 4 // Tuesday
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(created);
+        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, created.RecurrenceMode);
+        Assert.AreEqual(RecurrenceIntervalUnit.Weeks, created.RecurrenceIntervalUnit);
+        Assert.AreEqual(2, created.RecurrenceIntervalValue);
+        Assert.AreEqual(4, created.RecurrenceDaysOfWeek);
+
+        var moveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{created.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveResp.StatusCode);
+
+        var afterBoard = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(afterBoard);
+        Assert.HasCount(2, afterBoard.Cards);
+        var successor = afterBoard.Cards.Single(c => c.Id != created.Id);
+        Assert.IsNotNull(successor.DueDate);
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 5),
+            DateOnly.FromDateTime(successor.DueDate.Value.UtcDateTime)
+        );
+    }
+
+    [TestMethod]
+    public async Task ReorderLabels_AndDefaultSharedSavedView_PersistProperly()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "ux-owner@example.com", "uxowner");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("UX Test Board", KeyPrefix: "UXT")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        Assert.IsGreaterThanOrEqualTo(3, board.Labels.Count);
+
+        var reversedIds = board.Labels.Select(l => l.Id).Reverse().ToList();
+        var reorderResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/labels/reorder",
+            new ReorderBoardLabelsRequest(reversedIds)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reorderResp.StatusCode);
+
+        var refreshed = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(refreshed);
+        CollectionAssert.AreEqual(reversedIds, refreshed.Labels.Select(l => l.Id).ToList());
+
+        // Non-shared view cannot be default
+        var badViewResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/views",
+            new CreateSavedBoardViewRequest(
+                "Personal Default",
+                "list",
+                "{}",
+                IsShared: false,
+                IsDefault: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badViewResp.StatusCode);
+
+        // Create two shared views; setting the second as default clears the first
+        var v1Resp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/views",
+            new CreateSavedBoardViewRequest(
+                "List Default",
+                "list",
+                "{}",
+                IsShared: true,
+                IsDefault: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, v1Resp.StatusCode);
+        var v1 = await v1Resp.Content.ReadFromJsonAsync<SavedBoardViewDto>();
+        Assert.IsNotNull(v1);
+        Assert.IsTrue(v1.IsDefault);
+
+        var v2Resp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/views",
+            new CreateSavedBoardViewRequest(
+                "Tree Default",
+                "tree",
+                "{}",
+                IsShared: true,
+                IsDefault: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, v2Resp.StatusCode);
+        var v2 = await v2Resp.Content.ReadFromJsonAsync<SavedBoardViewDto>();
+        Assert.IsNotNull(v2);
+        Assert.IsTrue(v2.IsDefault);
+
+        var afterViews = await _ownerClient.GetFromJsonAsync<List<SavedBoardViewDto>>(
+            $"/api/boards/{board.Id}/views"
+        );
+        Assert.IsNotNull(afterViews);
+        Assert.AreEqual(v2.Id, afterViews.Single(v => v.IsDefault).Id);
+        Assert.IsFalse(afterViews.Single(v => v.Id == v1.Id).IsDefault);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

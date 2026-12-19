@@ -262,6 +262,25 @@
             class="grow-field compact-mat-field"
             subscriptSizing="dynamic"
           >
+            <mat-label>Default view for everyone</mat-label>
+            <mat-select
+              [value]="currentDefaultViewMode()"
+              (selectionChange)="setDefaultViewMode($event.value)"
+              data-testid="default-view-mode-select"
+            >
+              @for (opt of defaultViewOptions(); track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
+        <div class="column-limit-row">
+          <mat-form-field
+            appearance="outline"
+            class="grow-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
             <mat-label>Backlog &amp; Done initial card limit</mat-label>
             <mat-select
               [value]="currentInitialColumnLimit()"

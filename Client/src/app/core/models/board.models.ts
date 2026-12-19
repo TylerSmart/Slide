@@ -71,7 +71,7 @@ export const CardActivityTypes = {
   Requeued: 20 as CardActivityType,
 } as const;
 
-export type CardRecurrenceFrequency = 0 | 1 | 2 | 3 | 4 | 5;
+export type CardRecurrenceFrequency = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export const CardRecurrenceFrequencies = {
   None: 0 as CardRecurrenceFrequency,
@@ -80,6 +80,17 @@ export const CardRecurrenceFrequencies = {
   Biweekly: 3 as CardRecurrenceFrequency,
   Monthly: 4 as CardRecurrenceFrequency,
   CustomDays: 5 as CardRecurrenceFrequency,
+  Custom: 6 as CardRecurrenceFrequency,
+  Yearly: 7 as CardRecurrenceFrequency,
+} as const;
+
+export type RecurrenceIntervalUnit = 0 | 1 | 2 | 3;
+
+export const RecurrenceIntervalUnits = {
+  Days: 0 as RecurrenceIntervalUnit,
+  Weeks: 1 as RecurrenceIntervalUnit,
+  Months: 2 as RecurrenceIntervalUnit,
+  Years: 3 as RecurrenceIntervalUnit,
 } as const;
 
 export type CardRecurrenceMode = 0 | 1 | 2;
@@ -128,6 +139,7 @@ export interface BoardFeatureSettingsDto {
   readonly initialColumnCardLimit?: number | null;
   readonly defaultCardSortField?: BoardCardSortField | null;
   readonly defaultCardSortDirection?: BoardCardSortDirection | null;
+  readonly defaultViewMode?: 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
@@ -251,6 +263,11 @@ export interface BoardLabelDto {
   readonly boardId: string;
   readonly name: string;
   readonly color: string;
+  readonly position?: number;
+}
+
+export interface ReorderBoardLabelsRequest {
+  readonly labelIds: readonly string[];
 }
 
 export interface BoardCustomFieldDto {
@@ -289,6 +306,7 @@ export interface SavedBoardViewDto {
   readonly isShared: boolean;
   readonly createdAt: string;
   readonly modifiedAt: string;
+  readonly isDefault?: boolean;
 }
 
 export interface CreateSavedBoardViewRequest {
@@ -296,6 +314,7 @@ export interface CreateSavedBoardViewRequest {
   readonly viewMode: string;
   readonly filterJson: string;
   readonly isShared?: boolean;
+  readonly isDefault?: boolean;
 }
 
 export interface UpdateSavedBoardViewRequest {
@@ -303,6 +322,7 @@ export interface UpdateSavedBoardViewRequest {
   readonly viewMode: string;
   readonly filterJson: string;
   readonly isShared?: boolean;
+  readonly isDefault?: boolean;
 }
 
 export interface BoardDetailDto {

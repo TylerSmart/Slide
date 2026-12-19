@@ -26,11 +26,35 @@ public sealed record BoardFeatureSettingsDto(
     IReadOnlyList<string>? ResolutionOptions = null,
     int? InitialColumnCardLimit = BoardFeatureSettingsDto.DefaultInitialColumnCardLimit,
     string? DefaultCardSortField = null,
-    string? DefaultCardSortDirection = null
+    string? DefaultCardSortDirection = null,
+    string? DefaultViewMode = null
 )
 {
     public const int DefaultInitialColumnCardLimit = 15;
     public const int ColumnLoadMoreBatchSize = 20;
+
+    public static string? NormalizeDefaultViewMode(
+        string? mode,
+        bool treeView,
+        bool calendarView,
+        bool analyticsView
+    )
+    {
+        if (string.IsNullOrWhiteSpace(mode))
+        {
+            return null;
+        }
+
+        return mode.Trim().ToLowerInvariant() switch
+        {
+            "board" => null,
+            "list" => "list",
+            "tree" when treeView => "tree",
+            "calendar" when calendarView => "calendar",
+            "analytics" when analyticsView => "analytics",
+            _ => null,
+        };
+    }
 
     public static (string? Field, string? Direction) NormalizeDefaultCardSort(
         string? field,
@@ -165,6 +189,12 @@ public static class BoardFeatureSettingsSerializer
             ),
             DefaultCardSortField = defaultSortField,
             DefaultCardSortDirection = defaultSortDirection,
+            DefaultViewMode = BoardFeatureSettingsDto.NormalizeDefaultViewMode(
+                settings.DefaultViewMode,
+                settings.TreeView,
+                settings.CalendarView,
+                settings.AnalyticsView
+            ),
         };
 
         return JsonSerializer.Serialize(sanitized, JsonOptions);
@@ -199,6 +229,12 @@ public static class BoardFeatureSettingsSerializer
                 ),
                 DefaultCardSortField = defaultSortField,
                 DefaultCardSortDirection = defaultSortDirection,
+                DefaultViewMode = BoardFeatureSettingsDto.NormalizeDefaultViewMode(
+                    parsed.DefaultViewMode,
+                    parsed.TreeView,
+                    parsed.CalendarView,
+                    parsed.AnalyticsView
+                ),
             };
         }
         catch (JsonException)

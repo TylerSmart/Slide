@@ -54,6 +54,7 @@ type BooleanBoardFeatureKey = Exclude<
   | 'initialColumnCardLimit'
   | 'defaultCardSortField'
   | 'defaultCardSortDirection'
+  | 'defaultViewMode'
 >;
 
 export interface BoardDialogData {
@@ -200,6 +201,26 @@ export class BoardDialogComponent {
     return BOARD_CARD_SORT_OPTIONS.filter((opt) => !opt.featureFlag || settings[opt.featureFlag]);
   });
 
+  protected readonly defaultViewOptions = computed<
+    readonly { value: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'; label: string }[]
+  >(() => {
+    const s = this.featureSettings();
+    const opts: { value: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'; label: string }[] = [
+      { value: 'board', label: 'Board (Kanban)' },
+      { value: 'list', label: 'List / Issues' },
+    ];
+    if (s.treeView) {
+      opts.push({ value: 'tree', label: 'Backlog / Tree' });
+    }
+    if (s.calendarView) {
+      opts.push({ value: 'calendar', label: 'Calendar' });
+    }
+    if (s.analyticsView) {
+      opts.push({ value: 'analytics', label: 'Analytics' });
+    }
+    return opts;
+  });
+
   protected toggleFeature(key: BooleanBoardFeatureKey, checked: boolean): void {
     this.featureSettings.update((current) => {
       const updated: BoardFeatureSettingsDto = {
@@ -207,18 +228,38 @@ export class BoardDialogComponent {
         [key]: checked,
       };
       if (!checked) {
-        const activeField = normalizeBoardSortField(updated.defaultCardSortField);
+        let next = updated;
+        if (
+          (key === 'treeView' && next.defaultViewMode === 'tree') ||
+          (key === 'calendarView' && next.defaultViewMode === 'calendar') ||
+          (key === 'analyticsView' && next.defaultViewMode === 'analytics')
+        ) {
+          next = { ...next, defaultViewMode: null };
+        }
+        const activeField = normalizeBoardSortField(next.defaultCardSortField);
         const activeOption = getBoardSortOption(activeField);
         if (activeOption.featureFlag === key) {
-          return {
-            ...updated,
+          next = {
+            ...next,
             defaultCardSortField: null,
             defaultCardSortDirection: null,
           };
         }
+        return next;
       }
       return updated;
     });
+  }
+
+  protected currentDefaultViewMode(): 'board' | 'list' | 'tree' | 'calendar' | 'analytics' {
+    return this.featureSettings().defaultViewMode ?? 'board';
+  }
+
+  protected setDefaultViewMode(mode: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'): void {
+    this.featureSettings.update((current) => ({
+      ...current,
+      defaultViewMode: mode === 'board' ? null : mode,
+    }));
   }
 
   protected currentDefaultSortField(): BoardCardSortField {

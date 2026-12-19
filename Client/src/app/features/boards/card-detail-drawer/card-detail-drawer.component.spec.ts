@@ -922,4 +922,20 @@ describe('CardDetailDrawerComponent', () => {
     expect(toggleBtn.textContent?.trim()).toBe('Show less');
     expect(rows[3].querySelector('.diff-pane-content.is-clamped')).toBeNull();
   });
+
+  it('places Save Card Details button in the footer row with Archive and Delete and defaults repeat mode to ImmediateOnCompletion', () => {
+    const footer = fixture.nativeElement.querySelector('footer.drawer-footer') as HTMLElement;
+    expect(footer).toBeTruthy();
+    expect(footer.querySelector('[data-testid="drawer-archive-btn"]')).toBeTruthy();
+    expect(footer.querySelector('[data-testid="drawer-delete-btn"]')).toBeTruthy();
+    expect(footer.querySelector('[data-testid="save-card-btn"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form .save-row')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('form.card-details-form [data-testid="save-card-btn"]'),
+    ).toBeNull();
+
+    expect(component['form'].controls.recurrenceMode.value).toBe(
+      CardRecurrenceModes.ImmediateOnCompletion,
+    );
+  });
 });

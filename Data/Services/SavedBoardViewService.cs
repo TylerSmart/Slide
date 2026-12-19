@@ -17,6 +17,8 @@ public sealed class SavedBoardViewService(
         "board",
         "list",
         "calendar",
+        "tree",
+        "analytics",
     };
 
     public async Task<IReadOnlyList<SavedBoardViewDto>> ListViewsAsync(
@@ -41,7 +43,8 @@ public sealed class SavedBoardViewService(
             .ToListAsync(cancellationToken);
 
         return views
-            .OrderByDescending(v => v.IsShared)
+            .OrderByDescending(v => v.IsDefault)
+            .ThenByDescending(v => v.IsShared)
             .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .Select(v => MapView(v, v.CreatedByUser?.Username ?? "Unknown"))
             .ToList();
@@ -81,6 +84,19 @@ public sealed class SavedBoardViewService(
             );
         }
 
+        if (request.IsDefault && !request.IsShared)
+        {
+            throw new DomainValidationException(
+                "Only shared board views can be set as the default view for everyone.",
+                "Invalid default view"
+            );
+        }
+
+        if (request.IsDefault)
+        {
+            await ClearDefaultViewsAsync(boardId, exceptViewId: null, cancellationToken);
+        }
+
         var view = new SavedBoardView
         {
             Id = Guid.NewGuid(),
@@ -90,6 +106,7 @@ public sealed class SavedBoardViewService(
             ViewMode = normalizedMode,
             FilterJson = normalizedFilterJson,
             IsShared = request.IsShared,
+            IsDefault = request.IsDefault,
         };
 
         dbContext.SavedBoardViews.Add(view);
@@ -155,7 +172,12 @@ public sealed class SavedBoardViewService(
                 .FirstOrDefaultAsync(v => v.Id == viewId && v.BoardId == boardId, cancellationToken)
             ?? throw new NotFoundException($"Saved view '{viewId}' was not found.");
 
-        if (view.CreatedByUserId != userId && membership.Role != BoardRole.Owner)
+        var canManageSharedView = view.IsShared && membership.Role <= BoardRole.Editor;
+        if (
+            view.CreatedByUserId != userId
+            && membership.Role != BoardRole.Owner
+            && !canManageSharedView
+        )
         {
             throw new ForbiddenException("You do not have permission to edit this saved view.");
         }
@@ -167,15 +189,30 @@ public sealed class SavedBoardViewService(
             );
         }
 
+        if (request.IsDefault && !request.IsShared)
+        {
+            throw new DomainValidationException(
+                "Only shared board views can be set as the default view for everyone.",
+                "Invalid default view"
+            );
+        }
+
+        if (request.IsDefault)
+        {
+            await ClearDefaultViewsAsync(boardId, exceptViewId: view.Id, cancellationToken);
+        }
+
         var wasShared = view.IsShared;
+        var wasDefault = view.IsDefault;
         view.Name = request.Name.Trim();
         view.ViewMode = normalizedMode;
         view.FilterJson = normalizedFilterJson;
         view.IsShared = request.IsShared;
+        view.IsDefault = request.IsShared && request.IsDefault;
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (wasShared || view.IsShared)
+        if (wasShared || view.IsShared || wasDefault != view.IsDefault)
         {
             await KanbanAccessHelper.NotifyBoardEventAsync(
                 dbContext,
@@ -247,12 +284,32 @@ public sealed class SavedBoardViewService(
         if (!AllowedViewModes.Contains(trimmed))
         {
             throw new DomainValidationException(
-                "View mode must be 'board', 'list', or 'calendar'.",
+                "View mode must be 'board', 'list', 'calendar', 'tree', or 'analytics'.",
                 "Invalid view mode"
             );
         }
 
         return trimmed;
+    }
+
+    private async Task ClearDefaultViewsAsync(
+        Guid boardId,
+        Guid? exceptViewId,
+        CancellationToken cancellationToken
+    )
+    {
+        var existingDefaults = await dbContext
+            .SavedBoardViews.Where(v =>
+                v.BoardId == boardId
+                && v.IsDefault
+                && (!exceptViewId.HasValue || v.Id != exceptViewId.Value)
+            )
+            .ToListAsync(cancellationToken);
+
+        foreach (var existing in existingDefaults)
+        {
+            existing.IsDefault = false;
+        }
     }
 
     private static string ValidateFilterJson(string filterJson)
@@ -295,6 +352,7 @@ public sealed class SavedBoardViewService(
             view.FilterJson,
             view.IsShared,
             view.CreatedAt,
-            view.ModifiedAt
+            view.ModifiedAt,
+            view.IsDefault
         );
 }

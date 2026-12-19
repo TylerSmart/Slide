@@ -61,4 +61,29 @@ describe('NotificationPreferencesPanelComponent', () => {
       }),
     );
   });
+
+  it('loads and saves daily due-today reminder time and time zone', () => {
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="pref-due-today-toggle"]'),
+    ).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="pref-due-today-time"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="pref-timezone-select"]'),
+    ).toBeTruthy();
+
+    component.form.patchValue({
+      notifyOnDueToday: true,
+      dueTodayReminderTime: '07:30',
+      timeZoneId: 'America/Denver',
+    });
+    component['save']();
+
+    expect(mockNotificationService.updatePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notifyOnDueToday: true,
+        dueTodayReminderTime: '07:30',
+        timeZoneId: 'America/Denver',
+      }),
+    );
+  });
 });

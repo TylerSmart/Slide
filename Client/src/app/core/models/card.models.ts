@@ -6,6 +6,7 @@ import type {
   CardRecurrenceFrequency,
   CardRecurrenceMode,
   ColumnStage,
+  RecurrenceIntervalUnit,
 } from './board.models';
 
 export interface CardAssigneeDto {
@@ -230,6 +231,10 @@ export interface CardSummaryDto {
   readonly parentCardColor?: string | null;
   readonly recurrenceFrequency?: CardRecurrenceFrequency;
   readonly recurrenceIntervalDays?: number;
+  readonly recurrenceIntervalUnit?: RecurrenceIntervalUnit;
+  readonly recurrenceIntervalValue?: number;
+  readonly recurrenceDaysOfWeek?: number;
+  readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly nextRequeueAt?: string | null;
@@ -284,6 +289,10 @@ export interface CardDetailDto {
   readonly childCards?: readonly ChildCardSummaryDto[];
   readonly recurrenceFrequency?: CardRecurrenceFrequency;
   readonly recurrenceIntervalDays?: number;
+  readonly recurrenceIntervalUnit?: RecurrenceIntervalUnit;
+  readonly recurrenceIntervalValue?: number;
+  readonly recurrenceDaysOfWeek?: number;
+  readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly nextRequeueAt?: string | null;
@@ -309,6 +318,10 @@ export interface CreateCardRequest {
   readonly parentCardId?: string | null;
   readonly recurrenceFrequency?: CardRecurrenceFrequency;
   readonly recurrenceIntervalDays?: number;
+  readonly recurrenceIntervalUnit?: RecurrenceIntervalUnit;
+  readonly recurrenceIntervalValue?: number;
+  readonly recurrenceDaysOfWeek?: number;
+  readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;
@@ -330,6 +343,10 @@ export interface UpdateCardRequest {
   readonly clearParentCard?: boolean;
   readonly recurrenceFrequency?: CardRecurrenceFrequency;
   readonly recurrenceIntervalDays?: number;
+  readonly recurrenceIntervalUnit?: RecurrenceIntervalUnit;
+  readonly recurrenceIntervalValue?: number;
+  readonly recurrenceDaysOfWeek?: number;
+  readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;

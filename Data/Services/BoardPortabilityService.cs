@@ -335,6 +335,7 @@ public sealed class BoardPortabilityService(
                     BoardId = board.Id,
                     Name = label.Name.Trim(),
                     Color = label.Color,
+                    Position = labelMap.Count - 1,
                 }
             );
         }
@@ -949,6 +950,7 @@ public sealed class BoardPortabilityService(
                                 BoardId = boardId,
                                 Name = lblName,
                                 Color = color,
+                                Position = existingLabels.Count + createdLabelsCount,
                             };
                             dbContext.BoardLabels.Add(lbl);
                             labelByName[lbl.Name] = lbl;
@@ -1077,7 +1079,8 @@ public sealed class BoardPortabilityService(
             .ToList();
 
         var backupLabels = board
-            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Labels.OrderBy(l => l.Position)
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
             .Select(l => new BackupLabelDto(l.Id, l.Name, l.Color))
             .ToList();
 

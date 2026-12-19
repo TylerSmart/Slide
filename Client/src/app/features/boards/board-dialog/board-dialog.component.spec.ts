@@ -281,4 +281,40 @@ describe('BoardDialogComponent', () => {
       }),
     );
   });
+
+  it('configures default view for everyone and resets when disabled', () => {
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="default-view-mode-select"]'),
+    ).toBeTruthy();
+
+    component['setDefaultViewMode']('calendar');
+    fixture.detectChanges();
+    expect(component['currentDefaultViewMode']()).toBe('calendar');
+
+    component['toggleFeature']('calendarView', false);
+    fixture.detectChanges();
+    expect(component['currentDefaultViewMode']()).toBe('board');
+
+    component['setDefaultViewMode']('list');
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-list' }));
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'List Default Project';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'List Default Project',
+        featureSettings: expect.objectContaining({
+          calendarView: false,
+          defaultViewMode: 'list',
+        }),
+      }),
+    );
+  });
 });

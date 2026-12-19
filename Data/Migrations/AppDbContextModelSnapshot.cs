@@ -371,10 +371,17 @@ namespace App.Data.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("nvarchar(60)");
 
+                    b.Property<int>("Position")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.HasKey("Id");
 
                     b.HasIndex("BoardId", "Name")
                         .IsUnique();
+
+                    b.HasIndex("BoardId", "Position");
 
                     b.ToTable("BoardLabels", (string)null);
                 });
@@ -746,6 +753,14 @@ namespace App.Data.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("int");
 
+                    b.Property<int?>("RecurrenceDayOfMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecurrenceDaysOfWeek")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("RecurrenceFrequency")
                         .HasColumnType("int");
 
@@ -754,8 +769,20 @@ namespace App.Data.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(7);
 
+                    b.Property<int>("RecurrenceIntervalUnit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("RecurrenceIntervalValue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
                     b.Property<int>("RecurrenceMode")
-                        .HasColumnType("int");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(2);
 
                     b.Property<bool>("RecurrenceResetChecklists")
                         .ValueGeneratedOnAdd()
@@ -1968,6 +1995,11 @@ namespace App.Data.Migrations
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
 
+                    b.Property<bool>("IsDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<bool>("IsShared")
                         .HasColumnType("bit");
 
@@ -2288,6 +2320,12 @@ namespace App.Data.Migrations
                     b.Property<int>("DigestFrequency")
                         .HasColumnType("int");
 
+                    b.Property<string>("DueTodayReminderTime")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(5)
+                        .HasColumnType("nvarchar(5)")
+                        .HasDefaultValue("08:00");
+
                     b.Property<bool>("EnableEmailDigest")
                         .HasColumnType("bit");
 
@@ -2320,6 +2358,11 @@ namespace App.Data.Migrations
                     b.Property<bool>("NotifyOnDueSoon")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("NotifyOnDueToday")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<bool>("NotifyOnMention")
                         .HasColumnType("bit");
 
@@ -2328,6 +2371,10 @@ namespace App.Data.Migrations
 
                     b.Property<int?>("QuietHoursStartUtc")
                         .HasColumnType("int");
+
+                    b.Property<string>("TimeZoneId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uniqueidentifier");

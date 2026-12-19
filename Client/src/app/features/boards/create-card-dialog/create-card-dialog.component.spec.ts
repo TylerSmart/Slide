@@ -11,6 +11,7 @@ import {
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
   ColumnStages,
+  RecurrenceIntervalUnits,
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
 import { CardService } from '../../../core/services/card/card.service';
@@ -339,5 +340,54 @@ describe('CreateCardDialogComponent', () => {
     component['submit']();
 
     expect(mockDialogRef.close).toHaveBeenCalledWith({ createdCards: [first, second] });
+  });
+
+  it('defaults repeat mode to ImmediateOnCompletion and submits custom biweekly Tuesday schedule', async () => {
+    const choresBoard: BoardDetailDto = {
+      ...baseBoard,
+      featureSettings: MINIMAL_CHORES_FEATURES,
+    };
+    const { fixture, component } = await setup({
+      board: choresBoard,
+      initialColumnId: 'col-todo',
+    });
+
+    expect(component['form'].controls.recurrenceMode.value).toBe(
+      CardRecurrenceModes.ImmediateOnCompletion,
+    );
+
+    mockCardService.createCard.mockReturnValue(of(sampleCreatedCard(9, 'Recycling curb')));
+    component['form'].patchValue({
+      title: 'Recycling curb',
+      recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+      recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
+      recurrenceIntervalValue: 2,
+    });
+    fixture.detectChanges();
+
+    const tuesdayBtn = fixture.nativeElement.querySelector(
+      '[data-testid="recurrence-weekday-2"]',
+    ) as HTMLButtonElement;
+    expect(tuesdayBtn).toBeTruthy();
+    tuesdayBtn.click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-recurrence-preview"]')
+        ?.textContent,
+    ).toContain('Every 2 weeks on Tue');
+
+    component['submit']();
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        title: 'Recycling curb',
+        recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+        recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
+        recurrenceIntervalValue: 2,
+        recurrenceDaysOfWeek: 4,
+        recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+      }),
+    );
   });
 });

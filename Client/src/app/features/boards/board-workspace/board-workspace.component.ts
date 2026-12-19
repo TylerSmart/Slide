@@ -332,6 +332,9 @@ export class BoardWorkspaceComponent implements OnInit {
   private cardLoadSeq = 0;
   private isHydratingFromRoute = false;
   private hasExplicitGroupParam = false;
+  private hasExplicitViewParam = false;
+  private hasAnyExplicitViewOrFilterParam = false;
+  private appliedInitialDefaultForBoardId: string | null = null;
   private hasExplicitDensityParam = false;
   private hasExplicitBacklogParam = false;
   private hasExplicitBoardSortParam = false;
@@ -369,7 +372,10 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly showSaveViewComposer = signal(false);
   protected readonly newSavedViewName = signal('');
   protected readonly newSavedViewShared = signal(false);
+  protected readonly newSavedViewDefault = signal(false);
   protected readonly savedViewBusy = signal(false);
+
+  protected readonly collapsedSwimlaneRowIds = signal<ReadonlySet<string>>(new Set());
 
   protected readonly selectionMode = signal(false);
   protected readonly selectedCardIds = signal<ReadonlySet<string>>(new Set());
@@ -890,6 +896,15 @@ export class BoardWorkspaceComponent implements OnInit {
     ];
   });
 
+  protected readonly allSwimlaneRowsCollapsed = computed<boolean>(() => {
+    const rows = this.swimlaneRows();
+    if (rows.length === 0) {
+      return false;
+    }
+    const collapsed = this.collapsedSwimlaneRowIds();
+    return rows.every((r) => collapsed.has(r.id));
+  });
+
   constructor() {
     this.hydrateStateFromQueryParams(
       this.route.snapshot?.queryParamMap,
@@ -907,6 +922,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
         if (boardId && boardId !== this.loadedBoardId) {
           this.pendingQuerySignature = null;
+          this.appliedInitialDefaultForBoardId = null;
           this.loadedFullBoardId.set(null);
           this.boardCardsCapped.set(false);
           this.maxExpandedStageLimit.set(null);
@@ -1083,6 +1099,24 @@ export class BoardWorkspaceComponent implements OnInit {
           this.loadedFullBoardId.set(boardId);
         }
         const features = resolveBoardFeatures(detail);
+        if (!silent && this.appliedInitialDefaultForBoardId !== detail.id) {
+          this.appliedInitialDefaultForBoardId = detail.id;
+          if (!this.hasAnyExplicitViewOrFilterParam) {
+            const defaultSaved = detail.savedViews.find((v) => v.isShared && v.isDefault);
+            if (defaultSaved && this.isViewModeAllowed(defaultSaved.viewMode, features)) {
+              this.isHydratingFromRoute = true;
+              try {
+                this.applySavedView(defaultSaved, true);
+              } finally {
+                this.isHydratingFromRoute = false;
+              }
+            } else if (!this.hasExplicitViewParam) {
+              this.viewMode.set(this.resolveEffectiveDefaultViewMode(detail));
+            }
+          } else if (!this.hasExplicitViewParam) {
+            this.viewMode.set(this.resolveEffectiveDefaultViewMode(detail));
+          }
+        }
         const activeMode = this.viewMode();
         if (
           (activeMode === 'tree' && !features.treeView) ||
@@ -1100,6 +1134,9 @@ export class BoardWorkspaceComponent implements OnInit {
           this.groupBy() === 'none'
         ) {
           this.groupBy.set('custom');
+        }
+        if (!silent) {
+          this.hydrateCollapsedSwimlaneRows(detail.id, this.groupBy(), detail);
         }
         const subBoardCols = this.visibleBoardColumns();
         if (
@@ -1575,7 +1612,14 @@ export class BoardWorkspaceComponent implements OnInit {
     if (freq === CardRecurrenceFrequencies.None) {
       return '';
     }
-    const cadence = formatRecurrenceCadence(freq, card.recurrenceIntervalDays);
+    const cadence = formatRecurrenceCadence(
+      freq,
+      card.recurrenceIntervalDays,
+      card.recurrenceIntervalUnit,
+      card.recurrenceIntervalValue,
+      card.recurrenceDaysOfWeek,
+      card.recurrenceDayOfMonth,
+    );
     if (!this.cardIsInDoneStage(card)) {
       return cadence;
     }
@@ -1694,6 +1738,49 @@ export class BoardWorkspaceComponent implements OnInit {
   protected setGroupBy(mode: GroupByMode): void {
     this.hasExplicitGroupParam = true;
     this.groupBy.set(mode);
+    const current = this.board();
+    this.hydrateCollapsedSwimlaneRows(current?.id ?? this.loadedBoardId, mode, current);
+  }
+
+  protected isSwimlaneRowCollapsed(row: SwimlaneRowView): boolean {
+    return this.collapsedSwimlaneRowIds().has(row.id);
+  }
+
+  protected toggleSwimlaneRow(row: SwimlaneRowView): void {
+    const boardId = this.board()?.id ?? this.loadedBoardId;
+    const mode = this.groupBy();
+    this.collapsedSwimlaneRowIds.update((prev) => {
+      const next = new Set(prev);
+      if (next.has(row.id)) {
+        next.delete(row.id);
+      } else {
+        next.add(row.id);
+      }
+      this.writeStoredCollapsedLaneIds(boardId, mode, next);
+      return next;
+    });
+  }
+
+  protected toggleAllSwimlaneRows(): void {
+    const rows = this.swimlaneRows();
+    const boardId = this.board()?.id ?? this.loadedBoardId;
+    const mode = this.groupBy();
+    if (rows.length === 0) {
+      return;
+    }
+    const next = this.allSwimlaneRowsCollapsed()
+      ? new Set<string>()
+      : new Set<string>(rows.map((r) => r.id));
+    this.collapsedSwimlaneRowIds.set(next);
+    this.writeStoredCollapsedLaneIds(boardId, mode, next);
+  }
+
+  protected swimlaneRowCardCount(row: SwimlaneRowView): number {
+    let total = 0;
+    for (const col of this.visibleBoardColumns()) {
+      total += this.getBoardColumnCards(col, row).length;
+    }
+    return total;
   }
 
   protected selectBoardSort(field: BoardCardSortField): void {
@@ -1877,10 +1964,12 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected cardLabels(card: CardSummaryDto): BoardLabelDto[] {
-    const map = this.labelLookup();
-    return card.labelIds
-      .map((id) => map.get(id))
-      .filter((l): l is BoardLabelDto => l !== undefined);
+    const current = this.board();
+    if (!current || card.labelIds.length === 0) {
+      return [];
+    }
+    const idSet = new Set(card.labelIds);
+    return current.labels.filter((l) => idSet.has(l.id));
   }
 
   protected openBoardSettings(): void {
@@ -2305,7 +2394,7 @@ export class BoardWorkspaceComponent implements OnInit {
     this.filterDueState.set('all');
   }
 
-  protected applySavedView(view: SavedBoardViewDto): void {
+  protected applySavedView(view: SavedBoardViewDto, skipReload = false): void {
     if (
       view.viewMode === 'list' ||
       view.viewMode === 'calendar' ||
@@ -2327,6 +2416,11 @@ export class BoardWorkspaceComponent implements OnInit {
       if (preset.groupBy) {
         this.hasExplicitGroupParam = true;
         this.groupBy.set(preset.groupBy);
+        this.hydrateCollapsedSwimlaneRows(
+          this.board()?.id ?? this.loadedBoardId,
+          preset.groupBy,
+          this.board(),
+        );
       }
       if (preset.boardSortField) {
         const field = normalizeBoardSortField(preset.boardSortField);
@@ -2337,7 +2431,7 @@ export class BoardWorkspaceComponent implements OnInit {
         const bId = this.board()?.id ?? this.loadedBoardId;
         if (bId) {
           this.persistCurrentBoardSort(bId);
-          if (this.boardCardsCapped() && this.board()) {
+          if (!skipReload && this.boardCardsCapped() && this.board()) {
             this.maxExpandedStageLimit.set(null);
             this.loadBoard(this.board()!.id, this.loadedCardKey, true);
           }
@@ -2346,6 +2440,57 @@ export class BoardWorkspaceComponent implements OnInit {
     } catch {
       this.clearFilters();
     }
+  }
+
+  protected onNewSavedViewSharedChange(checked: boolean): void {
+    this.newSavedViewShared.set(checked);
+    if (!checked) {
+      this.newSavedViewDefault.set(false);
+    }
+  }
+
+  protected onNewSavedViewDefaultChange(checked: boolean): void {
+    this.newSavedViewDefault.set(checked);
+    if (checked) {
+      this.newSavedViewShared.set(true);
+    }
+  }
+
+  protected toggleDefaultSavedView(view: SavedBoardViewDto): void {
+    const current = this.board();
+    if (!current || !this.canEdit() || !view.isShared || this.savedViewBusy()) {
+      return;
+    }
+
+    const nextDefault = !view.isDefault;
+    this.savedViewBusy.set(true);
+    this.savedViewService
+      .updateView(current.id, view.id, {
+        name: view.name,
+        viewMode: view.viewMode,
+        filterJson: view.filterJson,
+        isShared: true,
+        isDefault: nextDefault,
+      })
+      .subscribe({
+        next: () => {
+          this.savedViewBusy.set(false);
+          this.loadBoard(current.id, this.loadedCardKey, true);
+          this.snackBar.open(
+            nextDefault
+              ? `Set "${view.name}" as default view for everyone`
+              : `Removed "${view.name}" as default view`,
+            'Close',
+            { duration: 2500 },
+          );
+        },
+        error: (err) => {
+          this.savedViewBusy.set(false);
+          this.snackBar.open(apiErrorMessage(err, 'Unable to update default view.'), 'Close', {
+            duration: 3500,
+          });
+        },
+      });
   }
 
   protected saveCurrentView(): void {
@@ -2374,13 +2519,15 @@ export class BoardWorkspaceComponent implements OnInit {
         name,
         viewMode: this.viewMode(),
         filterJson: JSON.stringify(preset),
-        isShared: this.canEdit() && this.newSavedViewShared(),
+        isShared: this.canEdit() && (this.newSavedViewShared() || this.newSavedViewDefault()),
+        isDefault: this.canEdit() && this.newSavedViewDefault(),
       })
       .subscribe({
         next: () => {
           this.savedViewBusy.set(false);
           this.newSavedViewName.set('');
           this.newSavedViewShared.set(false);
+          this.newSavedViewDefault.set(false);
           this.showSaveViewComposer.set(false);
           this.loadBoard(current.id, this.loadedCardKey, true);
           this.snackBar.open(`Saved view "${name}"`, 'Close', { duration: 2500 });
@@ -3553,6 +3700,107 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
+  private isViewModeAllowed(
+    mode: string | null | undefined,
+    features: ReturnType<typeof resolveBoardFeatures>,
+  ): mode is BoardViewMode {
+    if (mode === 'board' || mode === 'list') {
+      return true;
+    }
+    if (mode === 'tree') {
+      return features.treeView;
+    }
+    if (mode === 'calendar') {
+      return features.calendarView;
+    }
+    if (mode === 'analytics') {
+      return features.analyticsView;
+    }
+    return false;
+  }
+
+  private resolveEffectiveDefaultViewMode(detail: BoardDetailDto | null): BoardViewMode {
+    if (!detail) {
+      return 'board';
+    }
+    const features = resolveBoardFeatures(detail);
+    const defaultSaved = detail.savedViews.find((v) => v.isShared && v.isDefault);
+    if (defaultSaved && this.isViewModeAllowed(defaultSaved.viewMode, features)) {
+      return defaultSaved.viewMode;
+    }
+    if (features.defaultViewMode && this.isViewModeAllowed(features.defaultViewMode, features)) {
+      return features.defaultViewMode;
+    }
+    return 'board';
+  }
+
+  private collapsedLanesStorageKey(boardId: string, groupBy: GroupByMode): string {
+    return `slide.board.${boardId}.collapsedLanes.${groupBy}`;
+  }
+
+  private readStoredCollapsedLaneIds(
+    boardId: string | null,
+    groupBy: GroupByMode,
+  ): ReadonlySet<string> | null {
+    if (!boardId || typeof localStorage === 'undefined') {
+      return null;
+    }
+    try {
+      const raw = localStorage.getItem(this.collapsedLanesStorageKey(boardId, groupBy));
+      if (raw === null) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        return null;
+      }
+      return new Set(parsed.filter((item): item is string => typeof item === 'string'));
+    } catch {
+      return null;
+    }
+  }
+
+  private writeStoredCollapsedLaneIds(
+    boardId: string | null,
+    groupBy: GroupByMode,
+    ids: ReadonlySet<string>,
+  ): void {
+    if (!boardId || typeof localStorage === 'undefined') {
+      return;
+    }
+    try {
+      localStorage.setItem(
+        this.collapsedLanesStorageKey(boardId, groupBy),
+        JSON.stringify([...ids]),
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private hydrateCollapsedSwimlaneRows(
+    boardId: string | null,
+    group: GroupByMode,
+    detail?: BoardDetailDto | null,
+  ): void {
+    if (group === 'none') {
+      this.collapsedSwimlaneRowIds.set(new Set());
+      return;
+    }
+    const stored = this.readStoredCollapsedLaneIds(boardId, group);
+    if (stored !== null) {
+      this.collapsedSwimlaneRowIds.set(stored);
+      return;
+    }
+    if (group === 'custom' && detail) {
+      this.collapsedSwimlaneRowIds.set(
+        new Set(detail.swimlanes.filter((lane) => lane.isCollapsed).map((lane) => lane.id)),
+      );
+      return;
+    }
+    this.collapsedSwimlaneRowIds.set(new Set());
+  }
+
   private currentNavKey(): string {
     const subBoard = this.board() ? this.activeSubBoard() : null;
     const subBoardKey = subBoard
@@ -3569,6 +3817,13 @@ export class BoardWorkspaceComponent implements OnInit {
   ): void {
     this.isHydratingFromRoute = true;
     try {
+      this.hasExplicitViewParam = Boolean(qMap?.has('view'));
+      this.hasAnyExplicitViewOrFilterParam = Boolean(
+        qMap &&
+        ['view', 'group', 'q', 'priority', 'label', 'assignee', 'type', 'epic', 'due', 'sort'].some(
+          (key) => qMap.has(key),
+        ),
+      );
       const view = readEnumParam(qMap, 'view', VIEW_MODES, 'board');
       this.viewMode.set(view);
       this.activeSubBoardId.set(qMap?.get('board') || null);
@@ -3682,7 +3937,8 @@ export class BoardWorkspaceComponent implements OnInit {
     const params: Record<string, string> = {};
     const currentBoard = this.board();
     const view = this.viewMode();
-    if (view !== 'board') {
+    const defaultView = this.resolveEffectiveDefaultViewMode(currentBoard);
+    if (view !== defaultView) {
       params['view'] = view;
     }
 

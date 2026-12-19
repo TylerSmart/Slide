@@ -414,7 +414,11 @@ internal static partial class KanbanAccessHelper
             card.NextRequeueAt,
             card.LastRequeuedAt,
             card.RecurrenceResetChecklists,
-            card.Resolution
+            card.Resolution,
+            card.RecurrenceIntervalUnit,
+            card.RecurrenceIntervalValue,
+            card.RecurrenceDaysOfWeek,
+            card.RecurrenceDayOfMonth
         );
     }
 
@@ -623,7 +627,11 @@ internal static partial class KanbanAccessHelper
             card.NextRequeueAt,
             card.LastRequeuedAt,
             card.RecurrenceResetChecklists,
-            card.Resolution
+            card.Resolution,
+            card.RecurrenceIntervalUnit,
+            card.RecurrenceIntervalValue,
+            card.RecurrenceDaysOfWeek,
+            card.RecurrenceDayOfMonth
         );
     }
 
@@ -930,8 +938,15 @@ internal static partial class KanbanAccessHelper
             .ToList();
 
         var labels = board
-            .Labels.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(label => new BoardLabelDto(label.Id, label.BoardId, label.Name, label.Color))
+            .Labels.OrderBy(l => l.Position)
+            .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(label => new BoardLabelDto(
+                label.Id,
+                label.BoardId,
+                label.Name,
+                label.Color,
+                label.Position
+            ))
             .ToList();
 
         var members = board
@@ -973,7 +988,8 @@ internal static partial class KanbanAccessHelper
             .ToListAsync(cancellationToken);
 
         var savedViews = rawSavedViews
-            .OrderByDescending(v => v.IsShared)
+            .OrderByDescending(v => v.IsDefault)
+            .ThenByDescending(v => v.IsShared)
             .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
             .Select(v => new SavedBoardViewDto(
                 v.Id,
@@ -985,7 +1001,8 @@ internal static partial class KanbanAccessHelper
                 v.FilterJson,
                 v.IsShared,
                 v.CreatedAt,
-                v.ModifiedAt
+                v.ModifiedAt,
+                v.IsDefault
             ))
             .ToList();
 

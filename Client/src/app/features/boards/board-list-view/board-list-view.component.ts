@@ -379,7 +379,14 @@ export class BoardListViewComponent {
     if (freq === CardRecurrenceFrequencies.None) {
       return '';
     }
-    const cadence = formatRecurrenceCadence(freq, card.recurrenceIntervalDays);
+    const cadence = formatRecurrenceCadence(
+      freq,
+      card.recurrenceIntervalDays,
+      card.recurrenceIntervalUnit,
+      card.recurrenceIntervalValue,
+      card.recurrenceDaysOfWeek,
+      card.recurrenceDayOfMonth,
+    );
     const countdown = formatRequeueCountdown(card.nextRequeueAt);
     return countdown ? `${cadence} · ${countdown}` : cadence;
   }

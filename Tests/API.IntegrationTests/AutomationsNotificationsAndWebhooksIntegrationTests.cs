@@ -549,6 +549,83 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         }
     }
 
+    [TestMethod]
+    public async Task ScanDueTodayNotifications_RespectsLocalTimeZoneReminderTimeAndDeduplicates()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(ownerClient, "duetoday@example.com", "duetoday");
+
+        // Configure 09:00 reminder in UTC (deterministic across OSes)
+        var prefResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueToday: true,
+                DueTodayReminderTime: "09:00",
+                TimeZoneId: "UTC",
+                EnableWebPush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefResp.StatusCode);
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Daily Chores", KeyPrefix: "DAY")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // Unassigned card due Dec 20, 2026 (owner receives reminder)
+        var cardResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Take out trash",
+                DueDate: new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, cardResp.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+
+            // Before 09:00 UTC -> 0 notifications
+            var earlyCount = await notifSvc.ScanDueTodayNotificationsAsync(
+                new DateTimeOffset(2026, 12, 20, 8, 59, 0, TimeSpan.Zero)
+            );
+            Assert.AreEqual(0, earlyCount);
+
+            // At 09:05 UTC -> 1 notification + 1 Web Push
+            var onTimeCount = await notifSvc.ScanDueTodayNotificationsAsync(
+                new DateTimeOffset(2026, 12, 20, 9, 5, 0, TimeSpan.Zero)
+            );
+            Assert.AreEqual(1, onTimeCount);
+
+            // Repeated scan same day -> deduplicated -> 0
+            var repeatCount = await notifSvc.ScanDueTodayNotificationsAsync(
+                new DateTimeOffset(2026, 12, 20, 15, 0, 0, TimeSpan.Zero)
+            );
+            Assert.AreEqual(0, repeatCount);
+        }
+
+        Assert.HasCount(1, recordingPush.Sent);
+        var pushMsg = recordingPush.Sent.First().Message;
+        StringAssert.Contains(pushMsg.Title, "Due today:");
+        StringAssert.Contains(pushMsg.Title, "Take out trash");
+    }
+
     private sealed record UnreadCountPayload(int UnreadCount);
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
