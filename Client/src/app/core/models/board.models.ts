@@ -153,7 +153,7 @@ export const CustomFieldTypes = {
   Url: 5 as CustomFieldType,
 } as const;
 
-export type BulkCardActionType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type BulkCardActionType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export const BulkCardActionTypes = {
   MoveToColumn: 0 as BulkCardActionType,
@@ -164,6 +164,7 @@ export const BulkCardActionTypes = {
   RemoveAssignee: 5 as BulkCardActionType,
   Archive: 6 as BulkCardActionType,
   Delete: 7 as BulkCardActionType,
+  SetDueDate: 8 as BulkCardActionType,
 } as const;
 
 export type CardLinkDirection = 0 | 1 | 2 | 3 | 4 | 5 | 6;

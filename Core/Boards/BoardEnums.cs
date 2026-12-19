@@ -111,6 +111,7 @@ public enum BulkCardActionType
     RemoveAssignee = 5,
     Archive = 6,
     Delete = 7,
+    SetDueDate = 8,
 }
 
 public enum CardLinkType

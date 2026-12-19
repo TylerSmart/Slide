@@ -245,7 +245,7 @@ public sealed class CardMcpTools(
 
     [McpServerTool(Name = "bulk_update_cards")]
     [Description(
-        "Apply a batch action across multiple cards on a board (MoveToColumn, SetPriority, AddLabel, RemoveLabel, AddAssignee, RemoveAssignee, Archive, Delete)."
+        "Apply a batch action across multiple cards on a board (MoveToColumn, SetPriority, AddLabel, RemoveLabel, AddAssignee, RemoveAssignee, Archive, Delete, SetDueDate)."
     )]
     public Task<CallToolResult> BulkUpdateCardsAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -256,6 +256,8 @@ public sealed class CardMcpTools(
         [Description("Priority value for SetPriority")] CardPriority? priority = null,
         [Description("Label ID for AddLabel/RemoveLabel")] Guid? labelId = null,
         [Description("User ID for AddAssignee/RemoveAssignee")] Guid? assigneeUserId = null,
+        [Description("Due date (ISO 8601) for SetDueDate; omit or null to clear")]
+            DateTimeOffset? dueDate = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
@@ -269,7 +271,8 @@ public sealed class CardMcpTools(
                     targetSwimlaneId,
                     priority,
                     labelId,
-                    assigneeUserId
+                    assigneeUserId,
+                    DueDate: dueDate
                 ),
                 cancellationToken
             )

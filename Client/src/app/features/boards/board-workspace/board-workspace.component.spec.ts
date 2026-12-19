@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDatepickerInputEvent } from '@angular/material/datepicker';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
@@ -11,6 +12,7 @@ import {
   BoardEventEnvelope,
   BoardPresenceUserDto,
   BoardRoles,
+  BulkCardActionTypes,
   CardDensities,
   CardPriorities,
   CardRecurrenceFrequencies,
@@ -231,6 +233,7 @@ describe('BoardWorkspaceComponent', () => {
     listArchivedCards: vi.fn().mockReturnValue(of([])),
     listColumnCardsPage: vi.fn(),
     applyBoardSortOrder: vi.fn(),
+    bulkAction: vi.fn(),
   };
   const mockDialog = { open: vi.fn() };
   const mockSnackBar = { open: vi.fn().mockReturnValue({ onAction: () => EMPTY }) };
@@ -1425,5 +1428,79 @@ describe('BoardWorkspaceComponent', () => {
         ],
       }),
     ).toBe('list');
+  });
+
+  it('supports bulk due date assignment and clearing from list view and hides control when dates/recurrence disabled', () => {
+    mockCardService.bulkAction.mockReset();
+    mockCardService.bulkAction.mockReturnValue(
+      of({ affectedCount: 1, affectedCardIds: ['card-1'] }),
+    );
+
+    component['selectViewMode']('list');
+    fixture.detectChanges();
+
+    const selectAllCheckbox = fixture.nativeElement.querySelector(
+      '[data-testid="list-select-all-checkbox"] input',
+    ) as HTMLInputElement;
+    expect(selectAllCheckbox).toBeTruthy();
+    selectAllCheckbox.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="bulk-action-bar"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="bulk-due-date-menu-btn"]'),
+    ).toBeTruthy();
+
+    const todayTarget = new Date();
+    todayTarget.setHours(12, 0, 0, 0);
+    const nextWeekTarget = new Date(todayTarget);
+    nextWeekTarget.setDate(nextWeekTarget.getDate() + 7);
+
+    component['runBulkDueDateOffset'](0);
+    expect(mockCardService.bulkAction).toHaveBeenLastCalledWith('b-1', {
+      cardIds: ['card-1'],
+      action: BulkCardActionTypes.SetDueDate,
+      dueDate: toMiddayUtcIso(todayTarget),
+    });
+
+    component['toggleCardSelection']('card-1');
+    component['runBulkDueDateOffset'](7);
+    expect(mockCardService.bulkAction).toHaveBeenLastCalledWith('b-1', {
+      cardIds: ['card-1'],
+      action: BulkCardActionTypes.SetDueDate,
+      dueDate: toMiddayUtcIso(nextWeekTarget),
+    });
+
+    component['toggleCardSelection']('card-1');
+    const mockTarget = { value: new Date(2026, 11, 29) as Date | null };
+    component['onBulkDueDatePicked']({
+      value: new Date(2026, 11, 29),
+      target: mockTarget,
+    } as unknown as MatDatepickerInputEvent<Date>);
+    expect(mockTarget.value).toBeNull();
+    expect(mockCardService.bulkAction).toHaveBeenLastCalledWith('b-1', {
+      cardIds: ['card-1'],
+      action: BulkCardActionTypes.SetDueDate,
+      dueDate: '2026-12-29T12:00:00.000Z',
+    });
+
+    component['toggleCardSelection']('card-1');
+    component['runBulkDueDate'](null);
+    expect(mockCardService.bulkAction).toHaveBeenLastCalledWith('b-1', {
+      cardIds: ['card-1'],
+      action: BulkCardActionTypes.SetDueDate,
+      dueDate: null,
+    });
+
+    // When both dates and recurrence features are disabled, bulk Due Date control is hidden
+    component['board'].set({
+      ...mockBoard,
+      featureSettings: { ...DEFAULT_BOARD_FEATURES, dates: false, recurrence: false },
+    });
+    component['toggleCardSelection']('card-1');
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="bulk-due-date-menu-btn"]'),
+    ).toBeNull();
   });
 });

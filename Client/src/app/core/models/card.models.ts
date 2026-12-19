@@ -167,6 +167,7 @@ export interface BulkCardActionRequest {
   readonly assigneeUserId?: string | null;
   readonly resolution?: string | null;
   readonly closingCommentMarkdown?: string | null;
+  readonly dueDate?: string | null;
 }
 
 export interface BulkCardActionResultDto {

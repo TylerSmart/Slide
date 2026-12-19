@@ -208,6 +208,157 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
     }
 
     [TestMethod]
+    public async Task BulkCardActions_SetDueDate_AssignsClearsEnforcesStartDateAndRecalculatesFixedRecurrence()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "bulkdue@example.com", "bulkdue");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Bulk Due Board", KeyPrefix: "DUE")
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var backlog = board.Columns[0];
+
+        var card1 = await CreateCardAsync(board.Id, backlog.Id, "Bulk Due 1");
+        var card2 = await CreateCardAsync(board.Id, backlog.Id, "Bulk Due 2");
+
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime);
+        var firstTuesday = today.AddDays(3);
+        while (firstTuesday.DayOfWeek != DayOfWeek.Tuesday)
+        {
+            firstTuesday = firstTuesday.AddDays(1);
+        }
+        var firstDue = new DateTimeOffset(
+            firstTuesday.Year,
+            firstTuesday.Month,
+            firstTuesday.Day,
+            12,
+            0,
+            0,
+            TimeSpan.Zero
+        );
+
+        // 1. Bulk assign due date across both cards
+        var setResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk",
+            new BulkCardActionRequest(
+                [card1.Id, card2.Id],
+                BulkCardActionType.SetDueDate,
+                DueDate: firstDue
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, setResp.StatusCode);
+        var setResult = await setResp.Content.ReadFromJsonAsync<BulkCardActionResultDto>();
+        Assert.IsNotNull(setResult);
+        Assert.AreEqual(2, setResult.AffectedCount);
+
+        var card1Detail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card1.Id}"
+        );
+        var card2Detail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card2.Id}"
+        );
+        Assert.IsNotNull(card1Detail);
+        Assert.IsNotNull(card2Detail);
+        Assert.AreEqual(firstDue, card1Detail.DueDate);
+        Assert.AreEqual(firstDue, card2Detail.DueDate);
+        Assert.IsTrue(
+            card1Detail.Activities.Any(a =>
+                a.Summary.Contains("Bulk set due date", StringComparison.Ordinal)
+                && a.Changes is not null
+                && a.Changes.Any(ch => ch.Field == "Due date")
+            )
+        );
+
+        // 2. Atomic StartDate validation rejects entire batch without mutating either card
+        var laterStart = firstDue.AddDays(5);
+        var laterDue = firstDue.AddDays(7);
+        var updateCard2Resp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card2.Id}",
+            new UpdateCardRequest(
+                Title: card2Detail.Title,
+                StartDate: laterStart,
+                DueDate: laterDue
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateCard2Resp.StatusCode);
+
+        var invalidBulkResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk",
+            new BulkCardActionRequest(
+                [card1.Id, card2.Id],
+                BulkCardActionType.SetDueDate,
+                DueDate: firstDue.AddDays(2)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, invalidBulkResp.StatusCode);
+
+        var card1AfterFail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card1.Id}"
+        );
+        var card2AfterFail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card2.Id}"
+        );
+        Assert.AreEqual(firstDue, card1AfterFail!.DueDate);
+        Assert.AreEqual(laterDue, card2AfterFail!.DueDate);
+
+        // 3. Bulk clear due date (DueDate: null)
+        var clearResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk",
+            new BulkCardActionRequest([card1.Id], BulkCardActionType.SetDueDate, DueDate: null)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, clearResp.StatusCode);
+        var card1Cleared = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card1.Id}"
+        );
+        Assert.IsNotNull(card1Cleared);
+        Assert.IsNull(card1Cleared.DueDate);
+        Assert.IsTrue(
+            card1Cleared.Activities.Any(a =>
+                a.Summary.Contains("Bulk cleared due date", StringComparison.Ordinal)
+            )
+        );
+
+        // 4. FixedSchedule biweekly Tuesday card recalculates NextRequeueAt when due date changes
+        var recurringResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: backlog.Id,
+                Title: "Recycling curb",
+                DueDate: firstDue,
+                RecurrenceFrequency: CardRecurrenceFrequency.Biweekly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceDaysOfWeek: 4
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, recurringResp.StatusCode);
+        var recurringCard = await recurringResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(recurringCard);
+
+        var nextTuesdayDue = firstDue.AddDays(7);
+        var shiftResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk",
+            new BulkCardActionRequest(
+                [recurringCard.Id],
+                BulkCardActionType.SetDueDate,
+                DueDate: nextTuesdayDue
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, shiftResp.StatusCode);
+
+        var recurringAfter = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{recurringCard.Id}"
+        );
+        Assert.IsNotNull(recurringAfter);
+        Assert.IsNotNull(recurringAfter.NextRequeueAt);
+        Assert.AreEqual(
+            firstTuesday.AddDays(21),
+            DateOnly.FromDateTime(recurringAfter.NextRequeueAt.Value.UtcDateTime)
+        );
+    }
+
+    [TestMethod]
     public async Task GlobalSearch_MatchesAcrossContentWithoutLeakingPrivateBoards_AndFocusBucketsWork()
     {
         var owner = await RegisterAndAuthenticateAsync(

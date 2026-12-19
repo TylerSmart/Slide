@@ -2889,6 +2889,108 @@ public sealed class CardService(
 
                 break;
             }
+            case BulkCardActionType.SetDueDate:
+            {
+                if (request.DueDate.HasValue)
+                {
+                    var dueDateDay = request.DueDate.Value.UtcDateTime.Date;
+                    var invalidStartCards = cards
+                        .Where(c =>
+                            c.StartDate.HasValue && c.StartDate.Value.UtcDateTime.Date > dueDateDay
+                        )
+                        .ToList();
+                    if (invalidStartCards.Count > 0)
+                    {
+                        var preview = string.Join(
+                            ", ",
+                            invalidStartCards.Take(3).Select(c => c.CardKey)
+                        );
+                        var suffix =
+                            invalidStartCards.Count > 3
+                                ? $" and {invalidStartCards.Count - 3} more"
+                                : "";
+                        throw new DomainValidationException(
+                            $"{preview}{suffix} have a start date later than the chosen due date.",
+                            "Invalid date range"
+                        );
+                    }
+                }
+
+                foreach (var card in cards)
+                {
+                    var oldDueDate = card.DueDate;
+                    var dueDateChanged = oldDueDate != request.DueDate;
+                    var alreadyRequeuedInDone =
+                        card.Column.Stage == ColumnStage.Done
+                        && card.LastRequeuedAt.HasValue
+                        && !card.NextRequeueAt.HasValue;
+
+                    card.DueDate = request.DueDate;
+
+                    if (
+                        dueDateChanged
+                        && card.RecurrenceFrequency != CardRecurrenceFrequency.None
+                        && card.RecurrenceMode != CardRecurrenceMode.ImmediateOnCompletion
+                        && !alreadyRequeuedInDone
+                    )
+                    {
+                        card.NextRequeueAt =
+                            card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
+                                ? (
+                                    card.Column.Stage == ColumnStage.Done
+                                        ? CardRecurrenceHelper.CalculateNextRequeueAt(
+                                            card.RecurrenceFrequency,
+                                            card.RecurrenceIntervalDays,
+                                            card.RecurrenceIntervalUnit,
+                                            card.RecurrenceIntervalValue,
+                                            card.RecurrenceDaysOfWeek,
+                                            card.RecurrenceDayOfMonth,
+                                            card.CompletedAt ?? now,
+                                            card.DueDate
+                                        )
+                                        : null
+                                )
+                                : CardRecurrenceHelper.CalculateNextRequeueAt(
+                                    card.RecurrenceFrequency,
+                                    card.RecurrenceIntervalDays,
+                                    card.RecurrenceIntervalUnit,
+                                    card.RecurrenceIntervalValue,
+                                    card.RecurrenceDaysOfWeek,
+                                    card.RecurrenceDayOfMonth,
+                                    now,
+                                    card.DueDate
+                                );
+                    }
+
+                    var dueChange = CardActivityChangeFormatter.CreateDateChange(
+                        "Due date",
+                        oldDueDate,
+                        card.DueDate
+                    );
+                    if (dueChange is not null)
+                    {
+                        dbContext.CardActivities.Add(
+                            new CardActivity
+                            {
+                                Id = Guid.NewGuid(),
+                                BoardId = boardId,
+                                CardId = card.Id,
+                                ActorUserId = userId,
+                                EventType = CardActivityType.Updated,
+                                Summary = card.DueDate.HasValue
+                                    ? $"Bulk set due date to {card.DueDate.Value.UtcDateTime:MMM d, yyyy} on {card.CardKey}"
+                                    : $"Bulk cleared due date on {card.CardKey}",
+                                ChangesJson = CardActivityChangeFormatter.SerializeChanges([
+                                    dueChange,
+                                ]),
+                                OccurredAt = now,
+                            }
+                        );
+                    }
+                }
+
+                break;
+            }
             case BulkCardActionType.AddLabel:
             case BulkCardActionType.RemoveLabel:
             {

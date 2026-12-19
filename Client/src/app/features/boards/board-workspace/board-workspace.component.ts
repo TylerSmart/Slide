@@ -15,7 +15,12 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
-import { MatRippleModule } from '@angular/material/core';
+import { MatRippleModule, provideNativeDateAdapter } from '@angular/material/core';
+import {
+  MatDatepicker,
+  MatDatepickerInputEvent,
+  MatDatepickerModule,
+} from '@angular/material/datepicker';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
@@ -34,6 +39,7 @@ import {
   isIsoDateDueSoon,
   isIsoDateOverdue,
   isIsoDateToday,
+  toMiddayUtcIso,
 } from '../../../core/api/iso-date';
 import {
   BoardBackgroundTypes,
@@ -279,6 +285,7 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
 
 @Component({
   selector: 'app-board-workspace',
+  providers: [provideNativeDateAdapter()],
   imports: [
     DatePipe,
     NgTemplateOutlet,
@@ -289,6 +296,7 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     MatButtonModule,
     MatCheckboxModule,
     MatChipsModule,
+    MatDatepickerModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -2766,6 +2774,34 @@ export class BoardWorkspaceComponent implements OnInit {
       action: BulkCardActionTypes.SetPriority,
       priority,
     });
+  }
+
+  protected runBulkDueDate(dueDateIso: string | null): void {
+    this.executeBulkAction({
+      cardIds: Array.from(this.selectedCardIds()),
+      action: BulkCardActionTypes.SetDueDate,
+      dueDate: dueDateIso,
+    });
+  }
+
+  protected runBulkDueDateOffset(daysFromToday: number): void {
+    const target = new Date();
+    target.setHours(12, 0, 0, 0);
+    target.setDate(target.getDate() + daysFromToday);
+    this.runBulkDueDate(toMiddayUtcIso(target));
+  }
+
+  protected openBulkDueDatePicker(picker: MatDatepicker<Date>): void {
+    picker.open();
+  }
+
+  protected onBulkDueDatePicked(event: MatDatepickerInputEvent<Date>): void {
+    const picked = event.value;
+    if (!picked) {
+      return;
+    }
+    event.target.value = null;
+    this.runBulkDueDate(toMiddayUtcIso(picked));
   }
 
   protected runBulkAddLabel(labelId: string): void {

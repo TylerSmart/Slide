@@ -12,7 +12,8 @@ public sealed record BulkCardActionRequest(
     Guid? LabelId = null,
     Guid? AssigneeUserId = null,
     [MaxLength(80)] string? Resolution = null,
-    [MaxLength(10000)] string? ClosingCommentMarkdown = null
+    [MaxLength(10000)] string? ClosingCommentMarkdown = null,
+    DateTimeOffset? DueDate = null
 );
 
 public sealed record BulkCardActionResultDto(

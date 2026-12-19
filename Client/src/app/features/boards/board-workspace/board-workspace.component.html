@@ -1144,6 +1144,69 @@
               </button>
             </mat-menu>
 
+            @if (features().dates || features().recurrence) {
+              <span class="bulk-due-picker-anchor">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="selectedCount() === 0 || bulkBusy()"
+                  [matMenuTriggerFor]="bulkDueDateMenu"
+                  data-testid="bulk-due-date-menu-btn"
+                >
+                  <mat-icon>event</mat-icon>
+                  <span>Due Date</span>
+                </button>
+                <input
+                  class="bulk-due-hidden-input"
+                  [matDatepicker]="bulkDuePicker"
+                  [value]="null"
+                  (dateChange)="onBulkDueDatePicked($event)"
+                  aria-hidden="true"
+                  tabindex="-1"
+                  data-testid="bulk-due-date-input"
+                />
+                <mat-datepicker #bulkDuePicker></mat-datepicker>
+              </span>
+              <mat-menu #bulkDueDateMenu="matMenu">
+                <button
+                  mat-menu-item
+                  (click)="runBulkDueDateOffset(0)"
+                  data-testid="bulk-due-today"
+                >
+                  <mat-icon>today</mat-icon>
+                  <span>Today</span>
+                </button>
+                <button
+                  mat-menu-item
+                  (click)="runBulkDueDateOffset(1)"
+                  data-testid="bulk-due-tomorrow"
+                >
+                  <mat-icon>wb_sunny</mat-icon>
+                  <span>Tomorrow</span>
+                </button>
+                <button
+                  mat-menu-item
+                  (click)="runBulkDueDateOffset(7)"
+                  data-testid="bulk-due-next-week"
+                >
+                  <mat-icon>date_range</mat-icon>
+                  <span>Next week (+7d)</span>
+                </button>
+                <button
+                  mat-menu-item
+                  (click)="openBulkDueDatePicker(bulkDuePicker)"
+                  data-testid="bulk-due-pick-date"
+                >
+                  <mat-icon>calendar_month</mat-icon>
+                  <span>Pick date...</span>
+                </button>
+                <button mat-menu-item (click)="runBulkDueDate(null)" data-testid="bulk-due-clear">
+                  <mat-icon>event_busy</mat-icon>
+                  <span>Clear due date</span>
+                </button>
+              </mat-menu>
+            }
+
             @if (b.labels.length > 0) {
               <button
                 mat-stroked-button
