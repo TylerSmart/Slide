@@ -11,17 +11,30 @@ public sealed class BoardsController(IBoardService boardService) : KanbanControl
 {
     [HttpGet("hub")]
     [ProducesResponseType(typeof(BoardHubSummaryDto), StatusCodes.Status200OK)]
-    public Task<IActionResult> GetHub(CancellationToken cancellationToken) =>
-        ExecuteAsync(async userId => Ok(await boardService.GetHubAsync(userId, cancellationToken)));
+    public Task<IActionResult> GetHub(
+        [FromQuery] int tzOffsetMinutes = 0,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await boardService.GetHubAsync(userId, tzOffsetMinutes, cancellationToken))
+        );
 
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<BoardSummaryDto>), StatusCodes.Status200OK)]
     public Task<IActionResult> ListBoards(
         [FromQuery] bool includeArchived = false,
+        [FromQuery] int tzOffsetMinutes = 0,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
-            Ok(await boardService.ListBoardsAsync(userId, includeArchived, cancellationToken))
+            Ok(
+                await boardService.ListBoardsAsync(
+                    userId,
+                    includeArchived,
+                    tzOffsetMinutes,
+                    cancellationToken
+                )
+            )
         );
 
     [HttpGet("{boardId:guid}")]

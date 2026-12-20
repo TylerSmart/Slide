@@ -33,11 +33,14 @@ export class BoardService {
   private readonly http = inject(HttpClient);
 
   getHub(): Observable<BoardHubSummaryDto> {
-    return this.http.get<BoardHubSummaryDto>(apiUrl('/boards/hub'));
+    const params = new HttpParams().set('tzOffsetMinutes', String(new Date().getTimezoneOffset()));
+    return this.http.get<BoardHubSummaryDto>(apiUrl('/boards/hub'), { params });
   }
 
   listBoards(includeArchived = false): Observable<BoardSummaryDto[]> {
-    const params = new HttpParams().set('includeArchived', String(includeArchived));
+    const params = new HttpParams()
+      .set('includeArchived', String(includeArchived))
+      .set('tzOffsetMinutes', String(new Date().getTimezoneOffset()));
     return this.http.get<BoardSummaryDto[]>(apiUrl('/boards'), { params });
   }
 

@@ -12,7 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatCheckbox, MatCheckboxModule } from '@angular/material/checkbox';
 import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -108,6 +108,7 @@ export class BoardListViewComponent {
 
   readonly openCard = output<string>();
   readonly toggleCardSelection = output<{ cardId: string; shiftKey: boolean }>();
+  readonly selectCards = output<ReadonlySet<string>>();
   readonly inlineMoveColumn = output<{ card: CardSummaryDto; columnId: string }>();
   readonly inlineUpdateCard = output<{
     card: CardSummaryDto;
@@ -122,6 +123,10 @@ export class BoardListViewComponent {
   private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('listScrollContainer');
   private readonly loadMoreSentinel = viewChild<ElementRef<HTMLElement>>('loadMoreSentinel');
   private lastResetKey = '';
+  private selectionAnchorCardId: string | null = null;
+  private anchorSelected = true;
+  private lastRangeCardIds = new Set<string>();
+  private pendingCheckboxShiftKey = false;
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
     { value: CardPriorities.None, label: 'None' },
@@ -279,6 +284,32 @@ export class BoardListViewComponent {
       observer.observe(sentinel);
       onCleanup(() => observer.disconnect());
     });
+
+    effect((onCleanup) => {
+      const container = this.scrollContainer()?.nativeElement;
+      if (!container) {
+        return;
+      }
+      const onCaptureClick = (event: MouseEvent): void => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('[data-testid="list-row-checkbox"]')) {
+          this.pendingCheckboxShiftKey = event.shiftKey;
+          if (event.shiftKey && typeof window !== 'undefined') {
+            window.getSelection()?.removeAllRanges();
+          }
+        }
+      };
+      container.addEventListener('click', onCaptureClick, true);
+      onCleanup(() => container.removeEventListener('click', onCaptureClick, true));
+    });
+
+    effect(() => {
+      if (this.selectedCardIds().size === 0) {
+        this.selectionAnchorCardId = null;
+        this.anchorSelected = true;
+        this.lastRangeCardIds.clear();
+      }
+    });
   }
 
   protected readonly trackByCardId = (_index: number, card: CardSummaryDto): string => card.id;
@@ -309,6 +340,9 @@ export class BoardListViewComponent {
     if (visible.length === 0) {
       return;
     }
+    this.selectionAnchorCardId = null;
+    this.anchorSelected = true;
+    this.lastRangeCardIds.clear();
     const selected = this.selectedCardIds();
     if (this.allVisibleSelected()) {
       for (const card of visible) {
@@ -322,6 +356,97 @@ export class BoardListViewComponent {
       if (!selected.has(card.id)) {
         this.toggleCardSelection.emit({ cardId: card.id, shiftKey: false });
       }
+    }
+  }
+
+  protected onRowCheckboxClick(event: MouseEvent): void {
+    event.stopPropagation();
+  }
+
+  protected onRowCheckboxChange(card: CardSummaryDto, checkbox?: MatCheckbox): void {
+    const shiftKey = this.pendingCheckboxShiftKey;
+    this.pendingCheckboxShiftKey = false;
+    this.applyRowSelection(card, shiftKey, checkbox);
+  }
+
+  protected onRowClick(event: MouseEvent, card: CardSummaryDto): void {
+    if (!event.shiftKey) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('mat-checkbox, mat-form-field, button, a, input, select, textarea')) {
+      return;
+    }
+    event.preventDefault();
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+    this.applyRowSelection(card, true);
+  }
+
+  private applyRowSelection(card: CardSummaryDto, shiftKey: boolean, checkbox?: MatCheckbox): void {
+    const visible = this.visibleCards();
+    const current = this.selectedCardIds();
+
+    if (!shiftKey) {
+      const willBeSelected = !current.has(card.id);
+      this.selectionAnchorCardId = card.id;
+      this.anchorSelected = willBeSelected;
+      this.lastRangeCardIds = willBeSelected ? new Set([card.id]) : new Set();
+      this.toggleCardSelection.emit({ cardId: card.id, shiftKey: false });
+      return;
+    }
+
+    const targetIdx = visible.findIndex((c) => c.id === card.id);
+    if (targetIdx === -1) {
+      return;
+    }
+
+    let anchorIdx = this.selectionAnchorCardId
+      ? visible.findIndex((c) => c.id === this.selectionAnchorCardId)
+      : -1;
+    if (anchorIdx === -1) {
+      anchorIdx = visible.findIndex((c) => current.has(c.id));
+      if (anchorIdx === -1) {
+        this.selectionAnchorCardId = card.id;
+        this.anchorSelected = true;
+        this.lastRangeCardIds = new Set([card.id]);
+        const next = new Set(current);
+        next.add(card.id);
+        this.selectCards.emit(next);
+        if (checkbox) {
+          checkbox.checked = true;
+        }
+        return;
+      }
+      this.selectionAnchorCardId = visible[anchorIdx].id;
+      this.anchorSelected = true;
+      this.lastRangeCardIds = new Set([visible[anchorIdx].id]);
+    }
+
+    const start = Math.min(anchorIdx, targetIdx);
+    const end = Math.max(anchorIdx, targetIdx);
+    const rangeIds = visible.slice(start, end + 1).map((c) => c.id);
+    const next = new Set(current);
+
+    if (this.anchorSelected) {
+      for (const prevId of this.lastRangeCardIds) {
+        next.delete(prevId);
+      }
+      for (const id of rangeIds) {
+        next.add(id);
+      }
+      this.lastRangeCardIds = new Set(rangeIds);
+    } else {
+      for (const id of rangeIds) {
+        next.delete(id);
+      }
+      this.lastRangeCardIds = new Set();
+    }
+
+    this.selectCards.emit(next);
+    if (checkbox) {
+      checkbox.checked = next.has(card.id);
     }
   }
 

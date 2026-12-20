@@ -69,7 +69,7 @@ export interface BoardFilterPreset {
   readonly assigneeId?: string | null;
   readonly workTypeId?: string | null;
   readonly parentCardId?: string | null;
-  readonly dueState?: 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
+  readonly dueState?: 'all' | 'overdue' | 'dueToday' | 'dueSoon' | 'unscheduled';
   readonly groupBy?: 'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
   readonly boardSortField?: BoardCardSortField;
   readonly boardSortDirection?: BoardCardSortDirection;

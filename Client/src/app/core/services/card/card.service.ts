@@ -50,6 +50,7 @@ export class CardService {
     take = 20,
     sortBy?: BoardCardSortField | null,
     sortDir?: BoardCardSortDirection | null,
+    excludeExpiredDone = false,
   ): Observable<ColumnCardsPageDto> {
     let params = new HttpParams().set('skip', String(skip)).set('take', String(take));
     for (const columnId of columnIds) {
@@ -60,6 +61,9 @@ export class CardService {
       if (sortDir) {
         params = params.set('sortDir', sortDir);
       }
+    }
+    if (excludeExpiredDone) {
+      params = params.set('excludeExpiredDone', 'true');
     }
     return this.http.get<ColumnCardsPageDto>(apiUrl(`/boards/${boardId}/cards`), { params });
   }

@@ -359,6 +359,56 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
     }
 
     [TestMethod]
+    public async Task HubSummary_SeparatesDueTodayFromOverdueAndProvidesPreviewCards()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "hubdue@example.com", "hubdue");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Hub Due Board", KeyPrefix: "HDB")
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        var todayUtc = DateTimeOffset.UtcNow.UtcDateTime.Date;
+        var dueToday = new DateTimeOffset(todayUtc.AddHours(12), TimeSpan.Zero);
+        var dueYesterday = new DateTimeOffset(todayUtc.AddDays(-1).AddHours(12), TimeSpan.Zero);
+
+        var todayCard = await CreateCardAsync(board.Id, todoCol.Id, "Due today task", dueToday);
+        var overdueCard = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Actually overdue task",
+            dueYesterday
+        );
+
+        var hub = await _ownerClient.GetFromJsonAsync<BoardHubSummaryDto>(
+            "/api/boards/hub?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(hub);
+        var summary = hub.Boards.Single(b => b.Id == board.Id);
+
+        Assert.AreEqual(1, summary.OverdueCardCount);
+        Assert.AreEqual(1, summary.DueTodayCardCount);
+        Assert.IsNotNull(summary.OverdueCards);
+        Assert.HasCount(1, summary.OverdueCards);
+        Assert.AreEqual(overdueCard.CardKey, summary.OverdueCards[0].CardKey);
+        Assert.AreEqual("Actually overdue task", summary.OverdueCards[0].Title);
+        Assert.AreEqual(todoCol.Title, summary.OverdueCards[0].ColumnTitle);
+
+        Assert.IsNotNull(summary.DueTodayCards);
+        Assert.HasCount(1, summary.DueTodayCards);
+        Assert.AreEqual(todayCard.CardKey, summary.DueTodayCards[0].CardKey);
+        Assert.AreEqual("Due today task", summary.DueTodayCards[0].Title);
+
+        var focusToday = hub.FocusCards.Single(c => c.CardId == todayCard.Id);
+        var focusOverdue = hub.FocusCards.Single(c => c.CardId == overdueCard.Id);
+        Assert.IsFalse(focusToday.IsOverdue);
+        Assert.IsTrue(focusOverdue.IsOverdue);
+    }
+
+    [TestMethod]
     public async Task GlobalSearch_MatchesAcrossContentWithoutLeakingPrivateBoards_AndFocusBucketsWork()
     {
         var owner = await RegisterAndAuthenticateAsync(

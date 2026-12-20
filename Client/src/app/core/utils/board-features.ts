@@ -15,7 +15,24 @@ import {
 import { normalizeBoardSortDirection, normalizeBoardSortField } from './board-sort';
 
 export const DEFAULT_INITIAL_COLUMN_CARD_LIMIT = 15;
+export const DEFAULT_DONE_CARD_RETENTION_DAYS = 0;
 export const COLUMN_LOAD_MORE_BATCH_SIZE = 20;
+
+export const DONE_CARD_RETENTION_OPTIONS: readonly {
+  readonly value: number;
+  readonly label: string;
+}[] = [
+  { value: 0, label: 'Never (keep visible)' },
+  { value: 1, label: '1 day' },
+  { value: 3, label: '3 days' },
+  { value: 7, label: '7 days (1 week)' },
+  { value: 14, label: '14 days (2 weeks)' },
+  { value: 30, label: '30 days (1 month)' },
+  { value: 60, label: '60 days (2 months)' },
+  { value: 90, label: '90 days (3 months)' },
+  { value: 180, label: '180 days (6 months)' },
+  { value: 365, label: '365 days (1 year)' },
+];
 
 export const INITIAL_COLUMN_CARD_LIMIT_OPTIONS: readonly {
   readonly value: number;
@@ -60,6 +77,7 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: true,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  doneCardRetentionDays: DEFAULT_DONE_CARD_RETENTION_DAYS,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
@@ -88,6 +106,7 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: false,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  doneCardRetentionDays: DEFAULT_DONE_CARD_RETENTION_DAYS,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
@@ -116,6 +135,7 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   promptForResolutionOnDone: false,
   resolutionOptions: null,
   initialColumnCardLimit: DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
+  doneCardRetentionDays: DEFAULT_DONE_CARD_RETENTION_DAYS,
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
@@ -160,6 +180,7 @@ export function resolveBoardFeatures(
     promptForResolutionOnDone: s.promptForResolutionOnDone ?? true,
     resolutionOptions: s.resolutionOptions ?? null,
     initialColumnCardLimit: resolveInitialColumnCardLimit({ featureSettings: s }),
+    doneCardRetentionDays: resolveDoneCardRetentionDays({ featureSettings: s }),
     defaultCardSortField: normalizedSortField,
     defaultCardSortDirection: normalizedSortDir,
     defaultViewMode: normalizeDefaultViewMode(
@@ -205,6 +226,16 @@ export function resolveInitialColumnCardLimit(
     return 0;
   }
   return Math.min(500, Math.max(1, Math.round(raw)));
+}
+
+export function resolveDoneCardRetentionDays(
+  board?: Pick<BoardDetailDto | BoardSummaryDto, 'featureSettings'> | null,
+): number {
+  const raw = board?.featureSettings?.doneCardRetentionDays;
+  if (raw === undefined || raw === null || Number.isNaN(raw) || raw <= 0) {
+    return DEFAULT_DONE_CARD_RETENTION_DAYS;
+  }
+  return Math.min(3650, Math.max(1, Math.round(raw)));
 }
 
 export function resolveResolutionOptions(

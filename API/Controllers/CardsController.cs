@@ -59,6 +59,7 @@ public sealed class CardsController(ICardService cardService) : KanbanController
         [FromQuery] int take = 20,
         [FromQuery] string? sortBy = null,
         [FromQuery] string? sortDir = null,
+        [FromQuery] bool excludeExpiredDone = false,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
@@ -71,6 +72,7 @@ public sealed class CardsController(ICardService cardService) : KanbanController
                     take,
                     sortBy,
                     sortDir,
+                    excludeExpiredDone,
                     cancellationToken
                 )
             )

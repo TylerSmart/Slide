@@ -140,6 +140,7 @@ export interface BoardFeatureSettingsDto {
   readonly defaultCardSortField?: BoardCardSortField | null;
   readonly defaultCardSortDirection?: BoardCardSortDirection | null;
   readonly defaultViewMode?: 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null;
+  readonly doneCardRetentionDays?: number | null;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
@@ -208,6 +209,14 @@ export interface BoardMemberSummaryDto {
   readonly folderId: string | null;
 }
 
+export interface BoardDueCardPreviewDto {
+  readonly cardId: string;
+  readonly cardKey: string;
+  readonly title: string;
+  readonly columnTitle: string;
+  readonly dueDate: string;
+}
+
 export interface BoardSummaryDto {
   readonly id: string;
   readonly title: string;
@@ -227,6 +236,9 @@ export interface BoardSummaryDto {
   readonly archivedAt: string | null;
   readonly activeCardCount: number;
   readonly overdueCardCount: number;
+  readonly dueTodayCardCount?: number;
+  readonly overdueCards?: readonly BoardDueCardPreviewDto[];
+  readonly dueTodayCards?: readonly BoardDueCardPreviewDto[];
   readonly columnCount: number;
   readonly subBoardCount?: number;
   readonly updatedAt: string;
@@ -354,6 +366,7 @@ export interface BoardDetailDto {
   readonly projectBoards?: readonly ProjectBoardDto[];
   readonly featureSettings?: BoardFeatureSettingsDto | null;
   readonly columnCardCounts?: Readonly<Record<string, number>> | null;
+  readonly hiddenDoneColumnCardCounts?: Readonly<Record<string, number>> | null;
 }
 
 export interface WorkItemTypeDto {

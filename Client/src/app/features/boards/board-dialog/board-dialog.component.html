@@ -294,6 +294,25 @@
           </mat-form-field>
         </div>
 
+        <div class="column-limit-row">
+          <mat-form-field
+            appearance="outline"
+            class="grow-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>Hide Done items older than</mat-label>
+            <mat-select
+              [value]="currentDoneCardRetentionDays()"
+              (selectionChange)="setDoneCardRetentionDays($event.value)"
+              data-testid="done-card-retention-select"
+            >
+              @for (opt of doneCardRetentionOptions; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        </div>
+
         <div class="default-sort-row">
           <mat-form-field
             appearance="outline"

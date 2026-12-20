@@ -33,10 +33,12 @@ import {
   DEFAULT_BOARD_FEATURES,
   DEFAULT_INITIAL_COLUMN_CARD_LIMIT,
   DEFAULT_RESOLUTION_OPTIONS,
+  DONE_CARD_RETENTION_OPTIONS,
   INITIAL_COLUMN_CARD_LIMIT_OPTIONS,
   MINIMAL_CHORES_FEATURES,
   SIMPLE_TASKS_FEATURES,
   resolveBoardFeatures,
+  resolveDoneCardRetentionDays,
   resolveResolutionOptions,
 } from '../../../core/utils/board-features';
 import {
@@ -52,6 +54,7 @@ type BooleanBoardFeatureKey = Exclude<
   keyof BoardFeatureSettingsDto,
   | 'resolutionOptions'
   | 'initialColumnCardLimit'
+  | 'doneCardRetentionDays'
   | 'defaultCardSortField'
   | 'defaultCardSortDirection'
   | 'defaultViewMode'
@@ -120,6 +123,7 @@ export class BoardDialogComponent {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly newResolutionOption = signal('');
   protected readonly initialColumnLimitOptions = INITIAL_COLUMN_CARD_LIMIT_OPTIONS;
+  protected readonly doneCardRetentionOptions = DONE_CARD_RETENTION_OPTIONS;
 
   protected readonly backgroundTypes: readonly { value: BoardBackgroundType; label: string }[] = [
     { value: BoardBackgroundTypes.Default, label: 'Default Material Surface' },
@@ -310,6 +314,17 @@ export class BoardDialogComponent {
     this.featureSettings.update((current) => ({
       ...current,
       initialColumnCardLimit: limit,
+    }));
+  }
+
+  protected currentDoneCardRetentionDays(): number {
+    return resolveDoneCardRetentionDays({ featureSettings: this.featureSettings() });
+  }
+
+  protected setDoneCardRetentionDays(days: number): void {
+    this.featureSettings.update((current) => ({
+      ...current,
+      doneCardRetentionDays: days,
     }));
   }
 

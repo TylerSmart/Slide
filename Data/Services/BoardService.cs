@@ -1,4 +1,5 @@
 using App.Core.Boards;
+using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
 using App.Core.Realtime;
@@ -14,8 +15,14 @@ public sealed class BoardService(
     IFileStorageService fileStorage
 ) : IBoardService
 {
+    public Task<BoardHubSummaryDto> GetHubAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    ) => GetHubAsync(userId, timezoneOffsetMinutes: 0, cancellationToken);
+
     public async Task<BoardHubSummaryDto> GetHubAsync(
         Guid userId,
+        int timezoneOffsetMinutes,
         CancellationToken cancellationToken = default
     )
     {
@@ -27,9 +34,15 @@ public sealed class BoardService(
             .Select(f => MapFolder(f))
             .ToListAsync(cancellationToken);
 
-        var boards = await ListBoardsAsync(userId, includeArchived: false, cancellationToken);
+        var boards = await ListBoardsAsync(
+            userId,
+            includeArchived: false,
+            timezoneOffsetMinutes,
+            cancellationToken
+        );
 
         var now = DateTimeOffset.UtcNow;
+        var localToday = CardDueDateHelper.ResolveLocalToday(now, timezoneOffsetMinutes);
         var memberBoardIds = boards.Select(b => b.Id).ToHashSet();
 
         var candidateCards = await dbContext
@@ -49,7 +62,11 @@ public sealed class BoardService(
             .ToListAsync(cancellationToken);
 
         var focusCards = candidateCards
-            .Select(c => new { Card = c, IsOverdue = c.DueDate.HasValue && c.DueDate.Value < now })
+            .Select(c => new
+            {
+                Card = c,
+                IsOverdue = CardDueDateHelper.IsOverdue(c.DueDate, localToday),
+            })
             .OrderByDescending(x => x.IsOverdue)
             .ThenBy(x => x.Card.DueDate is null)
             .ThenBy(x => x.Card.DueDate)
@@ -177,9 +194,16 @@ public sealed class BoardService(
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
+    public Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
         Guid userId,
         bool includeArchived = false,
+        CancellationToken cancellationToken = default
+    ) => ListBoardsAsync(userId, includeArchived, timezoneOffsetMinutes: 0, cancellationToken);
+
+    public async Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
+        Guid userId,
+        bool includeArchived,
+        int timezoneOffsetMinutes,
         CancellationToken cancellationToken = default
     )
     {
@@ -208,10 +232,16 @@ public sealed class BoardService(
                     .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
 
         var now = DateTimeOffset.UtcNow;
+        var localToday = CardDueDateHelper.ResolveLocalToday(now, timezoneOffsetMinutes);
 
         return memberships
             .Select(m =>
-                MapBoardSummary(m.Board, m, memberCounts.GetValueOrDefault(m.BoardId, 1), now)
+                MapBoardSummary(
+                    m.Board,
+                    m,
+                    memberCounts.GetValueOrDefault(m.BoardId, 1),
+                    localToday
+                )
             )
             .OrderBy(b => b.IsArchived)
             .ThenByDescending(b => b.IsFavorite)
@@ -1861,7 +1891,12 @@ public sealed class BoardService(
                 .ThenInclude(c => c.Column)
             .FirstAsync(b => b.Id == boardId, cancellationToken);
 
-        return MapBoardSummary(board, membership, board.Members.Count, DateTimeOffset.UtcNow);
+        return MapBoardSummary(
+            board,
+            membership,
+            board.Members.Count,
+            DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime)
+        );
     }
 
     private static BoardFolderDto MapFolder(BoardFolder folder) =>
@@ -1878,13 +1913,26 @@ public sealed class BoardService(
         Board board,
         BoardMember membership,
         int memberCount,
-        DateTimeOffset now
+        DateOnly localToday
     )
     {
         var activeCards = board.Cards.Where(c => !c.IsArchived && !c.Column.IsArchived).ToList();
-        var overdueCount = activeCards.Count(c =>
-            c.Column.Stage != ColumnStage.Done && c.DueDate.HasValue && c.DueDate.Value < now
-        );
+        var overdueList = activeCards
+            .Where(c =>
+                c.Column.Stage != ColumnStage.Done
+                && CardDueDateHelper.IsOverdue(c.DueDate, localToday)
+            )
+            .OrderBy(c => c.DueDate)
+            .ThenBy(c => c.CardNumber)
+            .ToList();
+        var dueTodayList = activeCards
+            .Where(c =>
+                c.Column.Stage != ColumnStage.Done
+                && CardDueDateHelper.IsDueToday(c.DueDate, localToday)
+            )
+            .OrderByDescending(c => c.Priority)
+            .ThenBy(c => c.CardNumber)
+            .ToList();
         var columnCount = board.Columns.Count(c => !c.IsArchived);
 
         return new BoardSummaryDto(
@@ -1905,11 +1953,32 @@ public sealed class BoardService(
             board.IsArchived,
             board.ArchivedAt,
             activeCards.Count,
-            overdueCount,
+            overdueList.Count,
             columnCount,
             board.ModifiedAt,
             Math.Max(1, board.ProjectBoards.Count),
-            BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson)
+            BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson),
+            dueTodayList.Count,
+            overdueList
+                .Take(5)
+                .Select(c => new BoardDueCardPreviewDto(
+                    c.Id,
+                    c.CardKey,
+                    c.Title,
+                    c.Column.Title,
+                    c.DueDate!.Value
+                ))
+                .ToList(),
+            dueTodayList
+                .Take(5)
+                .Select(c => new BoardDueCardPreviewDto(
+                    c.Id,
+                    c.CardKey,
+                    c.Title,
+                    c.Column.Title,
+                    c.DueDate!.Value
+                ))
+                .ToList()
         );
     }
 

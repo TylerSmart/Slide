@@ -118,6 +118,28 @@ public sealed class CardService(
             cancellationToken
         );
 
+    public Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
+        Guid userId,
+        Guid boardId,
+        IReadOnlyList<Guid> columnIds,
+        int skip,
+        int take,
+        string? sortBy,
+        string? sortDir,
+        CancellationToken cancellationToken = default
+    ) =>
+        ListColumnCardsPageAsync(
+            userId,
+            boardId,
+            columnIds,
+            skip,
+            take,
+            sortBy,
+            sortDir,
+            excludeExpiredDone: false,
+            cancellationToken
+        );
+
     public async Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
         Guid userId,
         Guid boardId,
@@ -126,6 +148,7 @@ public sealed class CardService(
         int take,
         string? sortBy,
         string? sortDir,
+        bool excludeExpiredDone,
         CancellationToken cancellationToken = default
     )
     {
@@ -162,6 +185,24 @@ public sealed class CardService(
         var normalizedSkip = Math.Max(0, skip);
         var normalizedTake = Math.Clamp(take, 1, 200);
 
+        DateTimeOffset? doneRetentionCutoff = null;
+        if (excludeExpiredDone)
+        {
+            var featureJson = await dbContext
+                .Boards.AsNoTracking()
+                .Where(b => b.Id == boardId)
+                .Select(b => b.FeatureSettingsJson)
+                .FirstOrDefaultAsync(cancellationToken);
+            var settings = BoardFeatureSettingsSerializer.Deserialize(featureJson);
+            var retentionDays = BoardFeatureSettingsDto.NormalizeDoneCardRetentionDays(
+                settings.DoneCardRetentionDays
+            );
+            if (retentionDays > 0)
+            {
+                doneRetentionCutoff = DateTimeOffset.UtcNow.AddDays(-retentionDays);
+            }
+        }
+
         var rawMeta = await dbContext
             .Cards.AsNoTracking()
             .Where(c =>
@@ -171,6 +212,7 @@ public sealed class CardService(
             {
                 c.Id,
                 c.ColumnId,
+                ColumnStage = c.Column.Stage,
                 c.SwimlaneId,
                 c.Position,
                 c.CardNumber,
@@ -181,9 +223,21 @@ public sealed class CardService(
                 c.CreatedAt,
                 c.ModifiedAt,
                 c.ColumnEnteredAt,
+                c.CompletedAt,
                 c.IsArchived,
             })
             .ToListAsync(cancellationToken);
+
+        if (doneRetentionCutoff.HasValue)
+        {
+            var cutoff = doneRetentionCutoff.Value;
+            rawMeta = rawMeta
+                .Where(c =>
+                    c.ColumnStage != ColumnStage.Done
+                    || (c.CompletedAt ?? c.ColumnEnteredAt) >= cutoff
+                )
+                .ToList();
+        }
 
         var normField = BoardCardSort.NormalizeField(sortBy);
         var normDir = BoardCardSort.NormalizeDirection(normField, sortDir);

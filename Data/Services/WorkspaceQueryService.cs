@@ -151,13 +151,11 @@ public sealed class WorkspaceQueryService(
         CancellationToken cancellationToken = default
     )
     {
-        var clampedOffset = Math.Clamp(timezoneOffsetMinutes, -840, 840);
-        var localOffset = -TimeSpan.FromMinutes(clampedOffset);
-        var utcNow = DateTimeOffset.UtcNow;
-        var localTodayDate = utcNow.ToOffset(localOffset).Date;
-        var localTodayStart = new DateTimeOffset(localTodayDate, localOffset);
-        var localTomorrowStart = localTodayStart.AddDays(1);
-        var upcomingEnd = localTodayStart.AddDays(8);
+        var localToday = CardDueDateHelper.ResolveLocalToday(
+            DateTimeOffset.UtcNow,
+            timezoneOffsetMinutes
+        );
+        var upcomingEndDay = localToday.AddDays(7);
 
         var activeTimer = await timeTrackingService.GetActiveTimerAsync(userId, cancellationToken);
 
@@ -248,16 +246,16 @@ public sealed class WorkspaceQueryService(
 
             if (card.DueDate.HasValue)
             {
-                var due = card.DueDate.Value;
-                if (due < localTodayStart)
+                var dueDay = DateOnly.FromDateTime(card.DueDate.Value.UtcDateTime);
+                if (dueDay < localToday)
                 {
                     overdue.Add((card.ModifiedAt, item));
                 }
-                else if (due < localTomorrowStart)
+                else if (dueDay == localToday)
                 {
                     dueToday.Add((card.ModifiedAt, item));
                 }
-                else if (due < upcomingEnd)
+                else if (dueDay <= upcomingEndDay)
                 {
                     upcoming.Add((card.ModifiedAt, item));
                 }

@@ -19,6 +19,7 @@ import {
   isDuplicateResolution,
   resolutionTone,
   resolveBoardFeatures,
+  resolveDoneCardRetentionDays,
   resolveInitialColumnCardLimit,
   resolveResolutionOptions,
 } from './board-features';
@@ -297,5 +298,34 @@ describe('board-features utilities', () => {
       `Next requeue ${formatRecurrenceDateShort(new Date(2026, 11, 25))}`,
     );
     expect(fixedBlank).toContain('set Due date above');
+  });
+
+  it('resolveDoneCardRetentionDays normalizes null, zero, negative, and upper-clamped values', () => {
+    expect(resolveDoneCardRetentionDays(null)).toBe(0);
+    expect(
+      resolveDoneCardRetentionDays({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: null },
+      }),
+    ).toBe(0);
+    expect(
+      resolveDoneCardRetentionDays({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: -3 },
+      }),
+    ).toBe(0);
+    expect(
+      resolveDoneCardRetentionDays({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: 0 },
+      }),
+    ).toBe(0);
+    expect(
+      resolveDoneCardRetentionDays({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: 14 },
+      }),
+    ).toBe(14);
+    expect(
+      resolveDoneCardRetentionDays({
+        featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: 9999 },
+      }),
+    ).toBe(3650);
   });
 });

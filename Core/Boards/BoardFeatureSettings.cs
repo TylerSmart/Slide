@@ -27,10 +27,12 @@ public sealed record BoardFeatureSettingsDto(
     int? InitialColumnCardLimit = BoardFeatureSettingsDto.DefaultInitialColumnCardLimit,
     string? DefaultCardSortField = null,
     string? DefaultCardSortDirection = null,
-    string? DefaultViewMode = null
+    string? DefaultViewMode = null,
+    int? DoneCardRetentionDays = BoardFeatureSettingsDto.DefaultDoneCardRetentionDays
 )
 {
     public const int DefaultInitialColumnCardLimit = 15;
+    public const int DefaultDoneCardRetentionDays = 0;
     public const int ColumnLoadMoreBatchSize = 20;
 
     public static string? NormalizeDefaultViewMode(
@@ -88,6 +90,16 @@ public sealed record BoardFeatureSettingsDto(
         }
 
         return Math.Clamp(limit.Value, 1, 500);
+    }
+
+    public static int NormalizeDoneCardRetentionDays(int? days)
+    {
+        if (!days.HasValue || days.Value <= 0)
+        {
+            return 0;
+        }
+
+        return Math.Clamp(days.Value, 1, 3650);
     }
 
     public static IReadOnlyList<string> DefaultResolutionOptions { get; } =
@@ -158,7 +170,9 @@ public sealed record BoardFeatureSettingsDto(
             ResolutionOptions: null,
             InitialColumnCardLimit: DefaultInitialColumnCardLimit,
             DefaultCardSortField: null,
-            DefaultCardSortDirection: null
+            DefaultCardSortDirection: null,
+            DefaultViewMode: null,
+            DoneCardRetentionDays: DefaultDoneCardRetentionDays
         );
 }
 
@@ -186,6 +200,9 @@ public static class BoardFeatureSettingsSerializer
                 : null,
             InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
                 settings.InitialColumnCardLimit
+            ),
+            DoneCardRetentionDays = BoardFeatureSettingsDto.NormalizeDoneCardRetentionDays(
+                settings.DoneCardRetentionDays
             ),
             DefaultCardSortField = defaultSortField,
             DefaultCardSortDirection = defaultSortDirection,
@@ -226,6 +243,9 @@ public static class BoardFeatureSettingsSerializer
                     : null,
                 InitialColumnCardLimit = BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
                     parsed.InitialColumnCardLimit
+                ),
+                DoneCardRetentionDays = BoardFeatureSettingsDto.NormalizeDoneCardRetentionDays(
+                    parsed.DoneCardRetentionDays
                 ),
                 DefaultCardSortField = defaultSortField,
                 DefaultCardSortDirection = defaultSortDirection,

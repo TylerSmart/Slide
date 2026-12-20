@@ -1,5 +1,6 @@
 using System.Globalization;
 using App.Core.Boards;
+using App.Core.Cards;
 
 namespace App.Core.Analytics;
 
@@ -29,8 +30,9 @@ public static class FlowAnalyticsCalculator
         var activeCardCount = liveCards.Count;
         var activeStoryPoints = liveCards.Sum(c => c.StoryPoints ?? 0m);
         var blockedCardCount = liveCards.Count(c => c.IsBlocked);
+        var localToday = DateOnly.FromDateTime(now.UtcDateTime);
         var overdueCardCount = liveCards.Count(c =>
-            c.CurrentStage != ColumnStage.Done && c.DueDate.HasValue && c.DueDate.Value < now
+            c.CurrentStage != ColumnStage.Done && CardDueDateHelper.IsOverdue(c.DueDate, localToday)
         );
 
         var stageTransitionsByCard = activities

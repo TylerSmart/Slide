@@ -60,9 +60,10 @@ describe('BoardService', () => {
     httpMock.verify();
   });
 
-  it('fetches hub summary via GET /api/boards/hub', async () => {
+  it('fetches hub summary via GET /api/boards/hub with tzOffsetMinutes', async () => {
     const promise = firstValueFrom(service.getHub());
-    const req = httpMock.expectOne('/api/boards/hub');
+    const expectedOffset = String(new Date().getTimezoneOffset());
+    const req = httpMock.expectOne(`/api/boards/hub?tzOffsetMinutes=${expectedOffset}`);
     expect(req.request.method).toBe('GET');
     req.flush(mockHub);
     await expect(promise).resolves.toEqual(mockHub);

@@ -32,6 +32,14 @@ public sealed record BoardMemberSummaryDto(
     Guid? FolderId
 );
 
+public sealed record BoardDueCardPreviewDto(
+    Guid CardId,
+    string CardKey,
+    string Title,
+    string ColumnTitle,
+    DateTimeOffset DueDate
+);
+
 public sealed record BoardSummaryDto(
     Guid Id,
     string Title,
@@ -54,7 +62,10 @@ public sealed record BoardSummaryDto(
     int ColumnCount,
     DateTimeOffset UpdatedAt,
     int SubBoardCount = 1,
-    BoardFeatureSettingsDto? FeatureSettings = null
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    int DueTodayCardCount = 0,
+    IReadOnlyList<BoardDueCardPreviewDto>? OverdueCards = null,
+    IReadOnlyList<BoardDueCardPreviewDto>? DueTodayCards = null
 );
 
 public sealed record BoardColumnDto(
@@ -118,7 +129,8 @@ public sealed record BoardDetailDto(
     IReadOnlyList<WorkItemTypeDto>? WorkItemTypes = null,
     IReadOnlyList<ProjectBoardDto>? ProjectBoards = null,
     BoardFeatureSettingsDto? FeatureSettings = null,
-    IReadOnlyDictionary<Guid, int>? ColumnCardCounts = null
+    IReadOnlyDictionary<Guid, int>? ColumnCardCounts = null,
+    IReadOnlyDictionary<Guid, int>? HiddenDoneColumnCardCounts = null
 );
 
 public sealed record FocusCardPreviewDto(

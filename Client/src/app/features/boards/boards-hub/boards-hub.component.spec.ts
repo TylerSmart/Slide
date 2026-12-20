@@ -50,6 +50,25 @@ describe('BoardsHubComponent', () => {
         archivedAt: null,
         activeCardCount: 4,
         overdueCardCount: 1,
+        dueTodayCardCount: 1,
+        overdueCards: [
+          {
+            cardId: 'card-od-1',
+            cardKey: 'NAS-4',
+            title: 'Replace failing drive',
+            columnTitle: 'In Progress',
+            dueDate: '2026-12-18T12:00:00Z',
+          },
+        ],
+        dueTodayCards: [
+          {
+            cardId: 'card-dt-1',
+            cardKey: 'NAS-5',
+            title: 'Verify scrub logs',
+            columnTitle: 'To Do',
+            dueDate: '2026-12-20T12:00:00Z',
+          },
+        ],
         columnCount: 4,
         subBoardCount: 2,
         updatedAt: '2026-12-17T00:00:00Z',
@@ -184,5 +203,53 @@ describe('BoardsHubComponent', () => {
       '[data-testid="board-search-input"]',
     ) as HTMLInputElement;
     expect(input.value).toBe('NAS');
+  });
+
+  it('opens interactive overdue and due-today preview menus with direct card and board filter links', () => {
+    const overdueBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-overdue-pill"]',
+    ) as HTMLButtonElement;
+    expect(overdueBtn).toBeTruthy();
+    overdueBtn.click();
+    fixture.detectChanges();
+
+    const overduePreview = document.querySelector(
+      '[data-testid="hub-overdue-preview-item"]',
+    ) as HTMLAnchorElement;
+    expect(overduePreview).toBeTruthy();
+    expect(overduePreview.textContent).toContain('NAS-4');
+    expect(overduePreview.textContent).toContain('Replace failing drive');
+    expect(overduePreview.getAttribute('href')).toContain('/boards/b-1/cards/NAS-4');
+
+    const overdueFilterLink = document.querySelector(
+      '[data-testid="hub-filter-overdue-link"]',
+    ) as HTMLAnchorElement;
+    expect(overdueFilterLink).toBeTruthy();
+    expect(overdueFilterLink.getAttribute('href')).toContain('due=overdue');
+
+    // Close menu backdrop and open due-today menu
+    (document.querySelector('.cdk-overlay-backdrop') as HTMLElement | null)?.click();
+    fixture.detectChanges();
+
+    const dueTodayBtn = fixture.nativeElement.querySelector(
+      '[data-testid="board-due-today-pill"]',
+    ) as HTMLButtonElement;
+    expect(dueTodayBtn).toBeTruthy();
+    expect(dueTodayBtn.textContent).toContain('1 due today');
+    dueTodayBtn.click();
+    fixture.detectChanges();
+
+    const dueTodayPreview = document.querySelector(
+      '[data-testid="hub-due-today-preview-item"]',
+    ) as HTMLAnchorElement;
+    expect(dueTodayPreview).toBeTruthy();
+    expect(dueTodayPreview.textContent).toContain('NAS-5');
+    expect(dueTodayPreview.getAttribute('href')).toContain('/boards/b-1/cards/NAS-5');
+
+    const dueTodayFilterLink = document.querySelector(
+      '[data-testid="hub-filter-due-today-link"]',
+    ) as HTMLAnchorElement;
+    expect(dueTodayFilterLink).toBeTruthy();
+    expect(dueTodayFilterLink.getAttribute('href')).toContain('due=dueToday');
   });
 });

@@ -409,4 +409,83 @@ describe('BoardListViewComponent', () => {
     expect(fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell').length).toBe(7);
     expect(fixture.nativeElement.querySelector('th.col-due')).toBeTruthy();
   });
+
+  it('supports file-system style Shift-click range selection, shrinking, disjoint ranges, and row Shift-click', () => {
+    const cards = [1, 2, 3, 4, 5, 6].map((n) => makeCard(n));
+    fixture.componentRef.setInput('cards', cards);
+    fixture.componentRef.setInput('selectedCardIds', new Set<string>());
+    fixture.detectChanges();
+
+    let currentSelection = new Set<string>();
+    fixture.componentInstance.toggleCardSelection.subscribe(({ cardId }) => {
+      const next = new Set(currentSelection);
+      if (next.has(cardId)) {
+        next.delete(cardId);
+      } else {
+        next.add(cardId);
+      }
+      currentSelection = next;
+      fixture.componentRef.setInput('selectedCardIds', next);
+      fixture.detectChanges();
+    });
+    fixture.componentInstance.selectCards.subscribe((ids) => {
+      currentSelection = new Set(ids);
+      fixture.componentRef.setInput('selectedCardIds', currentSelection);
+      fixture.detectChanges();
+    });
+
+    const getCheckboxes = () =>
+      Array.from(
+        fixture.nativeElement.querySelectorAll(
+          '[data-testid="list-row-checkbox"] input',
+        ) as NodeListOf<HTMLInputElement>,
+      );
+
+    // Click row 1 normally -> selects card-1 as anchor
+    getCheckboxes()[0].click();
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1']);
+
+    // Shift-click row 4 -> selects range 1..4
+    getCheckboxes()[3].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-3', 'card-4']);
+
+    // Shift-click row 2 -> shrinks range around anchor (1) to 1..2
+    getCheckboxes()[1].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2']);
+
+    // Normal click row 5 -> adds card-5 and moves anchor to card-5
+    getCheckboxes()[4].click();
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-5']);
+
+    // Shift-click row 6 -> adds disjoint range 5..6 while keeping 1..2
+    getCheckboxes()[5].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-5', 'card-6']);
+
+    // Normal click row 5 to deselect it (anchor becomes deselected), then Shift-click row 6 -> deselects 5..6
+    getCheckboxes()[4].click();
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-6']);
+    getCheckboxes()[5].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2']);
+
+    // Reset selection, anchor on row 1, then Shift-click row 3 outside interactive controls -> selects 1..3
+    currentSelection = new Set();
+    fixture.componentRef.setInput('selectedCardIds', currentSelection);
+    fixture.detectChanges();
+    getCheckboxes()[0].click();
+    fixture.detectChanges();
+    const rows = fixture.nativeElement.querySelectorAll(
+      '[data-testid="list-view-row"]',
+    ) as NodeListOf<HTMLElement>;
+    const nonInteractiveCell = rows[2].querySelector('td.col-tracked') as HTMLElement;
+    nonInteractiveCell.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    fixture.detectChanges();
+    expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-3']);
+  });
 });

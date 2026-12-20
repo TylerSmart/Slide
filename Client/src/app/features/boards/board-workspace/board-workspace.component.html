@@ -699,6 +699,21 @@
               <span>Filters</span>
             </button>
 
+            @if (filterDueState() !== 'all') {
+              <button
+                mat-stroked-button
+                type="button"
+                class="toolbar-chip-btn compact-btn active-view-btn active-due-chip"
+                (click)="filterDueState.set('all')"
+                matTooltip="Clear due date filter"
+                data-testid="active-due-filter-chip"
+              >
+                <mat-icon>event</mat-icon>
+                <span>{{ activeDueFilterLabel() }}</span>
+                <mat-icon iconPositionEnd>close</mat-icon>
+              </button>
+            }
+
             <mat-menu #filterMenu="matMenu">
               @if (features().priority) {
                 <button mat-menu-item [matMenuTriggerFor]="filterPriorityMenu">
@@ -749,6 +764,13 @@
             <mat-menu #filterDueMenu="matMenu">
               <button mat-menu-item (click)="filterDueState.set('all')">Any Date</button>
               <button mat-menu-item (click)="filterDueState.set('overdue')">Overdue</button>
+              <button
+                mat-menu-item
+                (click)="filterDueState.set('dueToday')"
+                data-testid="filter-due-today-option"
+              >
+                Due Today
+              </button>
               <button mat-menu-item (click)="filterDueState.set('dueSoon')">Due Next 7 Days</button>
               <button mat-menu-item (click)="filterDueState.set('unscheduled')">Unscheduled</button>
             </mat-menu>
@@ -1331,6 +1353,7 @@
             [(sortAscending)]="listSortAscending"
             (openCard)="openLinkedCard($event)"
             (toggleCardSelection)="toggleCardSelection($event.cardId, $event.shiftKey)"
+            (selectCards)="setSelectedCards($event)"
             (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
             (inlineUpdateCard)="onInlineCardUpdate($event)"
           ></app-board-list-view>
@@ -1571,6 +1594,40 @@
                       </div>
                     }
 
+                    @if (hiddenDoneCountForBoardColumn(col) > 0 && !hasActiveFilters()) {
+                      <div
+                        class="column-expired-done-footer"
+                        data-testid="column-expired-done-footer"
+                      >
+                        <button
+                          mat-button
+                          type="button"
+                          class="compact-btn"
+                          (click)="toggleShowExpiredDoneCards()"
+                          data-testid="toggle-expired-done-btn"
+                        >
+                          <mat-icon>{{
+                            showExpiredDoneCards() ? 'visibility_off' : 'history'
+                          }}</mat-icon>
+                          <span>
+                            {{
+                              showExpiredDoneCards()
+                                ? 'Hide ' +
+                                  hiddenDoneCountForBoardColumn(col) +
+                                  ' older (> ' +
+                                  doneRetentionDays() +
+                                  'd)'
+                                : 'Show ' +
+                                  hiddenDoneCountForBoardColumn(col) +
+                                  ' older (> ' +
+                                  doneRetentionDays() +
+                                  'd)'
+                            }}
+                          </span>
+                        </button>
+                      </div>
+                    }
+
                     @if (canCreateInBoardColumn(col)) {
                       <div class="quick-add-area">
                         <button
@@ -1714,6 +1771,40 @@
                             </article>
                           }
                         </div>
+
+                        @if (hiddenDoneCountForBoardColumn(col) > 0 && !hasActiveFilters()) {
+                          <div
+                            class="column-expired-done-footer"
+                            data-testid="column-expired-done-footer"
+                          >
+                            <button
+                              mat-button
+                              type="button"
+                              class="compact-btn"
+                              (click)="toggleShowExpiredDoneCards()"
+                              data-testid="toggle-expired-done-btn"
+                            >
+                              <mat-icon>{{
+                                showExpiredDoneCards() ? 'visibility_off' : 'history'
+                              }}</mat-icon>
+                              <span>
+                                {{
+                                  showExpiredDoneCards()
+                                    ? 'Hide ' +
+                                      hiddenDoneCountForBoardColumn(col) +
+                                      ' older (> ' +
+                                      doneRetentionDays() +
+                                      'd)'
+                                    : 'Show ' +
+                                      hiddenDoneCountForBoardColumn(col) +
+                                      ' older (> ' +
+                                      doneRetentionDays() +
+                                      'd)'
+                                }}
+                              </span>
+                            </button>
+                          </div>
+                        }
 
                         @if (canCreateInBoardColumn(col)) {
                           <button

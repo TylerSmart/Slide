@@ -7,6 +7,12 @@ public interface IBoardService
         CancellationToken cancellationToken = default
     );
 
+    Task<BoardHubSummaryDto> GetHubAsync(
+        Guid userId,
+        int timezoneOffsetMinutes,
+        CancellationToken cancellationToken = default
+    );
+
     Task<BoardFolderDto> CreateFolderAsync(
         Guid userId,
         CreateBoardFolderRequest request,
@@ -29,6 +35,13 @@ public interface IBoardService
     Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
         Guid userId,
         bool includeArchived = false,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<BoardSummaryDto>> ListBoardsAsync(
+        Guid userId,
+        bool includeArchived,
+        int timezoneOffsetMinutes,
         CancellationToken cancellationToken = default
     );
 

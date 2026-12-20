@@ -4,6 +4,9 @@ using System.Net.Http.Json;
 using App.Core.Authentication;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace App.API.IntegrationTests;
 
@@ -159,6 +162,95 @@ public sealed class BoardColumnPaginationIntegrationTests
         );
         Assert.IsNotNull(unlimitedBoard);
         Assert.HasCount(24, unlimitedBoard.Cards);
+    }
+
+    [TestMethod]
+    public async Task GetBoardAndListColumnCards_RespectDoneCardRetentionDays()
+    {
+        await RegisterAndAuthorizeAsync(_client, "retention-owner@example.com", "retentionowner");
+
+        var createBoardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                Title: "Retention Board",
+                KeyPrefix: "RET",
+                FeatureSettings: BoardFeatureSettingsDto.FullDefault with
+                {
+                    InitialColumnCardLimit = 5,
+                    DoneCardRetentionDays = 7,
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createBoardResp.StatusCode);
+        var board = await createBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var recentIds = new List<Guid>();
+        for (var i = 1; i <= 2; i++)
+        {
+            var resp = await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(ColumnId: doneCol.Id, Title: $"Recent Done {i}")
+            );
+            resp.EnsureSuccessStatusCode();
+            var created = await resp.Content.ReadFromJsonAsync<CardDetailDto>();
+            recentIds.Add(created!.Id);
+        }
+
+        var oldIds = new List<Guid>();
+        for (var i = 1; i <= 2; i++)
+        {
+            var resp = await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(ColumnId: doneCol.Id, Title: $"Old Done {i}")
+            );
+            resp.EnsureSuccessStatusCode();
+            var created = await resp.Content.ReadFromJsonAsync<CardDetailDto>();
+            oldIds.Add(created!.Id);
+        }
+
+        // Backdate old Done cards by 15 days
+        var backdatedAt = DateTimeOffset.UtcNow.AddDays(-15);
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var oldCards = await db.Cards.Where(c => oldIds.Contains(c.Id)).ToListAsync();
+            foreach (var c in oldCards)
+            {
+                c.CompletedAt = backdatedAt;
+                c.ColumnEnteredAt = backdatedAt;
+                c.ModifiedAt = backdatedAt;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        // Capped load hides old Done cards, adjusts ColumnCardCounts, and reports HiddenDoneColumnCardCounts
+        var cappedBoard = await _client.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}?applyStageCardLimit=true"
+        );
+        Assert.IsNotNull(cappedBoard);
+        Assert.HasCount(2, cappedBoard.Cards);
+        Assert.IsTrue(cappedBoard.Cards.All(c => recentIds.Contains(c.Id)));
+        Assert.AreEqual(2, cappedBoard.ColumnCardCounts![doneCol.Id]);
+        Assert.IsNotNull(cappedBoard.HiddenDoneColumnCardCounts);
+        Assert.AreEqual(2, cappedBoard.HiddenDoneColumnCardCounts[doneCol.Id]);
+
+        // ListColumnCards with excludeExpiredDone=true excludes old Done cards
+        var filteredPage = await _client.GetFromJsonAsync<ColumnCardsPageDto>(
+            $"/api/boards/{board.Id}/cards?columnIds={doneCol.Id}&skip=0&take=20&excludeExpiredDone=true"
+        );
+        Assert.IsNotNull(filteredPage);
+        Assert.AreEqual(2, filteredPage.TotalCount);
+        Assert.HasCount(2, filteredPage.Cards);
+        Assert.IsTrue(filteredPage.Cards.All(c => recentIds.Contains(c.Id)));
+
+        // Uncapped load returns all 4 Done cards AND still reports HiddenDoneColumnCardCounts
+        var fullBoard = await _client.GetFromJsonAsync<BoardDetailDto>($"/api/boards/{board.Id}");
+        Assert.IsNotNull(fullBoard);
+        Assert.HasCount(4, fullBoard.Cards);
+        Assert.IsNotNull(fullBoard.HiddenDoneColumnCardCounts);
+        Assert.AreEqual(2, fullBoard.HiddenDoneColumnCardCounts[doneCol.Id]);
     }
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(

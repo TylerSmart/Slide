@@ -82,6 +82,7 @@ import {
   formatRecurrenceCadence,
   formatRequeueCountdown,
   resolveBoardFeatures,
+  resolveDoneCardRetentionDays,
   resolveResolutionOptions,
   resolutionTone,
 } from '../../../core/utils/board-features';
@@ -170,7 +171,7 @@ import { WorkItemTypesDialogComponent } from '../work-item-types-dialog/work-ite
 export type GroupByMode =
   'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
 export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics' | 'tree';
-export type DueFilterState = 'all' | 'overdue' | 'dueSoon' | 'unscheduled';
+export type DueFilterState = 'all' | 'overdue' | 'dueToday' | 'dueSoon' | 'unscheduled';
 
 const VIEW_MODES: readonly BoardViewMode[] = ['board', 'list', 'calendar', 'analytics', 'tree'];
 const GROUP_BY_MODES: readonly GroupByMode[] = [
@@ -182,7 +183,13 @@ const GROUP_BY_MODES: readonly GroupByMode[] = [
   'assignee',
   'label',
 ];
-const DUE_FILTER_STATES: readonly DueFilterState[] = ['all', 'overdue', 'dueSoon', 'unscheduled'];
+const DUE_FILTER_STATES: readonly DueFilterState[] = [
+  'all',
+  'overdue',
+  'dueToday',
+  'dueSoon',
+  'unscheduled',
+];
 const LIST_SORT_FIELDS: readonly ListSortField[] = [
   'cardKey',
   'title',
@@ -362,6 +369,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly mobileSidebarOpen = signal(false);
   protected readonly mobileFiltersOpen = signal(false);
   protected readonly showBacklogColumn = signal(true);
+  protected readonly showExpiredDoneCards = signal(false);
   protected readonly activeSubBoardId = signal<string | null>(null);
   protected readonly draggingCard = signal<CardSummaryDto | null>(null);
   protected readonly boardCardsCapped = signal(false);
@@ -736,6 +744,14 @@ export class BoardWorkspaceComponent implements OnInit {
       ) {
         return false;
       }
+    } else if (criteria.dueState === 'dueToday') {
+      if (
+        !c.dueDate ||
+        criteria.doneColIds.has(c.columnId) ||
+        !isIsoDateToday(c.dueDate, criteria.nowMs)
+      ) {
+        return false;
+      }
     } else if (criteria.dueState === 'dueSoon') {
       if (
         !c.dueDate ||
@@ -905,6 +921,8 @@ export class BoardWorkspaceComponent implements OnInit {
     ];
   });
 
+  protected readonly doneRetentionDays = computed(() => resolveDoneCardRetentionDays(this.board()));
+
   protected readonly swimlaneRowCounts = computed<ReadonlyMap<string, number>>(() => {
     const rows = this.swimlaneRows();
     const cols = this.visibleBoardColumns();
@@ -918,7 +936,10 @@ export class BoardWorkspaceComponent implements OnInit {
     for (const row of rows) {
       let total = 0;
       for (const card of cards) {
-        if (!this.cardMatchesSwimlaneRow(card, mode, row)) {
+        if (
+          this.isCardHiddenByDoneRetention(card) ||
+          !this.cardMatchesSwimlaneRow(card, mode, row)
+        ) {
           continue;
         }
         for (const statusSet of colStatusSets) {
@@ -982,6 +1003,7 @@ export class BoardWorkspaceComponent implements OnInit {
           this.appliedInitialDefaultForBoardId = null;
           this.loadedFullBoardId.set(null);
           this.boardCardsCapped.set(false);
+          this.showExpiredDoneCards.set(false);
           this.maxExpandedStageLimit.set(null);
           this.loadingMoreColumnIds.set(new Set());
           this.loadingFullBoard = false;
@@ -1150,7 +1172,10 @@ export class BoardWorkspaceComponent implements OnInit {
           this.boardSortField.set(boardDefault.field);
           this.boardSortDirection.set(boardDefault.direction);
         }
-        const anyCapped = this.hasAnyCappedColumns(detail);
+        const hasHiddenDone = Object.values(detail.hiddenDoneColumnCardCounts ?? {}).some(
+          (n) => n > 0,
+        );
+        const anyCapped = this.hasAnyCappedColumns(detail) || (useCap && hasHiddenDone);
         this.boardCardsCapped.set(anyCapped);
         if (!useCap || !anyCapped) {
           this.loadedFullBoardId.set(boardId);
@@ -1223,7 +1248,7 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   private shouldRequestCappedBoard(boardId: string): boolean {
-    if (this.loadedFullBoardId() === boardId) {
+    if (this.loadedFullBoardId() === boardId || this.showExpiredDoneCards()) {
       return false;
     }
     if (this.viewMode() !== 'board' || this.hasActiveFilters() || this.groupBy() !== 'none') {
@@ -1389,6 +1414,78 @@ export class BoardWorkspaceComponent implements OnInit {
     return col.mappedStatusIds.every((id) => lookup.get(id)?.stage === ColumnStages.Backlog);
   }
 
+  protected isCardExpiredByDoneRetention(card: CardSummaryDto): boolean {
+    const days = this.doneRetentionDays();
+    if (days <= 0) {
+      return false;
+    }
+    const statusCol = this.statusColumnLookup().get(card.columnId);
+    if (statusCol?.stage !== ColumnStages.Done) {
+      return false;
+    }
+    const rawTs = card.completedAt ?? card.columnEnteredAt ?? card.modifiedAt;
+    if (!rawTs) {
+      return false;
+    }
+    const parsedMs = Date.parse(rawTs);
+    if (Number.isNaN(parsedMs)) {
+      return false;
+    }
+    return parsedMs < Date.now() - days * 86_400_000;
+  }
+
+  protected isCardHiddenByDoneRetention(card: CardSummaryDto): boolean {
+    return !this.showExpiredDoneCards() && this.isCardExpiredByDoneRetention(card);
+  }
+
+  protected hiddenDoneCountForBoardColumn(boardCol: ProjectBoardColumnDto): number {
+    const current = this.board();
+    if (!current || this.doneRetentionDays() <= 0) {
+      return 0;
+    }
+    const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
+    if (scopeIds.length === 0 && current.hiddenDoneColumnCardCounts) {
+      let sum = 0;
+      for (const sid of boardCol.mappedStatusIds) {
+        sum += current.hiddenDoneColumnCardCounts[sid] ?? 0;
+      }
+      return sum;
+    }
+    const mappedSet = new Set(boardCol.mappedStatusIds);
+    const scopeSet = scopeIds.length > 0 ? new Set(scopeIds) : null;
+    return current.cards.filter(
+      (c) =>
+        !c.isArchived &&
+        mappedSet.has(c.columnId) &&
+        (!scopeSet || (c.workItemTypeId && scopeSet.has(c.workItemTypeId))) &&
+        this.isCardExpiredByDoneRetention(c),
+    ).length;
+  }
+
+  protected toggleShowExpiredDoneCards(): void {
+    const next = !this.showExpiredDoneCards();
+    this.showExpiredDoneCards.set(next);
+    const current = this.board();
+    if (next && current && this.loadedFullBoardId() !== current.id) {
+      this.loadBoard(current.id, this.loadedCardKey, true);
+    }
+  }
+
+  protected activeDueFilterLabel(): string {
+    switch (this.filterDueState()) {
+      case 'overdue':
+        return 'Overdue';
+      case 'dueToday':
+        return 'Due Today';
+      case 'dueSoon':
+        return 'Due Next 7 Days';
+      case 'unscheduled':
+        return 'Unscheduled';
+      default:
+        return '';
+    }
+  }
+
   protected columnLoadedCardCount(boardCol: ProjectBoardColumnDto): number {
     const mappedSet = new Set(boardCol.mappedStatusIds);
     const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
@@ -1397,6 +1494,7 @@ export class BoardWorkspaceComponent implements OnInit {
     return (this.board()?.cards ?? []).filter(
       (c) =>
         !c.isArchived &&
+        !this.isCardHiddenByDoneRetention(c) &&
         mappedSet.has(c.columnId) &&
         (!scopeSet || (c.workItemTypeId && scopeSet.has(c.workItemTypeId))),
     ).length;
@@ -1440,21 +1538,42 @@ export class BoardWorkspaceComponent implements OnInit {
       this.boardSortField() !== 'manual' ||
       this.hasExplicitBoardSortParam ||
       this.hasStoredBoardSort;
+    const excludeExpiredDone = !this.showExpiredDoneCards() && this.doneRetentionDays() > 0;
     const page$ = sendSortForPage
-      ? this.cardService.listColumnCardsPage(
-          current.id,
-          boardCol.mappedStatusIds,
-          skip,
-          COLUMN_LOAD_MORE_BATCH_SIZE,
-          this.boardSortField(),
-          this.boardSortDirection(),
-        )
-      : this.cardService.listColumnCardsPage(
-          current.id,
-          boardCol.mappedStatusIds,
-          skip,
-          COLUMN_LOAD_MORE_BATCH_SIZE,
-        );
+      ? excludeExpiredDone
+        ? this.cardService.listColumnCardsPage(
+            current.id,
+            boardCol.mappedStatusIds,
+            skip,
+            COLUMN_LOAD_MORE_BATCH_SIZE,
+            this.boardSortField(),
+            this.boardSortDirection(),
+            true,
+          )
+        : this.cardService.listColumnCardsPage(
+            current.id,
+            boardCol.mappedStatusIds,
+            skip,
+            COLUMN_LOAD_MORE_BATCH_SIZE,
+            this.boardSortField(),
+            this.boardSortDirection(),
+          )
+      : excludeExpiredDone
+        ? this.cardService.listColumnCardsPage(
+            current.id,
+            boardCol.mappedStatusIds,
+            skip,
+            COLUMN_LOAD_MORE_BATCH_SIZE,
+            undefined,
+            undefined,
+            true,
+          )
+        : this.cardService.listColumnCardsPage(
+            current.id,
+            boardCol.mappedStatusIds,
+            skip,
+            COLUMN_LOAD_MORE_BATCH_SIZE,
+          );
 
     page$.subscribe({
       next: (page) => {
@@ -1602,7 +1721,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
     return this.filteredCards()
       .filter((card) => {
-        if (!mappedSet.has(card.columnId)) {
+        if (!mappedSet.has(card.columnId) || this.isCardHiddenByDoneRetention(card)) {
           return false;
         }
         if (!row) {
@@ -1618,7 +1737,15 @@ export class BoardWorkspaceComponent implements OnInit {
   protected boardColumnActiveCount(boardCol: ProjectBoardColumnDto): number {
     const current = this.board();
     const scopeIds = this.activeSubBoard()?.filteredWorkItemTypeIds ?? [];
-    if (scopeIds.length === 0 && current?.columnCardCounts) {
+    if (
+      current &&
+      scopeIds.length === 0 &&
+      current.columnCardCounts &&
+      !(
+        this.doneRetentionDays() > 0 &&
+        (this.showExpiredDoneCards() || this.loadedFullBoardId() === current.id)
+      )
+    ) {
       let sum = 0;
       for (const sid of boardCol.mappedStatusIds) {
         sum += current.columnCardCounts[sid] ?? 0;
@@ -1632,6 +1759,7 @@ export class BoardWorkspaceComponent implements OnInit {
     return (current?.cards ?? []).filter(
       (c) =>
         !c.isArchived &&
+        !this.isCardHiddenByDoneRetention(c) &&
         mappedSet.has(c.columnId) &&
         (!scopeSet || (c.workItemTypeId && scopeSet.has(c.workItemTypeId))),
     ).length;
@@ -2692,6 +2820,10 @@ export class BoardWorkspaceComponent implements OnInit {
       }
       return next;
     });
+  }
+
+  protected setSelectedCards(ids: ReadonlySet<string>): void {
+    this.selectedCardIds.set(new Set(ids));
   }
 
   protected onCardClick(event: MouseEvent, card: CardSummaryDto): void {

@@ -1503,4 +1503,90 @@ describe('BoardWorkspaceComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="bulk-due-date-menu-btn"]'),
     ).toBeNull();
   });
+
+  it('filters dueToday items with removable chip and hides/shows expired Done cards based on retention days', () => {
+    const today = new Date();
+    const todayIso = toMiddayUtcIso(today);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayIso = toMiddayUtcIso(yesterday);
+    const oldDoneIso = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    const recentDoneIso = new Date(Date.now() - 2 * 86_400_000).toISOString();
+
+    component['board'].set({
+      ...mockBoard,
+      featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: 7 },
+      columnCardCounts: { 'c-1': 2, 'c-2': 2 },
+      hiddenDoneColumnCardCounts: { 'c-2': 1 },
+      cards: [
+        { ...mockBoard.cards[0], id: 'c-today', cardKey: 'SLD-1', dueDate: todayIso },
+        { ...mockBoard.cards[0], id: 'c-overdue', cardKey: 'SLD-2', dueDate: yesterdayIso },
+        {
+          ...mockBoard.cards[0],
+          id: 'c-done-recent',
+          cardKey: 'SLD-3',
+          columnId: 'c-2',
+          completedAt: recentDoneIso,
+          columnEnteredAt: recentDoneIso,
+        },
+        {
+          ...mockBoard.cards[0],
+          id: 'c-done-old',
+          cardKey: 'SLD-4',
+          columnId: 'c-2',
+          completedAt: oldDoneIso,
+          columnEnteredAt: oldDoneIso,
+        },
+      ],
+    });
+    component['loadedFullBoardId'].set('b-1');
+    fixture.detectChanges();
+
+    // Done column hides old card (> 7d) and shows toggle button
+    const doneCol = component['visibleBoardColumns']().find((c) => c.title === 'Done')!;
+    expect(component['getBoardColumnCards'](doneCol).map((c) => c.id)).toEqual(['c-done-recent']);
+    expect(component['boardColumnActiveCount'](doneCol)).toBe(1);
+    expect(component['columnRemainingCardCount'](doneCol)).toBe(0);
+    expect(component['hiddenDoneCountForBoardColumn'](doneCol)).toBe(1);
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="toggle-expired-done-btn"]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(toggleBtn.textContent).toContain('Show 1 older (> 7d)');
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(
+      component['getBoardColumnCards'](doneCol)
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(['c-done-old', 'c-done-recent']);
+    expect(component['boardColumnActiveCount'](doneCol)).toBe(2);
+    expect(toggleBtn.textContent).toContain('Hide 1 older (> 7d)');
+
+    toggleBtn.click();
+    fixture.detectChanges();
+    expect(component['getBoardColumnCards'](doneCol).map((c) => c.id)).toEqual(['c-done-recent']);
+    expect(component['boardColumnActiveCount'](doneCol)).toBe(1);
+    expect(component['columnRemainingCardCount'](doneCol)).toBe(0);
+
+    // Due Today filter shows only open due-today item and renders removable active chip
+    component['filterDueState'].set('dueToday');
+    fixture.detectChanges();
+    expect(component['filteredCards']().map((c) => c.id)).toEqual(['c-today']);
+
+    const dueChip = fixture.nativeElement.querySelector(
+      '[data-testid="active-due-filter-chip"]',
+    ) as HTMLButtonElement;
+    expect(dueChip).toBeTruthy();
+    expect(dueChip.textContent).toContain('Due Today');
+
+    dueChip.click();
+    fixture.detectChanges();
+    expect(component['filterDueState']()).toBe('all');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="active-due-filter-chip"]'),
+    ).toBeNull();
+  });
 });

@@ -819,9 +819,12 @@ internal static partial class KanbanAccessHelper
                 c.CreatedAt,
                 c.ModifiedAt,
                 c.ColumnEnteredAt,
+                c.CompletedAt,
                 c.IsArchived,
             })
             .ToListAsync(cancellationToken);
+
+        var completedAtById = rawProjectedCards.ToDictionary(c => c.Id, c => c.CompletedAt);
 
         var projectedCards = rawProjectedCards
             .Select(c => new CardSortKey(
@@ -841,11 +844,47 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
+        var columnStageById = activeColumns.ToDictionary(c => c.Id, c => c.Stage);
+        var doneRetentionDays = BoardFeatureSettingsDto.NormalizeDoneCardRetentionDays(
+            featureSettings.DoneCardRetentionDays
+        );
+        DateTimeOffset? doneRetentionCutoff =
+            doneRetentionDays > 0 ? DateTimeOffset.UtcNow.AddDays(-doneRetentionDays) : null;
+
+        bool IsExpiredDone(CardSortKey item)
+        {
+            if (
+                !doneRetentionCutoff.HasValue
+                || item.IsArchived
+                || !columnStageById.TryGetValue(item.ColumnId, out var stage)
+                || stage != ColumnStage.Done
+            )
+            {
+                return false;
+            }
+
+            var referenceAt = completedAtById.GetValueOrDefault(item.Id) ?? item.ColumnEnteredAt;
+            return referenceAt < doneRetentionCutoff.Value;
+        }
+
+        var hiddenDoneColumnCardCounts = new Dictionary<Guid, int>();
         var columnCardCounts = activeColumns.ToDictionary(col => col.Id, _ => 0);
         foreach (var item in projectedCards)
         {
+            if (item.IsArchived)
+            {
+                continue;
+            }
+
+            var expiredDone = IsExpiredDone(item);
+            if (expiredDone)
+            {
+                hiddenDoneColumnCardCounts[item.ColumnId] =
+                    hiddenDoneColumnCardCounts.GetValueOrDefault(item.ColumnId) + 1;
+            }
+
             if (
-                !item.IsArchived
+                !(applyStageCardLimit && expiredDone)
                 && columnCardCounts.TryGetValue(item.ColumnId, out var currentCount)
             )
             {
@@ -853,7 +892,6 @@ internal static partial class KanbanAccessHelper
             }
         }
 
-        var columnStageById = activeColumns.ToDictionary(c => c.Id, c => c.Stage);
         var effectiveLimit = applyStageCardLimit
             ? BoardFeatureSettingsDto.NormalizeInitialColumnCardLimit(
                 stageCardLimitOverride ?? featureSettings.InitialColumnCardLimit
@@ -861,9 +899,16 @@ internal static partial class KanbanAccessHelper
             : 0;
 
         List<Guid> selectedCardIds;
-        if (!applyStageCardLimit || effectiveLimit <= 0)
+        if (!applyStageCardLimit)
         {
             selectedCardIds = projectedCards.Select(c => c.Id).ToList();
+        }
+        else if (effectiveLimit <= 0)
+        {
+            selectedCardIds = projectedCards
+                .Where(c => !IsExpiredDone(c))
+                .Select(c => c.Id)
+                .ToList();
         }
         else
         {
@@ -882,7 +927,7 @@ internal static partial class KanbanAccessHelper
 
                 var activeInGroup = BoardCardSort
                     .OrderCards(
-                        group.Where(c => !c.IsArchived),
+                        group.Where(c => !c.IsArchived && !IsExpiredDone(c)),
                         c => c,
                         effectiveSortField,
                         effectiveSortDir
@@ -1043,7 +1088,8 @@ internal static partial class KanbanAccessHelper
             workItemTypes,
             projectBoards,
             featureSettings,
-            columnCardCounts
+            columnCardCounts,
+            hiddenDoneColumnCardCounts.Count > 0 ? hiddenDoneColumnCardCounts : null
         );
     }
 

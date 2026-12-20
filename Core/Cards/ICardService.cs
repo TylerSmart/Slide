@@ -42,6 +42,18 @@ public interface ICardService
         CancellationToken cancellationToken = default
     );
 
+    Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
+        Guid userId,
+        Guid boardId,
+        IReadOnlyList<Guid> columnIds,
+        int skip,
+        int take,
+        string? sortBy,
+        string? sortDir,
+        bool excludeExpiredDone,
+        CancellationToken cancellationToken = default
+    );
+
     Task<ApplyBoardSortOrderResultDto> ApplyBoardSortOrderAsync(
         Guid userId,
         Guid boardId,

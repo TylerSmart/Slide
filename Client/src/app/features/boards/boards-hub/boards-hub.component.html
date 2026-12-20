@@ -530,7 +530,92 @@
         <span class="shared-pill">{{ board.memberCount }} members</span>
       }
       @if (board.overdueCardCount > 0) {
-        <span class="overdue-pill">{{ board.overdueCardCount }} overdue</span>
+        <button
+          type="button"
+          class="overdue-pill is-interactive"
+          [matMenuTriggerFor]="overdueMenu"
+          (click)="$event.stopPropagation()"
+          matTooltip="View overdue items"
+          data-testid="board-overdue-pill"
+        >
+          <mat-icon aria-hidden="true">warning_amber</mat-icon>
+          <span>{{ board.overdueCardCount }} overdue</span>
+        </button>
+        <mat-menu #overdueMenu="matMenu" class="due-preview-menu">
+          @for (item of board.overdueCards ?? []; track item.cardId) {
+            <a
+              mat-menu-item
+              [routerLink]="['/boards', board.id, 'cards', item.cardKey]"
+              data-testid="hub-overdue-preview-item"
+            >
+              <span class="due-menu-item-row">
+                <span class="due-menu-key">{{ item.cardKey }}</span>
+                <span class="due-menu-title">{{ item.title }}</span>
+                <span class="due-menu-date is-overdue">
+                  Due {{ item.dueDate | date: 'MMM d' }}
+                </span>
+              </span>
+            </a>
+          }
+          <a
+            mat-menu-item
+            [routerLink]="['/boards', board.id]"
+            [queryParams]="{ due: 'overdue' }"
+            data-testid="hub-filter-overdue-link"
+          >
+            <mat-icon>filter_list</mat-icon>
+            <span>
+              {{
+                board.overdueCardCount > (board.overdueCards?.length ?? 0)
+                  ? 'View all ' + board.overdueCardCount + ' overdue on board'
+                  : 'View overdue on board'
+              }}
+            </span>
+          </a>
+        </mat-menu>
+      }
+      @if ((board.dueTodayCardCount ?? 0) > 0) {
+        <button
+          type="button"
+          class="due-today-pill is-interactive"
+          [matMenuTriggerFor]="dueTodayMenu"
+          (click)="$event.stopPropagation()"
+          matTooltip="View items due today"
+          data-testid="board-due-today-pill"
+        >
+          <mat-icon aria-hidden="true">today</mat-icon>
+          <span>{{ board.dueTodayCardCount }} due today</span>
+        </button>
+        <mat-menu #dueTodayMenu="matMenu" class="due-preview-menu">
+          @for (item of board.dueTodayCards ?? []; track item.cardId) {
+            <a
+              mat-menu-item
+              [routerLink]="['/boards', board.id, 'cards', item.cardKey]"
+              data-testid="hub-due-today-preview-item"
+            >
+              <span class="due-menu-item-row">
+                <span class="due-menu-key">{{ item.cardKey }}</span>
+                <span class="due-menu-title">{{ item.title }}</span>
+                <span class="due-menu-date">Due today</span>
+              </span>
+            </a>
+          }
+          <a
+            mat-menu-item
+            [routerLink]="['/boards', board.id]"
+            [queryParams]="{ due: 'dueToday' }"
+            data-testid="hub-filter-due-today-link"
+          >
+            <mat-icon>filter_list</mat-icon>
+            <span>
+              {{
+                (board.dueTodayCardCount ?? 0) > (board.dueTodayCards?.length ?? 0)
+                  ? 'View all ' + board.dueTodayCardCount + ' due today on board'
+                  : 'View due today on board'
+              }}
+            </span>
+          </a>
+        </mat-menu>
       }
     </div>
   </article>

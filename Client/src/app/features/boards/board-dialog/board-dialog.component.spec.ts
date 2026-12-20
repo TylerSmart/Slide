@@ -232,6 +232,35 @@ describe('BoardDialogComponent', () => {
     );
   });
 
+  it('submits updated doneCardRetentionDays from Project Settings selector', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-ret' }));
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="done-card-retention-select"]'),
+    ).toBeTruthy();
+
+    component['setDoneCardRetentionDays'](14);
+    fixture.detectChanges();
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Retention Board';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Retention Board',
+        featureSettings: expect.objectContaining({
+          doneCardRetentionDays: 14,
+        }),
+      }),
+    );
+  });
+
   it('configures default board card sort field and direction and resets when disabled', () => {
     mockBoardService.createBoard.mockReturnValue(of({ id: 'b-sort' }));
 

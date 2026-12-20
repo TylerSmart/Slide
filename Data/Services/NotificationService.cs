@@ -1,5 +1,6 @@
 using System.Globalization;
 using App.Core.Boards;
+using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Notifications;
 using App.Core.Push;
@@ -241,17 +242,18 @@ public sealed class NotificationService(
                 continue;
             }
 
-            var isOverdue = card.DueDate!.Value < now;
-            var type = isOverdue ? NotificationType.Overdue : NotificationType.DueSoon;
-            var dueKey = card.DueDate.Value.UtcDateTime.ToString(
-                "yyyyMMddHH",
-                CultureInfo.InvariantCulture
+            var dueDate = card.DueDate!.Value;
+            var isOverdue = CardDueDateHelper.IsOverdue(
+                dueDate,
+                DateOnly.FromDateTime(now.UtcDateTime)
             );
+            var type = isOverdue ? NotificationType.Overdue : NotificationType.DueSoon;
+            var dueKey = dueDate.UtcDateTime.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
             var dedupPrefix = isOverdue ? "overdue" : "duesoon";
             var title = isOverdue ? $"Overdue card: {card.CardKey}" : $"Due soon: {card.CardKey}";
             var body = isOverdue
-                ? $"{card.Title} was due on {card.DueDate.Value.UtcDateTime:MMM d, HH:mm} UTC."
-                : $"{card.Title} is due on {card.DueDate.Value.UtcDateTime:MMM d, HH:mm} UTC.";
+                ? $"{card.Title} was due on {dueDate.UtcDateTime:MMM d, HH:mm} UTC."
+                : $"{card.Title} is due on {dueDate.UtcDateTime:MMM d, HH:mm} UTC.";
             var actionUrl = $"/boards/{card.BoardId}/cards/{card.CardKey}";
 
             foreach (var assignee in card.Assignees)
