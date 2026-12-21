@@ -183,13 +183,14 @@
 }
 
 .work-status-pill {
-  background: var(--mat-sys-secondary-container);
-  color: var(--mat-sys-on-secondary-container);
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
 }
 
 .work-priority-pill {
-  background: var(--mat-sys-tertiary-container);
-  color: var(--mat-sys-on-tertiary-container);
+  background: transparent;
+  color: var(--mat-sys-primary);
+  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 42%, transparent);
 }
 
 .work-due {
@@ -448,8 +449,8 @@
 .due-today-pill {
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
-  background: var(--mat-sys-tertiary-container, var(--mat-sys-primary-container));
-  color: var(--mat-sys-on-tertiary-container, var(--mat-sys-on-primary-container));
+  background: var(--app-warning-container);
+  color: var(--app-on-warning-container);
   font-weight: 600;
 }
 

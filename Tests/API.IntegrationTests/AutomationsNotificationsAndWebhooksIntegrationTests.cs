@@ -331,13 +331,17 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.Created, shareResp.StatusCode);
 
-        // 2. Assign bob to card due in 2h -> CardAssigned notification
+        // 2. Assign bob to card due tomorrow -> CardAssigned notification
+        var tomorrowUtc = new DateTimeOffset(
+            DateTimeOffset.UtcNow.UtcDateTime.Date.AddDays(1),
+            TimeSpan.Zero
+        ).AddHours(12);
         var cardResp = await aliceClient.PostAsJsonAsync(
             $"/api/boards/{board.Id}/cards",
             new CreateCardRequest(
                 col.Id,
                 Title: "Verify Alerting",
-                DueDate: DateTimeOffset.UtcNow.AddHours(2),
+                DueDate: tomorrowUtc,
                 AssigneeIds: [bob.Id]
             )
         );
@@ -352,12 +356,16 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.Created, commentResp.StatusCode);
 
-        // 4. Due-date scan creates DueSoon once and deduplicates on rerun
+        // 4. Due-date scan creates DueSoon (day before) once at/after reminder time and deduplicates on rerun
+        var scanTime = new DateTimeOffset(
+            DateTimeOffset.UtcNow.UtcDateTime.Date,
+            TimeSpan.Zero
+        ).AddHours(9);
         using (var scope = factory.Services.CreateScope())
         {
             var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
-            var firstScan = await notifSvc.ScanDueNotificationsAsync();
-            var secondScan = await notifSvc.ScanDueNotificationsAsync();
+            var firstScan = await notifSvc.ScanDueNotificationsAsync(scanTime);
+            var secondScan = await notifSvc.ScanDueNotificationsAsync(scanTime);
             Assert.AreEqual(1, firstScan);
             Assert.AreEqual(0, secondScan);
         }
@@ -806,6 +814,156 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         Assert.IsTrue(sentList[0].Message.Tag!.EndsWith(":08:00", StringComparison.Ordinal));
         Assert.IsTrue(sentList[1].Message.Tag!.EndsWith(":20:00", StringComparison.Ordinal));
         Assert.IsTrue(sentList[2].Message.Tag!.EndsWith(":08:00", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task ScanDueNotifications_AndDueToday_UseUsersLocalTimezoneForDayBeforeOnDayAndDailyOverdueWithNoUtc()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(ownerClient, "denver@example.com", "denveruser");
+
+        // Configure America/Denver (UTC-7 in Dec, Mountain Standard Time) with 08:00 reminder
+        var prefResp = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueSoon: true,
+                NotifyOnDueToday: true,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: "America/Denver",
+                EnableWebPush: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, prefResp.StatusCode);
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Mountain Board", KeyPrefix: "MTN")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // Card due Dec 22, 2026 (saved at 12:00 UTC)
+        var cardResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Submit quarterly report",
+                DueDate: new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, cardResp.StatusCode);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+
+            // Dec 20 18:00 Denver (Dec 21 01:00 UTC) -> still Dec 20 local -> 0 notifications
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 1, 0, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Dec 21 07:30 Denver (14:30 UTC) -> before 08:00 reminder slot -> 0 DueSoon yet
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 14, 30, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Dec 21 09:00 Denver (16:00 UTC) -> day before Dec 22 in Denver -> 1 DueSoon
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 16, 0, 0, TimeSpan.Zero)
+                )
+            );
+            // Same evening Dec 21 20:00 Denver (Dec 22 03:00 UTC — already Dec 22 in UTC!)
+            // Denver local date is STILL Dec 21, so NO DueToday and NO second DueSoon!
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 22, 3, 0, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Dec 22 09:00 Denver (16:00 UTC) -> on the due date -> DueToday fires, ScanDueNotifications sends 0
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueTodayNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Dec 23 09:00 Denver -> day after -> Overdue fires (#1)
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 23, 16, 0, 0, TimeSpan.Zero)
+                )
+            );
+            // Dec 23 later same day -> deduped (0)
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 23, 22, 0, 0, TimeSpan.Zero)
+                )
+            );
+
+            // Dec 24 09:00 Denver -> next day after -> Overdue fires again (#2 daily!)
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 24, 16, 0, 0, TimeSpan.Zero)
+                )
+            );
+        }
+
+        var feed = await ownerClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed);
+        Assert.AreEqual(4, feed.UnreadCount);
+        Assert.HasCount(4, feed.Items);
+        Assert.IsTrue(feed.Items.Any(i => i.Type == NotificationType.DueSoon));
+        Assert.IsTrue(feed.Items.Any(i => i.Type == NotificationType.DueToday));
+        Assert.AreEqual(2, feed.Items.Count(i => i.Type == NotificationType.Overdue));
+
+        foreach (var item in feed.Items)
+        {
+            Assert.IsFalse(
+                item.Body.Contains("UTC", StringComparison.OrdinalIgnoreCase),
+                $"Notification body should not contain UTC timestamp: {item.Body}"
+            );
+            Assert.IsFalse(
+                item.Title.Contains("UTC", StringComparison.OrdinalIgnoreCase),
+                $"Notification title should not contain UTC timestamp: {item.Title}"
+            );
+        }
     }
 
     private sealed record UnreadCountPayload(int UnreadCount);

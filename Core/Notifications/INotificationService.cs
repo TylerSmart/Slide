@@ -32,6 +32,12 @@ public interface INotificationService
 
     Task NotifyAsync(CreateNotificationInput input, CancellationToken cancellationToken = default);
 
+    Task<bool> SyncTimeZoneIfUnsetAsync(
+        Guid userId,
+        string timeZoneId,
+        CancellationToken cancellationToken = default
+    );
+
     Task<int> ScanDueNotificationsAsync(
         DateTimeOffset? nowOverride = null,
         CancellationToken cancellationToken = default

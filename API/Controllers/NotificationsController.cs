@@ -69,4 +69,20 @@ public sealed class NotificationsController(INotificationService notificationSer
         ExecuteAsync(async userId =>
             Ok(await notificationService.UpdatePreferencesAsync(userId, request, cancellationToken))
         );
+
+    [HttpPost("timezone")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public Task<IActionResult> SyncTimeZone(
+        [FromBody] SyncTimeZoneRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+        {
+            await notificationService.SyncTimeZoneIfUnsetAsync(
+                userId,
+                request.TimeZoneId,
+                cancellationToken
+            );
+            return NoContent();
+        });
 }

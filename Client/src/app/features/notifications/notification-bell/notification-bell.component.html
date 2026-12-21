@@ -16,51 +16,97 @@
   }
 </button>
 
-<mat-menu #notifMenu="matMenu" class="notification-feed-menu">
-  <div class="notif-header">
-    <span class="notif-heading">Notifications</span>
-    <button
-      mat-button
-      type="button"
-      [disabled]="unreadCount() === 0"
-      (click)="$event.stopPropagation(); markAllRead()"
-      data-testid="mark-all-read-btn"
-    >
-      Mark all read
-    </button>
-  </div>
-  <mat-divider />
-
-  @if (loading()) {
-    <div class="notif-loading">
-      <mat-spinner diameter="22"></mat-spinner>
-      <span>Loading...</span>
-    </div>
-  } @else if (items().length === 0) {
-    <div class="notif-empty" data-testid="notifications-empty">You are all caught up.</div>
-  } @else {
-    <div class="notif-list">
-      @for (item of items(); track item.id) {
+<mat-menu #notifMenu="matMenu" class="notification-feed-menu" xPosition="before">
+  <div class="notif-menu-surface" #notifMenuSurface>
+    <div class="notif-header">
+      <div class="notif-header-title">
+        <span class="notif-heading">Notifications</span>
+        @if (unreadCount() > 0) {
+          <span class="notif-unread-pill">{{ unreadCount() }} new</span>
+        }
+      </div>
+      <div class="notif-header-actions">
         <button
-          mat-menu-item
+          mat-button
           type="button"
-          class="notif-item"
-          [class.unread]="!item.isRead"
-          (click)="openNotification(item)"
-          data-testid="notification-feed-item"
+          class="mark-all-btn compact-btn"
+          [disabled]="unreadCount() === 0"
+          (click)="$event.stopPropagation(); markAllRead()"
+          data-testid="mark-all-read-btn"
         >
-          <div class="notif-item-content">
-            <div class="notif-title-row">
-              <span class="notif-title">{{ item.title }}</span>
-              @if (!item.isRead) {
-                <span class="unread-dot" aria-label="Unread"></span>
-              }
-            </div>
-            <div class="notif-body">{{ item.body }}</div>
-            <div class="notif-time">{{ item.createdAt | date: 'short' }}</div>
-          </div>
+          Mark all read
         </button>
-      }
+        <button
+          mat-icon-button
+          type="button"
+          class="notif-settings-btn"
+          (click)="$event.stopPropagation(); openNotificationSettings()"
+          aria-label="Notification settings"
+          matTooltip="Notification settings"
+          data-testid="notification-settings-btn"
+        >
+          <mat-icon>tune</mat-icon>
+        </button>
+      </div>
     </div>
-  }
+    <mat-divider />
+
+    @if (loading()) {
+      <div class="notif-loading">
+        <mat-spinner diameter="22"></mat-spinner>
+        <span>Loading...</span>
+      </div>
+    } @else if (items().length === 0) {
+      <div class="notif-empty" data-testid="notifications-empty">
+        <span class="notif-empty-icon" aria-hidden="true">
+          <mat-icon>notifications_none</mat-icon>
+        </span>
+        <span>You are all caught up.</span>
+      </div>
+    } @else {
+      <div class="notif-list">
+        @for (item of items(); track item.id) {
+          @let meta = notificationMeta(item.type);
+          <mat-card
+            appearance="outlined"
+            class="notif-card"
+            [class.unread]="!item.isRead"
+            [attr.data-tone]="meta.tone"
+            role="menuitem"
+            tabindex="0"
+            matRipple
+            (click)="openNotification(item)"
+            (keydown.enter)="openNotification(item)"
+            (keydown.space)="$event.preventDefault(); openNotification(item)"
+            data-testid="notification-feed-item"
+          >
+            <mat-card-content class="notif-card-content">
+              <span class="notif-type-badge" [attr.data-tone]="meta.tone" aria-hidden="true">
+                <mat-icon>{{ meta.icon }}</mat-icon>
+              </span>
+              <div class="notif-card-main">
+                <div class="notif-title-row">
+                  <span class="notif-title">{{ item.title }}</span>
+                  @if (!item.isRead) {
+                    <span class="unread-dot" aria-label="Unread"></span>
+                  }
+                </div>
+                @if (item.body) {
+                  <p class="notif-body">{{ item.body }}</p>
+                }
+                <div class="notif-meta-row">
+                  <span class="notif-type-label">{{ meta.label }}</span>
+                  <span class="notif-meta-sep" aria-hidden="true">·</span>
+                  <span class="notif-time">{{ item.createdAt | date: 'short' }}</span>
+                  @if (item.actionUrl) {
+                    <mat-icon class="notif-chevron" aria-hidden="true">chevron_right</mat-icon>
+                  }
+                </div>
+              </div>
+            </mat-card-content>
+          </mat-card>
+        }
+      </div>
+    }
+  </div>
 </mat-menu>

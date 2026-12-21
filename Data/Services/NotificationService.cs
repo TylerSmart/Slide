@@ -211,17 +211,70 @@ public sealed class NotificationService(
         await NotifyCoreAsync(input, DateTimeOffset.UtcNow, cancellationToken);
     }
 
+    public async Task<bool> SyncTimeZoneIfUnsetAsync(
+        Guid userId,
+        string timeZoneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId))
+        {
+            return false;
+        }
+
+        var candidate = timeZoneId.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(candidate, out _))
+        {
+            return false;
+        }
+
+        var userExists = await dbContext
+            .Users.AsNoTracking()
+            .AnyAsync(u => u.Id == userId, cancellationToken);
+        if (!userExists)
+        {
+            return false;
+        }
+
+        var prefs = await dbContext.UserNotificationPreferences.FirstOrDefaultAsync(
+            p => p.UserId == userId,
+            cancellationToken
+        );
+        if (prefs is null)
+        {
+            prefs = new UserNotificationPreference
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TimeZoneId = candidate,
+            };
+            dbContext.UserNotificationPreferences.Add(prefs);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(prefs.TimeZoneId))
+        {
+            return false;
+        }
+
+        prefs.TimeZoneId = candidate;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<int> ScanDueNotificationsAsync(
         DateTimeOffset? nowOverride = null,
         CancellationToken cancellationToken = default
     )
     {
         var now = nowOverride ?? DateTimeOffset.UtcNow;
-        var horizon = now.AddHours(24);
+        var horizon = now.UtcDateTime.Date.AddDays(3);
 
         var dueCards = await dbContext
             .Cards.AsNoTracking()
             .Include(c => c.Board)
+                .ThenInclude(b => b.Members)
             .Include(c => c.Column)
             .Include(c => c.Assignees)
             .Where(c =>
@@ -234,40 +287,109 @@ public sealed class NotificationService(
             )
             .ToListAsync(cancellationToken);
 
+        if (dueCards.Count == 0)
+        {
+            return 0;
+        }
+
+        var recipientIds = dueCards
+            .SelectMany(card =>
+                card.Assignees.Count > 0
+                    ? card.Assignees.Select(a => a.UserId)
+                    : card
+                        .Board.Members.Where(m => m.Role <= BoardRole.Editor)
+                        .Select(m => m.UserId)
+            )
+            .Distinct()
+            .ToList();
+
+        if (recipientIds.Count == 0)
+        {
+            return 0;
+        }
+
+        var prefsByUser = await dbContext
+            .UserNotificationPreferences.AsNoTracking()
+            .Where(p => recipientIds.Contains(p.UserId))
+            .ToDictionaryAsync(p => p.UserId, cancellationToken);
+
         var created = 0;
         foreach (var card in dueCards)
         {
-            if (card.Assignees.Count == 0)
-            {
-                continue;
-            }
+            var cardRecipients = (
+                card.Assignees.Count > 0
+                    ? card.Assignees.Select(a => a.UserId)
+                    : card
+                        .Board.Members.Where(m => m.Role <= BoardRole.Editor)
+                        .Select(m => m.UserId)
+            ).Distinct();
 
-            var dueDate = card.DueDate!.Value;
-            var isOverdue = CardDueDateHelper.IsOverdue(
-                dueDate,
-                DateOnly.FromDateTime(now.UtcDateTime)
-            );
-            var type = isOverdue ? NotificationType.Overdue : NotificationType.DueSoon;
-            var dueKey = dueDate.UtcDateTime.ToString("yyyyMMddHH", CultureInfo.InvariantCulture);
-            var dedupPrefix = isOverdue ? "overdue" : "duesoon";
-            var title = isOverdue ? $"Overdue card: {card.CardKey}" : $"Due soon: {card.CardKey}";
-            var body = isOverdue
-                ? $"{card.Title} was due on {dueDate.UtcDateTime:MMM d, HH:mm} UTC."
-                : $"{card.Title} is due on {dueDate.UtcDateTime:MMM d, HH:mm} UTC.";
+            var dueDay = DateOnly.FromDateTime(card.DueDate!.Value.UtcDateTime);
+            var dateLabel = dueDay.ToString("MMM d", CultureInfo.InvariantCulture);
             var actionUrl = $"/boards/{card.BoardId}/cards/{card.CardKey}";
 
-            foreach (var assignee in card.Assignees)
+            foreach (var recipientId in cardRecipients)
             {
+                prefsByUser.TryGetValue(recipientId, out var prefs);
+                if (prefs is { NotifyOnDueSoon: false })
+                {
+                    continue;
+                }
+
+                var tz = ResolveTimeZone(prefs?.TimeZoneId);
+                var localNow = TimeZoneInfo.ConvertTime(now, tz);
+                var firstSlotStr = DueTodayReminderTimeHelper.ParseStoredTimes(
+                    prefs?.DueTodayReminderTime
+                )[0];
+                if (
+                    !DueTodayReminderTimeHelper.TryNormalizeTime(
+                        firstSlotStr,
+                        out _,
+                        out var firstSlotTime
+                    )
+                    || localNow.TimeOfDay < firstSlotTime
+                )
+                {
+                    continue;
+                }
+
+                var localToday = DateOnly.FromDateTime(localNow.DateTime);
+                NotificationType type;
+                string title;
+                string body;
+                string dedupKey;
+
+                if (dueDay == localToday.AddDays(1))
+                {
+                    type = NotificationType.DueSoon;
+                    title = $"Due soon: {card.CardKey}";
+                    body = $"{card.Title} is due tomorrow ({dateLabel}).";
+                    dedupKey =
+                        $"duesoon:{card.Id}:{dueDay.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
+                }
+                else if (dueDay < localToday)
+                {
+                    type = NotificationType.Overdue;
+                    title = $"Overdue card: {card.CardKey}";
+                    body = $"{card.Title} was due on {dateLabel}.";
+                    dedupKey =
+                        $"overdue:{card.Id}:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
+                }
+                else
+                {
+                    continue;
+                }
+
                 var inserted = await NotifyCoreAsync(
                     new CreateNotificationInput(
-                        assignee.UserId,
+                        recipientId,
                         type,
                         title,
                         body,
                         actionUrl,
                         card.BoardId,
                         card.Id,
-                        $"{dedupPrefix}:{card.Id}:{dueKey}"
+                        dedupKey
                     ),
                     now,
                     cancellationToken
@@ -508,7 +630,11 @@ public sealed class NotificationService(
         dbContext.UserNotifications.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if ((prefs?.EnableWebPush ?? true) && !IsWithinQuietHours(prefs, now))
+        if (
+            input.BridgeToWebPush
+            && (prefs?.EnableWebPush ?? true)
+            && !IsWithinQuietHours(prefs, now)
+        )
         {
             try
             {

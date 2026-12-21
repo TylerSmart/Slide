@@ -16,6 +16,7 @@ export class NotificationService {
   private readonly authService = inject(AuthService);
 
   readonly unreadCount = signal(0);
+  private timeZoneSynced = false;
 
   getFeed(unreadOnly = false, limit = 40): Observable<NotificationFeedDto> {
     const params = new HttpParams()
@@ -69,5 +70,29 @@ export class NotificationService {
       apiUrl('/notifications/preferences'),
       request,
     );
+  }
+
+  syncBrowserTimeZoneSafe(): void {
+    if (this.timeZoneSynced || !this.authService.isAuthenticated()) {
+      return;
+    }
+
+    const timeZoneId =
+      typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : '';
+    if (!timeZoneId) {
+      return;
+    }
+
+    this.timeZoneSynced = true;
+    this.http
+      .post<void>(apiUrl('/notifications/timezone'), { timeZoneId })
+      .pipe(
+        take(1),
+        catchError(() => {
+          this.timeZoneSynced = false;
+          return of(null);
+        }),
+      )
+      .subscribe();
   }
 }

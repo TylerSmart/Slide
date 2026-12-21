@@ -77,4 +77,18 @@ describe('NotificationService', () => {
     req.flush({ enableEmailDigest: true, quietHoursStartUtc: 22, quietHoursEndUtc: 7 });
     await expect(prefPromise).resolves.toMatchObject({ enableEmailDigest: true });
   });
+
+  it('syncs browser timezone once when authenticated', () => {
+    service.syncBrowserTimeZoneSafe();
+    const tzReq = httpMock.expectOne('/api/notifications/timezone');
+    expect(tzReq.request.method).toBe('POST');
+    expect(tzReq.request.body).toEqual({
+      timeZoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    tzReq.flush(null);
+
+    // Second call in same session is deduplicated
+    service.syncBrowserTimeZoneSafe();
+    httpMock.expectNone('/api/notifications/timezone');
+  });
 });

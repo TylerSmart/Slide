@@ -1,27 +1,74 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import {
+  Component,
+  DestroyRef,
+  ElementRef,
+  OnInit,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatRippleModule } from '@angular/material/core';
 import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
-import { MatMenuModule } from '@angular/material/menu';
+import { MatMenuModule, MatMenuTrigger } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
 import { catchError, of } from 'rxjs';
-import type { UserNotificationDto } from '../../../core/models/notification.models';
+import {
+  NotificationTypes,
+  type NotificationType,
+  type UserNotificationDto,
+} from '../../../core/models/notification.models';
+import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { NotificationService } from '../../../core/services/notification/notification.service';
+import { PwaService } from '../../../core/services/pwa/pwa.service';
+
+export interface NotificationCardMeta {
+  readonly icon: string;
+  readonly label: string;
+  readonly tone: 'accent' | 'success' | 'warning' | 'error' | 'neutral';
+}
+
+const NOTIFICATION_META_MAP: Record<number, NotificationCardMeta> = {
+  [NotificationTypes.Mentioned]: { icon: 'alternate_email', label: 'Mention', tone: 'accent' },
+  [NotificationTypes.CardAssigned]: { icon: 'assignment_ind', label: 'Assigned', tone: 'accent' },
+  [NotificationTypes.CommentAdded]: {
+    icon: 'chat_bubble_outline',
+    label: 'Comment',
+    tone: 'neutral',
+  },
+  [NotificationTypes.DueSoon]: { icon: 'schedule', label: 'Due soon', tone: 'warning' },
+  [NotificationTypes.Overdue]: { icon: 'warning_amber', label: 'Overdue', tone: 'error' },
+  [NotificationTypes.BoardShared]: { icon: 'group_add', label: 'Shared', tone: 'accent' },
+  [NotificationTypes.AutomationTriggered]: { icon: 'bolt', label: 'Automation', tone: 'neutral' },
+  [NotificationTypes.DueToday]: { icon: 'today', label: 'Due today', tone: 'warning' },
+  [NotificationTypes.General]: { icon: 'notifications', label: 'Notification', tone: 'accent' },
+};
+
+const DEFAULT_NOTIFICATION_META: NotificationCardMeta = {
+  icon: 'notifications',
+  label: 'Notification',
+  tone: 'neutral',
+};
 
 @Component({
   selector: 'app-notification-bell',
   imports: [
     DatePipe,
     MatButtonModule,
+    MatCardModule,
     MatDividerModule,
     MatIconModule,
     MatMenuModule,
     MatProgressSpinnerModule,
+    MatRippleModule,
     MatTooltipModule,
   ],
   templateUrl: './notification-bell.component.html',
@@ -30,17 +77,72 @@ import { NotificationService } from '../../../core/services/notification/notific
 export class NotificationBellComponent implements OnInit {
   private readonly notificationService = inject(NotificationService);
   private readonly authService = inject(AuthService);
+  private readonly accountService = inject(AccountService, { optional: true });
+  private readonly pwaService = inject(PwaService, { optional: true });
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+
+  private readonly menuTrigger = viewChild(MatMenuTrigger);
+  private readonly menuSurface = viewChild<ElementRef<HTMLElement>>('notifMenuSurface');
 
   protected readonly unreadCount = this.notificationService.unreadCount;
   protected readonly loading = signal(false);
   protected readonly items = signal<readonly UserNotificationDto[]>([]);
 
+  constructor() {
+    effect(() => {
+      void this.pwaService?.setAppBadge?.(this.unreadCount());
+    });
+
+    effect((onCleanup) => {
+      const surface = this.menuSurface()?.nativeElement;
+      if (!surface) {
+        return;
+      }
+
+      const stopPanelClose = (event: Event): void => {
+        event.stopPropagation();
+      };
+      surface.addEventListener('click', stopPanelClose);
+      onCleanup(() => surface.removeEventListener('click', stopPanelClose));
+    });
+  }
+
+  protected notificationMeta(type: NotificationType): NotificationCardMeta {
+    return NOTIFICATION_META_MAP[type] ?? DEFAULT_NOTIFICATION_META;
+  }
+
   ngOnInit(): void {
     if (this.authService.isAuthenticated()) {
       this.notificationService.refreshUnreadCountSafe();
+      this.notificationService.syncBrowserTimeZoneSafe?.();
     }
+
+    if (typeof document !== 'undefined') {
+      const handleVisibilityChange = (): void => {
+        if (document.visibilityState === 'visible' && this.authService.isAuthenticated()) {
+          this.notificationService.refreshUnreadCountSafe();
+        }
+      };
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      this.destroyRef.onDestroy(() => {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      });
+    }
+
+    if (typeof window !== 'undefined') {
+      const pollId = window.setInterval(() => {
+        if (this.authService.isAuthenticated()) {
+          this.notificationService.refreshUnreadCountSafe();
+        }
+      }, 60_000);
+      this.destroyRef.onDestroy(() => window.clearInterval(pollId));
+    }
+  }
+
+  protected openNotificationSettings(): void {
+    this.menuTrigger()?.closeMenu();
+    void this.accountService?.openAccountSettingsDialog?.('notifications');
   }
 
   protected loadFeed(): void {
@@ -91,5 +193,7 @@ export class NotificationBellComponent implements OnInit {
     if (item.actionUrl) {
       void this.router.navigateByUrl(item.actionUrl);
     }
+
+    this.menuTrigger()?.closeMenu();
   }
 }

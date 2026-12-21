@@ -1,4 +1,4 @@
-export type NotificationType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type NotificationType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 
 export const NotificationTypes = {
   Mentioned: 0 as NotificationType,
@@ -9,6 +9,7 @@ export const NotificationTypes = {
   BoardShared: 5 as NotificationType,
   AutomationTriggered: 6 as NotificationType,
   DueToday: 7 as NotificationType,
+  General: 8 as NotificationType,
 } as const;
 
 export type DigestFrequency = 0 | 1 | 2;

@@ -49,9 +49,16 @@ public sealed class DigestService(
                 continue;
             }
 
+            var tz =
+                !string.IsNullOrWhiteSpace(pref.TimeZoneId)
+                && TimeZoneInfo.TryFindSystemTimeZoneById(pref.TimeZoneId.Trim(), out var resolved)
+                    ? resolved
+                    : TimeZoneInfo.Utc;
+            var tzOffsetMinutes = -(int)Math.Round(tz.GetUtcOffset(now).TotalMinutes);
+
             var focus = await workspaceQueryService.GetMyFocusAsync(
                 pref.UserId,
-                timezoneOffsetMinutes: 0,
+                timezoneOffsetMinutes: tzOffsetMinutes,
                 cancellationToken
             );
             var unreadCount = await dbContext

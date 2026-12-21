@@ -351,8 +351,9 @@
   }
 
   &.tone-tertiary {
-    background: var(--mat-sys-tertiary-container);
-    color: var(--mat-sys-on-tertiary-container);
+    background: var(--mat-sys-surface-container-high);
+    color: var(--mat-sys-primary);
+    border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
   }
 }
 
@@ -423,8 +424,9 @@
   }
 
   &.tone-tertiary {
-    background: var(--mat-sys-tertiary-container);
-    color: var(--mat-sys-on-tertiary-container);
+    background: var(--mat-sys-surface-container-high);
+    color: var(--mat-sys-primary);
+    border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
   }
 }
 

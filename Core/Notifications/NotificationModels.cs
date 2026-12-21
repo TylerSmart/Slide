@@ -12,6 +12,7 @@ public enum NotificationType
     BoardShared = 5,
     AutomationTriggered = 6,
     DueToday = 7,
+    General = 8,
 }
 
 public enum DigestFrequency
@@ -72,6 +73,8 @@ public sealed record UpdateNotificationPreferencesRequest(
     IReadOnlyList<string>? DueTodayReminderTimes = null
 );
 
+public sealed record SyncTimeZoneRequest([Required, MaxLength(100)] string TimeZoneId);
+
 public sealed record CreateNotificationInput(
     Guid UserId,
     NotificationType Type,
@@ -80,5 +83,6 @@ public sealed record CreateNotificationInput(
     string? ActionUrl = null,
     Guid? BoardId = null,
     Guid? CardId = null,
-    string? DeduplicationKey = null
+    string? DeduplicationKey = null,
+    bool BridgeToWebPush = true
 );
