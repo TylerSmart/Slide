@@ -48,8 +48,10 @@
   } @else if (errorMessage()) {
     <div class="focus-error" role="alert">{{ errorMessage() }}</div>
   } @else if (totalFocusCount() === 0) {
-    <div class="focus-empty">
-      <mat-icon aria-hidden="true">done_all</mat-icon>
+    <div class="focus-empty empty-state-card">
+      <div class="empty-icon-wrap" aria-hidden="true">
+        <mat-icon>done_all</mat-icon>
+      </div>
       <h2>You're all caught up</h2>
       <p>No open cards need your attention right now.</p>
       <a mat-flat-button color="primary" routerLink="/boards">Open Boards Hub</a>

@@ -61,9 +61,18 @@
   align-items: center;
   justify-content: center;
   gap: 0.75rem;
-  padding: 3rem 1rem;
+  padding: 2.75rem 1.25rem;
   text-align: center;
   color: var(--mat-sys-on-surface-variant);
+
+  h2 {
+    margin: 0;
+    color: var(--mat-sys-on-surface);
+  }
+
+  p {
+    margin: 0;
+  }
 }
 
 .focus-error {

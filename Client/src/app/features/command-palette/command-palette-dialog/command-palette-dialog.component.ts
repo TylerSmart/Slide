@@ -12,7 +12,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatRippleModule } from '@angular/material/core';
-import { MatDialogContent, MatDialogRef } from '@angular/material/dialog';
+import { MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -32,16 +32,65 @@ import { BoardService } from '../../../core/services/board/board.service';
 import { CardService } from '../../../core/services/card/card.service';
 import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
 
-export type PaletteEntry =
-  | { kind: 'action'; id: string; label: string; subtitle: string; icon: string }
-  | { kind: 'board'; board: SearchBoardHitDto }
-  | { kind: 'card'; card: SearchCardHitDto };
+export type PaletteSectionLabel = 'Quick Actions' | 'Projects & Boards' | 'Cards';
 
+export type PaletteEntry =
+  | {
+      kind: 'action';
+      section: 'Quick Actions';
+      id: string;
+      label: string;
+      subtitle: string;
+      icon: string;
+      keywords: string;
+    }
+  | { kind: 'board'; section: 'Projects & Boards'; board: SearchBoardHitDto }
+  | { kind: 'card'; section: 'Cards'; card: SearchCardHitDto };
+
+const QUICK_ACTIONS: readonly Extract<PaletteEntry, { kind: 'action' }>[] = [
+  {
+    kind: 'action',
+    section: 'Quick Actions',
+    id: 'quick-create',
+    label: 'Quick Create Card',
+    subtitle: 'Create a card on any board right away',
+    icon: 'add_box',
+    keywords: 'quick create card add issue task',
+  },
+  {
+    kind: 'action',
+    section: 'Quick Actions',
+    id: 'go-work',
+    label: 'Go to Your Work',
+    subtitle: 'Open your cross-project work hub',
+    icon: 'home_work',
+    keywords: 'your work home overview recent boards',
+  },
+  {
+    kind: 'action',
+    section: 'Quick Actions',
+    id: 'go-projects',
+    label: 'Go to Projects',
+    subtitle: 'Browse all folders and boards',
+    icon: 'view_kanban',
+    keywords: 'projects boards folders directory hub',
+  },
+  {
+    kind: 'action',
+    section: 'Quick Actions',
+    id: 'go-focus',
+    label: 'Go to My Focus',
+    subtitle: 'Open cross-board focus workbench',
+    icon: 'center_focus_strong',
+    keywords: 'focus workbench overdue due today assigned',
+  },
+];
+
+/** Global Spotlight search & command palette for Slide boards, cards, and quick navigation. */
 @Component({
   selector: 'app-command-palette-dialog',
   imports: [
     MatButtonModule,
-    MatDialogContent,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -53,6 +102,7 @@ export type PaletteEntry =
   styleUrl: './command-palette-dialog.component.scss',
 })
 export class CommandPaletteDialogComponent implements OnInit {
+  private readonly hostRef = inject(ElementRef<HTMLElement>);
   private readonly workspaceQueryService = inject(WorkspaceQueryService);
   private readonly boardService = inject(BoardService);
   private readonly cardService = inject(CardService);
@@ -77,36 +127,23 @@ export class CommandPaletteDialogComponent implements OnInit {
   protected readonly quickCreating = signal(false);
 
   protected readonly entries = computed<PaletteEntry[]>(() => {
+    const q = this.query().trim().toLowerCase();
     const res = this.searchResult();
-    const list: PaletteEntry[] = [
-      {
-        kind: 'action',
-        id: 'quick-create',
-        label: 'Quick Create Card',
-        subtitle: 'Create a card on any board right away',
-        icon: 'add_box',
-      },
-      {
-        kind: 'action',
-        id: 'go-focus',
-        label: 'Go to My Focus',
-        subtitle: 'Open cross-board focus workbench',
-        icon: 'center_focus_strong',
-      },
-      {
-        kind: 'action',
-        id: 'go-boards',
-        label: 'Go to Boards Hub',
-        subtitle: 'Browse all folders and boards',
-        icon: 'view_kanban',
-      },
-    ];
+    const actions = q
+      ? QUICK_ACTIONS.filter(
+          (a) =>
+            a.label.toLowerCase().includes(q) ||
+            a.subtitle.toLowerCase().includes(q) ||
+            a.keywords.includes(q),
+        )
+      : [...QUICK_ACTIONS];
 
+    const list: PaletteEntry[] = [...actions];
     for (const board of res.boards) {
-      list.push({ kind: 'board', board });
+      list.push({ kind: 'board', section: 'Projects & Boards', board });
     }
     for (const card of res.cards) {
-      list.push({ kind: 'card', card });
+      list.push({ kind: 'card', section: 'Cards', card });
     }
     return list;
   });
@@ -128,7 +165,11 @@ export class CommandPaletteDialogComponent implements OnInit {
       .subscribe({
         next: (result) => {
           this.searchResult.set(result);
-          this.selectedIndex.set(result.cards.length > 0 ? 3 + result.boards.length : 0);
+          const list = this.entries();
+          const firstCardIndex = list.findIndex((item) => item.kind === 'card');
+          const firstBoardIndex = list.findIndex((item) => item.kind === 'board');
+          const nextIdx = firstCardIndex >= 0 ? firstCardIndex : Math.max(firstBoardIndex, 0);
+          this.selectedIndex.set(nextIdx);
           this.loading.set(false);
         },
         error: () => {
@@ -146,6 +187,12 @@ export class CommandPaletteDialogComponent implements OnInit {
     this.searchTrigger$.next(value);
   }
 
+  protected clearSearch(): void {
+    this.query.set('');
+    this.searchTrigger$.next('');
+    this.searchInput()?.nativeElement.focus();
+  }
+
   protected onKeyDown(event: KeyboardEvent): void {
     if (this.quickCreateOpen()) {
       return;
@@ -159,9 +206,11 @@ export class CommandPaletteDialogComponent implements OnInit {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       this.selectedIndex.update((i) => (i + 1) % total);
+      this.scrollActiveIntoView();
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       this.selectedIndex.update((i) => (i - 1 + total) % total);
+      this.scrollActiveIntoView();
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const target = this.entries()[this.selectedIndex()];
@@ -171,14 +220,28 @@ export class CommandPaletteDialogComponent implements OnInit {
     }
   }
 
+  private scrollActiveIntoView(): void {
+    setTimeout(() => {
+      const activeEl = this.hostRef.nativeElement.querySelector(
+        '.result-item.active',
+      ) as HTMLElement | null;
+      if (typeof activeEl?.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+    });
+  }
+
   protected activateEntry(entry: PaletteEntry): void {
     if (entry.kind === 'action') {
       if (entry.id === 'go-focus') {
         this.dialogRef.close();
         void this.router.navigate(['/focus']);
-      } else if (entry.id === 'go-boards') {
+      } else if (entry.id === 'go-work') {
         this.dialogRef.close();
         void this.router.navigate(['/boards']);
+      } else if (entry.id === 'go-projects') {
+        this.dialogRef.close();
+        void this.router.navigate(['/projects']);
       } else if (entry.id === 'quick-create') {
         this.openQuickCreate();
       }

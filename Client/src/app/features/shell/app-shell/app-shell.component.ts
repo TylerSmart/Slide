@@ -134,17 +134,20 @@ export class AppShellComponent {
   protected readonly themeLabel = computed(() => THEME_LABELS[this.themeService.mode()]);
 
   protected openCommandPalette(): void {
-    const isPaletteOpen = this.dialog.openDialogs?.some(
+    const existing = this.dialog.openDialogs?.find(
       (ref) => ref.componentInstance instanceof CommandPaletteDialogComponent,
     );
-    if (isPaletteOpen) {
+    if (existing) {
+      existing.close();
       return;
     }
 
     this.dialog.open(CommandPaletteDialogComponent, {
       width: '620px',
       maxWidth: '95vw',
-      panelClass: 'command-palette-panel',
+      position: { top: 'min(8vh, 64px)' },
+      panelClass: ['search-dialog-panel', 'command-palette-panel'],
+      autoFocus: false,
     });
   }
 

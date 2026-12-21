@@ -295,6 +295,20 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
         var palette = Page.GetByTestId("command-palette-dialog");
         await Expect(palette).ToBeVisibleAsync();
+
+        // Ctrl+K again toggles the palette closed; press once more to reopen
+        await Page.Keyboard.PressAsync("Control+k");
+        await Expect(palette).Not.ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Control+k");
+        await Expect(palette).ToBeVisibleAsync();
+
+        // Verify unmatched query empty state + clear button recovery
+        await palette.GetByTestId("command-palette-input").FillAsync("xyznomatchquery");
+        await Expect(palette.Locator(".empty-state"))
+            .ToContainTextAsync("No matches for \"xyznomatchquery\"");
+        await palette.GetByTestId("command-palette-clear-btn").ClickAsync();
+        await Expect(palette).ToContainTextAsync("Quick Actions");
+
         await palette.GetByTestId("command-palette-input").FillAsync("ZebraTelemetryToken");
 
         var cardResult = palette

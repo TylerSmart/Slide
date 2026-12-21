@@ -69,16 +69,6 @@
         <mat-icon>search</mat-icon>
       </button>
 
-      <a
-        mat-icon-button
-        routerLink="/focus"
-        class="mobile-focus-btn"
-        aria-label="My Focus"
-        matTooltip="My Focus"
-      >
-        <mat-icon>center_focus_strong</mat-icon>
-      </a>
-
       <app-notification-bell />
 
       <!-- Theme Switcher -->
@@ -153,18 +143,6 @@
           </div>
         </div>
         <mat-divider></mat-divider>
-        <a mat-menu-item routerLink="/boards">
-          <mat-icon>home_work</mat-icon>
-          <span>Your Work</span>
-        </a>
-        <a mat-menu-item routerLink="/projects">
-          <mat-icon>view_kanban</mat-icon>
-          <span>Projects</span>
-        </a>
-        <a mat-menu-item routerLink="/focus">
-          <mat-icon>center_focus_strong</mat-icon>
-          <span>My Focus</span>
-        </a>
         <button mat-menu-item (click)="accountService.openAccountSettingsDialog('tokens')">
           <mat-icon>hub</mat-icon>
           <span>MCP &amp; API Tokens</span>
@@ -266,4 +244,35 @@
       <router-outlet></router-outlet>
     }
   </main>
+
+  <nav class="mobile-bottom-nav" aria-label="Mobile Navigation" data-testid="mobile-bottom-nav">
+    <a
+      routerLink="/boards"
+      routerLinkActive="active-mobile-link"
+      [routerLinkActiveOptions]="{ exact: true }"
+      class="mobile-nav-tab"
+      data-testid="mobile-nav-your-work-link"
+    >
+      <mat-icon>home_work</mat-icon>
+      <span>Your Work</span>
+    </a>
+    <a
+      routerLink="/projects"
+      routerLinkActive="active-mobile-link"
+      class="mobile-nav-tab"
+      data-testid="mobile-nav-projects-link"
+    >
+      <mat-icon>view_kanban</mat-icon>
+      <span>Projects</span>
+    </a>
+    <a
+      routerLink="/focus"
+      routerLinkActive="active-mobile-link"
+      class="mobile-nav-tab"
+      data-testid="mobile-nav-focus-link"
+    >
+      <mat-icon>center_focus_strong</mat-icon>
+      <span>Focus</span>
+    </a>
+  </nav>
 </div>

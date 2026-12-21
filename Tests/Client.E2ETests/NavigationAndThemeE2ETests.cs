@@ -92,10 +92,33 @@ public sealed class NavigationAndThemeE2ETests : E2ETestBase
                 width,
                 $"navbar at {width}x{height}"
             );
+
+            if (width <= 768)
+            {
+                await Expect(Page.GetByTestId("mobile-bottom-nav")).ToBeVisibleAsync();
+                await Expect(Page.Locator(".desktop-nav")).Not.ToBeVisibleAsync();
+            }
+            else
+            {
+                await Expect(Page.GetByTestId("mobile-bottom-nav")).Not.ToBeVisibleAsync();
+                await Expect(Page.Locator(".desktop-nav")).ToBeVisibleAsync();
+            }
         }
 
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(150);
+
+        await Page.GetByTestId("mobile-nav-focus-link").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/focus"));
+        await AssertNoHorizontalOverflowAsync("focus at 360x800");
+
+        await Page.GetByTestId("mobile-nav-projects-link").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/projects"));
+        await AssertNoHorizontalOverflowAsync("projects at 360x800");
+
+        await Page.GetByTestId("mobile-nav-your-work-link").ClickAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards"));
+        await Expect(Page.Locator("h1")).ToContainTextAsync("Your Work");
 
         await Page.GetByTestId("new-board-btn").ClickAsync();
         var boardDialog = Page.Locator("app-board-dialog");

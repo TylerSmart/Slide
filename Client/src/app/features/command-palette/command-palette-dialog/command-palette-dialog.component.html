@@ -1,159 +1,223 @@
-<div class="palette-shell" data-testid="command-palette-dialog">
+<div class="search-dialog-container palette-shell" data-testid="command-palette-dialog">
   @if (!quickCreateOpen()) {
-    <div class="palette-search-bar">
-      <mat-form-field
-        appearance="outline"
-        class="palette-search-field compact-mat-field"
-        subscriptSizing="dynamic"
-      >
-        <mat-icon matPrefix aria-hidden="true">search</mat-icon>
-        <input
-          #searchInput
-          matInput
-          type="text"
-          [value]="query()"
-          (input)="onSearchInput($any($event.target).value)"
-          (keydown)="onKeyDown($event)"
-          placeholder="Search boards, cards, comments, custom fields..."
-          aria-label="Global command palette search"
-          data-testid="command-palette-input"
-        />
-        @if (loading()) {
-          <mat-spinner matSuffix diameter="18"></mat-spinner>
-        }
+    <div class="search-input-wrapper">
+      <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
+      <input
+        #searchInput
+        type="text"
+        class="dialog-search-input"
+        [value]="query()"
+        (input)="onSearchInput($any($event.target).value)"
+        (keydown)="onKeyDown($event)"
+        placeholder="Search boards, cards, comments, custom fields..."
+        aria-label="Global command palette search"
+        data-testid="command-palette-input"
+      />
+      @if (loading()) {
+        <mat-spinner diameter="20" class="search-spinner"></mat-spinner>
+      } @else if (query().trim().length > 0) {
         <button
           mat-icon-button
-          matSuffix
           type="button"
-          class="compact-icon-btn"
-          (click)="dialogRef.close()"
-          aria-label="Close command palette"
+          class="clear-query-btn"
+          aria-label="Clear search"
+          (click)="clearSearch()"
+          (keydown.enter)="$event.stopPropagation()"
+          data-testid="command-palette-clear-btn"
         >
-          <mat-icon>close</mat-icon>
+          <mat-icon>backspace</mat-icon>
         </button>
-      </mat-form-field>
+      }
+      <button
+        mat-icon-button
+        type="button"
+        aria-label="Close command palette"
+        (click)="dialogRef.close()"
+        (keydown.enter)="$event.stopPropagation()"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
     </div>
 
-    <mat-dialog-content class="palette-results">
+    <div class="results-list" role="listbox" aria-label="Search results">
       @for (entry of entries(); track $index; let idx = $index) {
+        @if (idx === 0 || entries()[idx - 1].section !== entry.section) {
+          <div class="results-section-label" aria-hidden="true">{{ entry.section }}</div>
+        }
+
         @if (entry.kind === 'action') {
           <button
             type="button"
             matRipple
-            class="palette-row"
+            class="result-item palette-row"
+            role="option"
+            [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [attr.aria-selected]="selectedIndex() === idx"
+            (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon>
-            <div class="row-copy">
-              <span class="row-title">{{ entry.label }}</span>
-              <span class="row-subtitle">{{ entry.subtitle }}</span>
+            <div class="item-icon-wrapper type-action">
+              <mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon>
             </div>
-            <span class="row-tag">Action</span>
+            <div class="item-content">
+              <span class="item-title">{{ entry.label }}</span>
+              <span class="item-subtitle">{{ entry.subtitle }}</span>
+            </div>
+            <span class="item-type-badge">Action</span>
           </button>
         } @else if (entry.kind === 'board') {
           <button
             type="button"
             matRipple
-            class="palette-row"
+            class="result-item palette-row"
+            role="option"
+            [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [attr.aria-selected]="selectedIndex() === idx"
+            (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <span
-              class="board-dot"
-              [style.background-color]="entry.board.accentColor"
-              aria-hidden="true"
-            ></span>
-            <div class="row-copy">
-              <span class="row-title">{{ entry.board.title }}</span>
-              <span class="row-subtitle">{{ entry.board.keyPrefix }}</span>
+            <div class="item-icon-wrapper type-board">
+              <mat-icon aria-hidden="true">{{ entry.board.icon || 'view_kanban' }}</mat-icon>
             </div>
-            <span class="row-tag">Board</span>
+            <div class="item-content">
+              <span class="item-title">{{ entry.board.title }}</span>
+              <span class="item-subtitle">
+                <span
+                  class="board-dot"
+                  [style.background-color]="entry.board.accentColor"
+                  aria-hidden="true"
+                ></span
+                >{{ entry.board.keyPrefix }}
+                @if (entry.board.description) {
+                  • {{ entry.board.description }}
+                }
+              </span>
+            </div>
+            <span class="item-type-badge">Board</span>
           </button>
         } @else {
           <button
             type="button"
             matRipple
-            class="palette-row"
+            class="result-item palette-row"
+            role="option"
+            [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [attr.aria-selected]="selectedIndex() === idx"
+            (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <span
-              class="board-dot"
-              [style.background-color]="entry.card.boardAccentColor"
-              aria-hidden="true"
-            ></span>
-            <div class="row-copy">
-              <span class="row-title">
-                <span class="card-key">{{ entry.card.cardKey }}</span>
+            <div class="item-icon-wrapper type-card">
+              <mat-icon aria-hidden="true">article</mat-icon>
+            </div>
+            <div class="item-content">
+              <span class="item-title">
+                <span
+                  class="board-dot"
+                  [style.background-color]="entry.card.boardAccentColor"
+                  aria-hidden="true"
+                ></span
+                ><span class="card-key">{{ entry.card.cardKey }}</span>
                 {{ entry.card.title }}
               </span>
-              <span class="row-subtitle">
+              <span class="item-subtitle">
                 {{ entry.card.boardTitle }} / {{ entry.card.columnTitle }}
                 @if (entry.card.matchSnippet) {
                   — {{ entry.card.matchSnippet }}
                 }
               </span>
             </div>
-            <span class="row-tag">{{ entry.card.matchReason }}</span>
+            <span class="item-type-badge">{{ entry.card.matchReason }}</span>
           </button>
         }
       }
-    </mat-dialog-content>
+
+      @if (entries().length === 0 && !loading()) {
+        <div class="empty-state">
+          <div class="empty-icon-wrap" aria-hidden="true">
+            <mat-icon class="empty-icon">search_off</mat-icon>
+          </div>
+          <p class="empty-title">No matches for "{{ query() }}"</p>
+          <p class="empty-hint">Try searching by project name, card key, title, or comment.</p>
+        </div>
+      }
+    </div>
+
+    <footer class="dialog-footer">
+      <div class="shortcut-hints">
+        <span class="hint-item"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+        <span class="hint-item"><kbd>↵</kbd> Select</span>
+        <span class="hint-item"><kbd>esc</kbd> Close</span>
+      </div>
+    </footer>
   } @else {
     <div class="quick-create-panel" data-testid="palette-quick-create">
-      <div class="quick-create-header">
-        <h2>Quick Create Card</h2>
+      <div class="search-input-wrapper quick-create-header">
         <button
           mat-icon-button
           type="button"
           (click)="quickCreateOpen.set(false)"
-          aria-label="Back"
+          aria-label="Back to search"
         >
           <mat-icon>arrow_back</mat-icon>
         </button>
+        <div class="dialog-heading-copy">
+          <h2>Quick Create Card</h2>
+        </div>
+        <button
+          mat-icon-button
+          type="button"
+          (click)="dialogRef.close()"
+          aria-label="Close command palette"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
       </div>
 
-      <mat-form-field
-        appearance="outline"
-        floatLabel="always"
-        subscriptSizing="dynamic"
-        class="qc-field"
-      >
-        <mat-label>Board</mat-label>
-        <mat-select
-          [value]="selectedBoardId()"
-          (selectionChange)="selectedBoardId.set($event.value)"
-          data-testid="palette-qc-board"
+      <div class="quick-create-body">
+        <mat-form-field
+          appearance="outline"
+          floatLabel="always"
+          subscriptSizing="dynamic"
+          class="qc-field"
         >
-          @for (b of quickBoards(); track b.id) {
-            <mat-option [value]="b.id">{{ b.title }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
+          <mat-label>Board</mat-label>
+          <mat-select
+            [value]="selectedBoardId()"
+            (selectionChange)="selectedBoardId.set($event.value)"
+            data-testid="palette-qc-board"
+          >
+            @for (b of quickBoards(); track b.id) {
+              <mat-option [value]="b.id">{{ b.title }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
 
-      <mat-form-field
-        appearance="outline"
-        floatLabel="always"
-        subscriptSizing="dynamic"
-        class="qc-field"
-      >
-        <mat-label>Card title</mat-label>
-        <input
-          matInput
-          type="text"
-          [value]="quickCardTitle()"
-          (input)="quickCardTitle.set($any($event.target).value)"
-          (keydown.enter)="$event.preventDefault(); submitQuickCreate()"
-          placeholder="What needs to be done?"
-          data-testid="palette-qc-title"
-        />
-      </mat-form-field>
+        <mat-form-field
+          appearance="outline"
+          floatLabel="always"
+          subscriptSizing="dynamic"
+          class="qc-field"
+        >
+          <mat-label>Card title</mat-label>
+          <input
+            matInput
+            type="text"
+            [value]="quickCardTitle()"
+            (input)="quickCardTitle.set($any($event.target).value)"
+            (keydown.enter)="$event.preventDefault(); submitQuickCreate()"
+            placeholder="What needs to be done?"
+            data-testid="palette-qc-title"
+          />
+        </mat-form-field>
+      </div>
 
-      <div class="qc-actions">
+      <div class="qc-actions dialog-footer">
         <button mat-button type="button" (click)="quickCreateOpen.set(false)">Cancel</button>
         <button
           mat-flat-button

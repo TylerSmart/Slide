@@ -219,7 +219,9 @@
             }
           } @else if (activeBoards().length === 0) {
             <div class="empty-state">
-              <mat-icon class="empty-icon" aria-hidden="true">view_kanban</mat-icon>
+              <div class="empty-icon-wrap" aria-hidden="true">
+                <mat-icon class="empty-icon">view_kanban</mat-icon>
+              </div>
               <h2>Welcome to Slide</h2>
               <p>
                 Create your first Jira-style project with custom work item types, multi-board views,
@@ -244,7 +246,9 @@
             </div>
           } @else {
             <div class="empty-state compact-empty">
-              <mat-icon class="empty-icon" aria-hidden="true">check_circle_outline</mat-icon>
+              <div class="empty-icon-wrap" aria-hidden="true">
+                <mat-icon class="empty-icon">check_circle_outline</mat-icon>
+              </div>
               <h2>All caught up</h2>
               <p>
                 No overdue or assigned items are waiting right now. Open a recent project above or
@@ -397,7 +401,9 @@
             </section>
           } @else if (folderGroups().length === 0) {
             <div class="empty-state">
-              <mat-icon class="empty-icon" aria-hidden="true">view_kanban</mat-icon>
+              <div class="empty-icon-wrap" aria-hidden="true">
+                <mat-icon class="empty-icon">view_kanban</mat-icon>
+              </div>
               <h2>
                 {{ activeFilter() === 'archived' ? 'No archived projects' : 'No projects found' }}
               </h2>

@@ -229,4 +229,36 @@ describe('AppShellComponent', () => {
     expect(document.querySelector('[data-testid="pwa-check-update-menu-item"]')).toBeNull();
     expect(document.querySelector('[data-testid="pwa-update-menu-item"]')).toBeTruthy();
   });
+
+  it('toggles the Spotlight command palette on repeat open calls and renders mobile bottom tabs', () => {
+    const mockClose = vi.fn();
+    mockDialog.open.mockImplementation(() => {
+      const paletteStub = Object.create(
+        (component as unknown as { openCommandPalette: () => void }).constructor,
+      );
+      void paletteStub;
+      return { close: mockClose };
+    });
+
+    (component as unknown as { openCommandPalette: () => void }).openCommandPalette();
+
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    const openConfig = mockDialog.open.mock.calls[0]?.[1];
+    expect(openConfig?.width).toBe('620px');
+    expect(openConfig?.autoFocus).toBe(false);
+    expect(openConfig?.panelClass).toEqual(['search-dialog-panel', 'command-palette-panel']);
+
+    const PaletteCtor = openConfig ? mockDialog.open.mock.calls[0][0] : null;
+    mockDialog.openDialogs.push({
+      componentInstance: Object.create(PaletteCtor.prototype),
+      close: mockClose,
+    });
+
+    (component as unknown as { openCommandPalette: () => void }).openCommandPalette();
+    expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    expect(mockClose).toHaveBeenCalledTimes(1);
+
+    const tabs = fixture.nativeElement.querySelectorAll('[data-testid="mobile-bottom-nav"] a');
+    expect(tabs.length).toBe(3);
+  });
 });

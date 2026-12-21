@@ -1218,7 +1218,7 @@
 
 @media (max-width: 767px) {
   .board-surface {
-    padding: 0.6rem 0.75rem 1.25rem;
+    padding: 0.6rem 0.75rem calc(5.5rem + env(safe-area-inset-bottom));
     gap: 0.6rem;
   }
 
