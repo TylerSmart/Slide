@@ -434,6 +434,7 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly listSortAscending = signal<boolean>(true);
   protected readonly calendarMode = signal<CalendarMode>('month');
   protected readonly calendarDateIso = signal<string>('');
+  protected readonly calendarShowCompleted = signal<boolean>(false);
   protected readonly analyticsWindowDays = signal<number>(30);
   protected readonly analyticsWeightMode = signal<AnalyticsWeightMode>('cards');
 
@@ -2817,6 +2818,9 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterParentCardId.set(preset.parentCardId ?? null);
       this.filterDueState.set(preset.dueState ?? 'all');
       this.filterGroup.set(normalizeSavedFilterGroup(preset.filterGroup));
+      if (typeof preset.calendarShowCompleted === 'boolean') {
+        this.calendarShowCompleted.set(preset.calendarShowCompleted);
+      }
       if (Array.isArray(preset.listColumns)) {
         const nextCols = preset.listColumns.filter(
           (col): col is string => typeof col === 'string' && col.length > 0,
@@ -2925,6 +2929,8 @@ export class BoardWorkspaceComponent implements OnInit {
       boardSortDirection: this.boardSortDirection(),
       filterGroup: prunedGroup.conditions.length > 0 ? prunedGroup : null,
       listColumns: customListCols && customListCols.length > 0 ? [...customListCols] : null,
+      calendarShowCompleted:
+        this.viewMode() === 'calendar' ? this.calendarShowCompleted() : undefined,
     };
 
     this.savedViewBusy.set(true);
@@ -4545,6 +4551,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
       this.calendarMode.set(readEnumParam(qMap, 'calMode', CALENDAR_MODES, 'month'));
       this.calendarDateIso.set(readIsoDateParam(qMap, 'date'));
+      this.calendarShowCompleted.set(parseBooleanFlagParam(qMap?.get('calCompleted')));
       this.analyticsWindowDays.set(readIntParam(qMap, 'days', ANALYTICS_WINDOWS, 30));
       this.analyticsWeightMode.set(readEnumParam(qMap, 'weight', ANALYTICS_WEIGHTS, 'cards'));
     } finally {
@@ -4674,6 +4681,9 @@ export class BoardWorkspaceComponent implements OnInit {
       }
       if (dateIso) {
         params['date'] = dateIso;
+      }
+      if (this.calendarShowCompleted()) {
+        params['calCompleted'] = '1';
       }
     } else if (view === 'analytics') {
       const days = this.analyticsWindowDays();

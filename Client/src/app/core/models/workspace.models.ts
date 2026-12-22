@@ -77,4 +77,5 @@ export interface BoardFilterPreset {
   readonly boardSortDirection?: BoardCardSortDirection;
   readonly filterGroup?: BoardFilterGroup | null;
   readonly listColumns?: readonly string[] | null;
+  readonly calendarShowCompleted?: boolean;
 }

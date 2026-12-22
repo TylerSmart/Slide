@@ -26,6 +26,32 @@
   gap: 0.45rem;
 }
 
+.cal-nav-group {
+  flex-wrap: wrap;
+}
+
+.cal-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cal-completed-btn.active-completed {
+  background: var(--app-success-container);
+  color: var(--app-on-success-container);
+  --mat-button-outlined-outline-color: color-mix(
+    in srgb,
+    var(--app-success) 55%,
+    var(--mat-sys-outline)
+  );
+  --mat-button-outlined-label-text-color: var(--app-on-success-container);
+
+  mat-icon {
+    color: var(--app-success);
+  }
+}
+
 .cal-title {
   margin: 0 0 0 0.5rem;
   font-size: 1.05rem;
@@ -170,12 +196,28 @@
     background: color-mix(in srgb, var(--mat-sys-error-container) 35%, var(--mat-sys-surface));
   }
 
-  &.is-high:not(.is-overdue) {
+  &.is-high:not(.is-overdue):not(.is-completed) {
     border-left-color: #ea580c;
+  }
+
+  &.is-completed {
+    border: 1px dashed color-mix(in srgb, var(--app-success) 38%, var(--mat-sys-outline-variant));
+    border-left: 3px solid var(--app-success);
+    background: color-mix(in srgb, var(--app-success-container) 45%, var(--mat-sys-surface));
+    color: var(--mat-sys-on-surface-variant);
+
+    .chip-title {
+      text-decoration: line-through;
+      text-decoration-color: color-mix(
+        in srgb,
+        var(--app-success) 70%,
+        var(--mat-sys-on-surface-variant)
+      );
+    }
   }
 }
 
-.is-today .calendar-card-chip:not(.is-overdue) {
+.is-today .calendar-card-chip:not(.is-overdue):not(.is-completed) {
   background: var(--mat-sys-surface);
 }
 
@@ -192,6 +234,15 @@
   padding: 0;
   text-align: left;
   cursor: pointer;
+}
+
+.chip-completed-icon {
+  font-size: 14px;
+  width: 14px;
+  height: 14px;
+  line-height: 1;
+  color: var(--app-success);
+  flex-shrink: 0;
 }
 
 .chip-key {

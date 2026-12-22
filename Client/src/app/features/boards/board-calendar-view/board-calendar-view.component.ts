@@ -2,6 +2,7 @@ import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cd
 import { Component, computed, input, model, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   BoardDetailDto,
   CardPriorities,
@@ -71,9 +72,28 @@ function diffIsoDays(fromIso: string, toIso: string): number {
   );
 }
 
+function compareCalendarCards(
+  a: CardSummaryDto,
+  b: CardSummaryDto,
+  doneIds: ReadonlySet<string>,
+): number {
+  const doneDiff = Number(doneIds.has(a.columnId)) - Number(doneIds.has(b.columnId));
+  if (doneDiff !== 0) {
+    return doneDiff;
+  }
+  return b.priority - a.priority || a.cardNumber - b.cardNumber;
+}
+
 @Component({
   selector: 'app-board-calendar-view',
-  imports: [CdkDropListGroup, CdkDropList, CdkDrag, MatButtonModule, MatIconModule],
+  imports: [
+    CdkDropListGroup,
+    CdkDropList,
+    CdkDrag,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+  ],
   templateUrl: './board-calendar-view.component.html',
   styleUrl: './board-calendar-view.component.scss',
 })
@@ -91,6 +111,7 @@ export class BoardCalendarViewComponent {
 
   readonly mode = model<CalendarMode>('month');
   readonly dateIso = model<string>('');
+  readonly showCompleted = model<boolean>(false);
   protected readonly cursorDate = computed<Date>(
     () => parseLocalIsoDate(this.dateIso()) ?? new Date(),
   );
@@ -107,6 +128,43 @@ export class BoardCalendarViewComponent {
       ),
   );
 
+  protected readonly completedCount = computed(() => {
+    const doneIds = this.doneColumnIds();
+    return this.cards().filter((c) => doneIds.has(c.columnId)).length;
+  });
+
+  protected readonly hiddenCompletedUnscheduledCount = computed(() => {
+    if (this.showCompleted()) {
+      return 0;
+    }
+    const doneIds = this.doneColumnIds();
+    return this.cards().filter((c) => !c.dueDate && !c.startDate && doneIds.has(c.columnId)).length;
+  });
+
+  protected readonly visibleCards = computed(() => {
+    const allCards = this.cards();
+    if (this.showCompleted()) {
+      return allCards;
+    }
+    const doneIds = this.doneColumnIds();
+    return allCards.filter((c) => !doneIds.has(c.columnId));
+  });
+
+  protected readonly completedToggleLabel = computed(() => {
+    const count = this.completedCount();
+    return count > 0 ? `Show completed (${count})` : 'Show completed';
+  });
+
+  protected readonly completedToggleTooltip = computed(() => {
+    const count = this.completedCount();
+    if (this.showCompleted()) {
+      return 'Hide completed items from calendar';
+    }
+    return count > 0
+      ? `Show ${count} hidden completed ${count === 1 ? 'item' : 'items'}`
+      : 'Show completed items on calendar';
+  });
+
   protected readonly periodLabel = computed(() => {
     const cur = this.cursorDate();
     if (this.mode() === 'month') {
@@ -119,7 +177,8 @@ export class BoardCalendarViewComponent {
 
   protected readonly days = computed<CalendarDayCell[]>(() => {
     const cur = this.cursorDate();
-    const cards = this.cards().filter((c) => c.dueDate || c.startDate);
+    const doneIds = this.doneColumnIds();
+    const cards = this.visibleCards().filter((c) => c.dueDate || c.startDate);
     const cells: CalendarDayCell[] = [];
 
     let startDate: Date;
@@ -148,7 +207,7 @@ export class BoardCalendarViewComponent {
           const upper = spanStart <= spanEnd ? spanEnd : spanStart;
           return iso >= lower && iso <= upper;
         })
-        .sort((a, b) => b.priority - a.priority || a.cardNumber - b.cardNumber);
+        .sort((a, b) => compareCalendarCards(a, b, doneIds));
 
       cells.push({
         date: d,
@@ -163,11 +222,16 @@ export class BoardCalendarViewComponent {
     return cells;
   });
 
-  protected readonly unscheduledCards = computed(() =>
-    this.cards()
+  protected readonly unscheduledCards = computed(() => {
+    const doneIds = this.doneColumnIds();
+    return this.visibleCards()
       .filter((c) => !c.dueDate && !c.startDate)
-      .sort((a, b) => b.priority - a.priority || a.cardNumber - b.cardNumber),
-  );
+      .sort((a, b) => compareCalendarCards(a, b, doneIds));
+  });
+
+  protected toggleShowCompleted(): void {
+    this.showCompleted.update((v) => !v);
+  }
 
   protected setMode(mode: CalendarMode): void {
     this.mode.set(mode);
@@ -229,8 +293,12 @@ export class BoardCalendarViewComponent {
     });
   }
 
+  protected isCompleted(card: CardSummaryDto): boolean {
+    return this.doneColumnIds().has(card.columnId);
+  }
+
   protected isOverdue(card: CardSummaryDto): boolean {
-    if (!card.dueDate || this.doneColumnIds().has(card.columnId)) {
+    if (!card.dueDate || this.isCompleted(card)) {
       return false;
     }
     return card.dueDate.slice(0, 10) < this.todayIso;
@@ -238,5 +306,21 @@ export class BoardCalendarViewComponent {
 
   protected isUrgentOrHigh(priority: CardPriority): boolean {
     return priority >= CardPriorities.High;
+  }
+
+  protected cardChipAriaLabel(card: CardSummaryDto): string {
+    return this.isCompleted(card)
+      ? `Completed: ${card.cardKey} ${card.title}`
+      : `${card.cardKey} ${card.title}`;
+  }
+
+  protected cardChipTooltip(card: CardSummaryDto): string {
+    if (this.isCompleted(card)) {
+      const status = card.resolution?.trim()
+        ? `Completed (${card.resolution.trim()})`
+        : 'Completed';
+      return `${status} · ${card.cardKey}: ${card.title}`;
+    }
+    return `${card.cardKey}: ${card.title}`;
   }
 }

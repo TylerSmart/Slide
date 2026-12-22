@@ -30,25 +30,43 @@
       <h2 class="cal-title">{{ periodLabel() }}</h2>
     </div>
 
-    <div class="cal-mode-toggle" role="group" aria-label="Calendar granularity">
+    <div class="cal-actions">
       <button
         mat-stroked-button
         type="button"
-        [class.active-mode]="mode() === 'month'"
-        (click)="setMode('month')"
-        data-testid="calendar-mode-month"
+        class="cal-completed-btn"
+        [class.active-completed]="showCompleted()"
+        [attr.aria-pressed]="showCompleted()"
+        [matTooltip]="completedToggleTooltip()"
+        (click)="toggleShowCompleted()"
+        data-testid="calendar-toggle-completed"
       >
-        Month
+        <mat-icon aria-hidden="true">{{
+          showCompleted() ? 'check_circle' : 'visibility_off'
+        }}</mat-icon>
+        <span>{{ completedToggleLabel() }}</span>
       </button>
-      <button
-        mat-stroked-button
-        type="button"
-        [class.active-mode]="mode() === 'week'"
-        (click)="setMode('week')"
-        data-testid="calendar-mode-week"
-      >
-        Week
-      </button>
+
+      <div class="cal-mode-toggle" role="group" aria-label="Calendar granularity">
+        <button
+          mat-stroked-button
+          type="button"
+          [class.active-mode]="mode() === 'month'"
+          (click)="setMode('month')"
+          data-testid="calendar-mode-month"
+        >
+          Month
+        </button>
+        <button
+          mat-stroked-button
+          type="button"
+          [class.active-mode]="mode() === 'week'"
+          (click)="setMode('week')"
+          data-testid="calendar-mode-week"
+        >
+          Week
+        </button>
+      </div>
     </div>
   </header>
 
@@ -85,6 +103,7 @@
                   class="calendar-card-chip"
                   [class.is-overdue]="isOverdue(card)"
                   [class.is-high]="isUrgentOrHigh(card.priority)"
+                  [class.is-completed]="isCompleted(card)"
                   cdkDrag
                   [cdkDragData]="card"
                   [cdkDragDisabled]="!canEdit()"
@@ -93,8 +112,19 @@
                   <button
                     type="button"
                     class="calendar-card-btn"
+                    [attr.aria-label]="cardChipAriaLabel(card)"
+                    [matTooltip]="cardChipTooltip(card)"
                     (click)="openCard.emit(card.cardKey)"
                   >
+                    @if (isCompleted(card)) {
+                      <mat-icon
+                        aria-hidden="true"
+                        class="chip-completed-icon"
+                        data-testid="calendar-card-completed-icon"
+                      >
+                        check_circle
+                      </mat-icon>
+                    }
                     <span class="chip-key">{{ card.cardKey }}</span>
                     <span class="chip-title">{{ card.title }}</span>
                   </button>
@@ -110,17 +140,40 @@
       <h3>Unscheduled ({{ unscheduledCards().length }})</h3>
       <div class="unscheduled-list" cdkDropList cdkDropListData="">
         @if (unscheduledCards().length === 0) {
-          <p class="empty-unscheduled">All filtered cards have due or start dates.</p>
+          <p class="empty-unscheduled" data-testid="unscheduled-empty-state">
+            @if (hiddenCompletedUnscheduledCount() > 0) {
+              No open unscheduled cards ({{ hiddenCompletedUnscheduledCount() }} completed hidden).
+            } @else {
+              All filtered cards have due or start dates.
+            }
+          </p>
         } @else {
           @for (card of unscheduledCards(); track card.id) {
             <div
               class="unscheduled-chip"
+              [class.is-completed]="isCompleted(card)"
+              [class.is-high]="isUrgentOrHigh(card.priority)"
               cdkDrag
               [cdkDragData]="card"
               [cdkDragDisabled]="!canEdit()"
               [attr.data-testid]="'unscheduled-card-' + card.cardKey"
             >
-              <button type="button" class="calendar-card-btn" (click)="openCard.emit(card.cardKey)">
+              <button
+                type="button"
+                class="calendar-card-btn"
+                [attr.aria-label]="cardChipAriaLabel(card)"
+                [matTooltip]="cardChipTooltip(card)"
+                (click)="openCard.emit(card.cardKey)"
+              >
+                @if (isCompleted(card)) {
+                  <mat-icon
+                    aria-hidden="true"
+                    class="chip-completed-icon"
+                    data-testid="calendar-card-completed-icon"
+                  >
+                    check_circle
+                  </mat-icon>
+                }
                 <span class="chip-key">{{ card.cardKey }}</span>
                 <span class="chip-title">{{ card.title }}</span>
               </button>

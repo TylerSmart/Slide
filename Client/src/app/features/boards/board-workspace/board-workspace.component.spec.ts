@@ -1770,4 +1770,91 @@ describe('BoardWorkspaceComponent', () => {
     expect(fixture.nativeElement.querySelector('.kanban-card.is-flagged')).toBeTruthy();
     expect(component['cardFlaggedTooltip'](flaggedCard)).toBe('Flagged: Waiting on review');
   });
+
+  it('syncs calendarShowCompleted with ?calCompleted=1 query param and Saved Views', async () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    component['selectViewMode']('calendar');
+    fixture.detectChanges();
+
+    const toggleBtn = fixture.nativeElement.querySelector(
+      '[data-testid="calendar-toggle-completed"]',
+    ) as HTMLButtonElement;
+    expect(toggleBtn).toBeTruthy();
+    expect(component['calendarShowCompleted']()).toBe(false);
+
+    toggleBtn.click();
+    fixture.detectChanges();
+
+    expect(component['calendarShowCompleted']()).toBe(true);
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({
+          view: 'calendar',
+          calCompleted: '1',
+        }),
+      }),
+    );
+
+    const savedViewService = TestBed.inject(SavedViewService);
+    const createViewSpy = vi.spyOn(savedViewService, 'createView').mockReturnValue(
+      of({
+        id: 'sv-cal',
+        boardId: mockBoard.id,
+        createdByUserId: 'u-1',
+        createdByUsername: 'alice',
+        name: 'Calendar With Done',
+        viewMode: 'calendar',
+        filterJson: '{}',
+        isShared: false,
+        createdAt: '',
+        modifiedAt: '',
+      }),
+    );
+
+    component['newSavedViewName'].set('Calendar With Done');
+    component['saveCurrentView']();
+
+    expect(createViewSpy).toHaveBeenCalledTimes(1);
+    const savedPayload = createViewSpy.mock.calls[0][1];
+    const parsedPreset = JSON.parse(savedPayload.filterJson) as {
+      calendarShowCompleted?: boolean;
+    };
+    expect(parsedPreset.calendarShowCompleted).toBe(true);
+
+    // Toggling off removes calCompleted query param
+    navSpy.mockClear();
+    toggleBtn.click();
+    fixture.detectChanges();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(component['calendarShowCompleted']()).toBe(false);
+    const lastNavParams = navSpy.mock.calls[navSpy.mock.calls.length - 1]?.[1]?.queryParams as
+      Record<string, string> | undefined;
+    expect(lastNavParams?.['calCompleted']).toBeUndefined();
+
+    // Hydrating from query params restores calendarShowCompleted = true
+    queryParamMap$.next(convertToParamMap({ view: 'calendar', calCompleted: '1' }));
+    fixture.detectChanges();
+    expect(component['calendarShowCompleted']()).toBe(true);
+
+    // Applying Saved View restores calendarShowCompleted = true even after clearing
+    component['calendarShowCompleted'].set(false);
+    fixture.detectChanges();
+    component['applySavedView']({
+      id: 'sv-cal',
+      boardId: mockBoard.id,
+      createdByUserId: 'u-1',
+      createdByUsername: 'alice',
+      name: 'Calendar With Done',
+      viewMode: 'calendar',
+      filterJson: savedPayload.filterJson,
+      isShared: false,
+      createdAt: '',
+      modifiedAt: '',
+    });
+    fixture.detectChanges();
+    expect(component['calendarShowCompleted']()).toBe(true);
+  });
 });

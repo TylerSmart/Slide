@@ -957,6 +957,121 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(drawer).ToContainTextAsync("Vendor API key arrived");
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task CalendarView_HidesCompletedItemsByDefault_AndStylesThemWhenShown()
+    {
+        await RegisterAndLoginAsync();
+        await CreateBoardAsync("Completed Calendar", "CCAL");
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await QuickAddCardAsync(firstCol, "Open Launch Task");
+        await QuickAddCardAsync(firstCol, "Finished Release Prep");
+        await QuickAddCardAsync(firstCol, "Finished Unscheduled Note");
+
+        var today = DateTime.Now.Date;
+        var todayIso = today.ToString("yyyy-MM-dd");
+        var todayInput = $"{today.Month:D2}/{today.Day:D2}/{today.Year:D4}";
+
+        foreach (var title in new[] { "Open Launch Task", "Finished Release Prep" })
+        {
+            await firstCol
+                .GetByTestId("kanban-card")
+                .Filter(new() { HasText = title })
+                .Locator("a.card-title-link")
+                .ClickAsync();
+            var drawer = Page.GetByTestId("card-detail-drawer");
+            await Expect(drawer).ToBeVisibleAsync();
+            var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
+            await dueInput.FillAsync(todayInput);
+            await dueInput.BlurAsync();
+            await drawer.GetByTestId("save-card-btn").ClickAsync();
+            await Expect(
+                    Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                        .Filter(new() { HasText = "Saved CCAL-" })
+                )
+                .ToBeVisibleAsync();
+            await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+            await Expect(drawer).Not.ToBeVisibleAsync();
+        }
+
+        // Move CCAL-2 and CCAL-3 to Done
+        await Page.GetByTestId("toggle-select-mode-btn").ClickAsync();
+        await Page.GetByTestId("card-select-CCAL-2").Locator("input").CheckAsync();
+        await Page.GetByTestId("card-select-CCAL-3").Locator("input").CheckAsync();
+
+        var bulkBar = Page.GetByTestId("bulk-action-bar");
+        await Expect(bulkBar).ToBeVisibleAsync();
+        await bulkBar.GetByTestId("bulk-move-menu-btn").ClickAsync();
+        await Page.GetByTestId("bulk-move-col-Done").ClickAsync();
+        var bulkResolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(bulkResolutionDialog).ToBeVisibleAsync();
+        await bulkResolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync();
+        await Expect(bulkResolutionDialog).Not.ToBeVisibleAsync();
+
+        var doneCol = Page.GetByTestId("kanban-column").Filter(new() { HasText = "Done" });
+        await Expect(doneCol.GetByTestId("kanban-card")).ToHaveCountAsync(2);
+
+        // Switch to Calendar View: completed cards are hidden by default
+        await Page.GetByTestId("view-mode-calendar").ClickAsync();
+        var calendarView = Page.GetByTestId("board-calendar-view");
+        await Expect(calendarView).ToBeVisibleAsync();
+
+        var todayCell = calendarView.GetByTestId($"calendar-day-{todayIso}");
+        await Expect(todayCell.GetByTestId("calendar-card-CCAL-1")).ToBeVisibleAsync();
+        await Expect(todayCell.GetByTestId("calendar-card-CCAL-2")).ToHaveCountAsync(0);
+        await Expect(calendarView.GetByTestId("unscheduled-card-CCAL-3")).ToHaveCountAsync(0);
+
+        var completedToggle = calendarView.GetByTestId("calendar-toggle-completed");
+        await Expect(completedToggle).ToContainTextAsync("Show completed (2)");
+        await Expect(completedToggle).ToHaveAttributeAsync("aria-pressed", "false");
+        await Expect(calendarView.GetByTestId("unscheduled-empty-state"))
+            .ToContainTextAsync("1 completed hidden");
+
+        // Show completed cards: verify distinct styling and URL sync
+        await completedToggle.ClickAsync();
+        await Expect(completedToggle).ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]calCompleted=1"));
+
+        var doneScheduledChip = todayCell.GetByTestId("calendar-card-CCAL-2");
+        await Expect(doneScheduledChip).ToBeVisibleAsync();
+        await Expect(doneScheduledChip).ToHaveClassAsync(new Regex(@"\bis-completed\b"));
+        await Expect(doneScheduledChip.GetByTestId("calendar-card-completed-icon"))
+            .ToBeVisibleAsync();
+
+        var textDecoration = await doneScheduledChip
+            .Locator(".chip-title")
+            .EvaluateAsync<string>("el => getComputedStyle(el).textDecorationLine");
+        Assert.AreEqual("line-through", textDecoration);
+
+        var doneUnscheduledChip = calendarView.GetByTestId("unscheduled-card-CCAL-3");
+        await Expect(doneUnscheduledChip).ToBeVisibleAsync();
+        await Expect(doneUnscheduledChip).ToHaveClassAsync(new Regex(@"\bis-completed\b"));
+        await Expect(doneUnscheduledChip.GetByTestId("calendar-card-completed-icon"))
+            .ToBeVisibleAsync();
+
+        // Persists across reload
+        await Page.ReloadAsync();
+        await Expect(calendarView).ToBeVisibleAsync();
+        await Expect(todayCell.GetByTestId("calendar-card-CCAL-2")).ToBeVisibleAsync();
+        await Expect(todayCell.GetByTestId("calendar-card-CCAL-2"))
+            .ToHaveClassAsync(new Regex(@"\bis-completed\b"));
+        await Expect(calendarView.GetByTestId("unscheduled-card-CCAL-3")).ToBeVisibleAsync();
+
+        // Mobile 360px layout check
+        await Page.SetViewportSizeAsync(360, 800);
+        await Expect(completedToggle).ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+
+        // Restore viewport and toggle off again
+        await Page.SetViewportSizeAsync(1280, 720);
+        await completedToggle.ClickAsync();
+        await Expect(completedToggle).ToHaveAttributeAsync("aria-pressed", "false");
+        await Expect(todayCell.GetByTestId("calendar-card-CCAL-2")).ToHaveCountAsync(0);
+        await Expect(calendarView.GetByTestId("unscheduled-card-CCAL-3")).ToHaveCountAsync(0);
+        await Expect(Page).Not.ToHaveURLAsync(new Regex("[?&]calCompleted="));
+    }
+
     private async Task DragWithStepsAsync(ILocator source, ILocator target)
     {
         var sourceBox = await source.BoundingBoxAsync();
