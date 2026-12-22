@@ -429,16 +429,12 @@ export const CARD_RECURRENCE_MODE_OPTIONS: readonly {
   readonly label: string;
 }[] = [
   {
-    value: CardRecurrenceModes.ImmediateOnCompletion,
-    label: 'Immediately on Done (create next card with future due date)',
-  },
-  {
     value: CardRecurrenceModes.AfterCompletion,
-    label: 'After completion (wait in Done, requeue later)',
+    label: 'After completion (from completion date)',
   },
   {
     value: CardRecurrenceModes.FixedSchedule,
-    label: 'Fixed schedule (requeue on calendar cadence)',
+    label: 'Fixed schedule (from due date / calendar cadence)',
   },
 ];
 
@@ -532,6 +528,8 @@ export interface RecurrencePreviewInput {
   readonly dayOfMonth?: number | null;
   readonly dueDate?: Date | string | null;
   readonly referenceDate?: Date | null;
+  readonly mode?: CardRecurrenceMode | null;
+  readonly requeueImmediately?: boolean | null;
 }
 
 function toLocalDay(date: Date): Date {
@@ -634,7 +632,9 @@ export function calculateNextRecurrenceDate(input: RecurrencePreviewInput): Date
       ? input.referenceDate
       : new Date(),
   );
-  const explicitAnchor = parseAnchorDate(input.dueDate);
+  const mode = input.mode ?? CardRecurrenceModes.AfterCompletion;
+  const explicitAnchor =
+    mode === CardRecurrenceModes.FixedSchedule ? parseAnchorDate(input.dueDate) : null;
 
   if (!explicitAnchor) {
     if (schedule.unit === RecurrenceIntervalUnits.Months && schedule.dayOfMonth !== null) {
@@ -647,12 +647,6 @@ export function calculateNextRecurrenceDate(input: RecurrencePreviewInput): Date
       }
     }
     return calculateNextRecurrenceOccurrence(schedule, reference);
-  }
-
-  const isCalendarPinned = schedule.daysOfWeekMask !== 0 || schedule.dayOfMonth !== null;
-  if (!isCalendarPinned) {
-    const baseDate = explicitAnchor.getTime() > reference.getTime() ? explicitAnchor : reference;
-    return calculateNextRecurrenceOccurrence(schedule, baseDate);
   }
 
   const strictlyAfter = explicitAnchor.getTime() > reference.getTime() ? explicitAnchor : reference;
@@ -675,9 +669,7 @@ export function formatRecurrenceDateShort(date: Date): string {
   });
 }
 
-export function formatRecurrencePreviewDetails(
-  input: RecurrencePreviewInput & { readonly mode?: CardRecurrenceMode | null },
-): string {
+export function formatRecurrencePreviewDetails(input: RecurrencePreviewInput): string {
   const nextDate = calculateNextRecurrenceDate(input);
   if (!nextDate) {
     return '';
@@ -686,15 +678,16 @@ export function formatRecurrencePreviewDetails(
   const nextLabel = formatRecurrenceDateShort(nextDate);
   const anchor = parseAnchorDate(input.dueDate);
   const isFixed = input.mode === CardRecurrenceModes.FixedSchedule;
+  const isImmediate = Boolean(input.requeueImmediately);
+  const nextVerb = isImmediate ? 'Next due' : 'Next requeue';
 
-  if (anchor) {
-    const firstLabel = formatRecurrenceDateShort(anchor);
-    return isFixed
-      ? `First occurrence ${firstLabel} · Next requeue ${nextLabel}`
-      : `First occurrence ${firstLabel} · Next due ${nextLabel}`;
+  if (isFixed) {
+    if (anchor) {
+      const firstLabel = formatRecurrenceDateShort(anchor);
+      return `First occurrence ${firstLabel} · ${nextVerb} ${nextLabel}`;
+    }
+    return `${nextVerb} ${nextLabel} (set Due date above to anchor the fixed schedule)`;
   }
 
-  return isFixed
-    ? `Next requeue ${nextLabel} (set Due date above to pick a specific start date)`
-    : `Next due ${nextLabel} if completed today (set Due date above to pick a specific start date)`;
+  return `${nextVerb} ${nextLabel} if completed today`;
 }

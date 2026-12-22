@@ -474,6 +474,95 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ToBeVisibleAsync();
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ListView_BulkEditDialog_ShowsCommonAndMixedFields_AndUpdatesSimultaneously()
+    {
+        await RegisterAndLoginAsync();
+
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var boardDialog = Page.Locator("app-board-dialog");
+        await Expect(boardDialog).ToBeVisibleAsync();
+        await boardDialog.Locator("input[formcontrolname='title']").FillAsync("Bulk Fields Lab");
+        await boardDialog.Locator("input[formcontrolname='keyPrefix']").FillAsync("BFL");
+        await boardDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(boardDialog).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+
+        // Card 1: High priority, Story Points 3, Due Dec 20 2026
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Alpha Work");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-story-points-input").FillAsync("3");
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("12/20/2026");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Card 2: High priority (common!), Story Points 8 (mixed!), Due Dec 25 2026 (mixed!)
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Beta Work");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-story-points-input").FillAsync("8");
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("12/25/2026");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Switch to List View and select both cards
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        var rows = Page.GetByTestId("list-view-row");
+        await Expect(rows).ToHaveCountAsync(2);
+        await rows.Nth(0).GetByTestId("list-row-checkbox").ClickAsync();
+        await rows.Nth(1).GetByTestId("list-row-checkbox").ClickAsync();
+
+        var bulkBar = Page.GetByTestId("bulk-action-bar");
+        await Expect(bulkBar).ToBeVisibleAsync();
+        await bulkBar.GetByTestId("bulk-edit-btn").ClickAsync();
+
+        var editDialog = Page.GetByTestId("bulk-edit-dialog");
+        await Expect(editDialog).ToBeVisibleAsync();
+
+        // Priority is common (High) -> no Mixed badge
+        await Expect(editDialog.GetByTestId("bulk-field-mixed-priority")).ToHaveCountAsync(0);
+        await Expect(editDialog.GetByTestId("bulk-edit-priority-select"))
+            .ToContainTextAsync("High");
+
+        // Story Points and Due Date differ -> Mixed badges visible
+        await Expect(editDialog.GetByTestId("bulk-field-mixed-story-points")).ToBeVisibleAsync();
+        await Expect(editDialog.GetByTestId("bulk-field-mixed-due-date")).ToBeVisibleAsync();
+
+        // Verify mobile width layout inside dialog
+        await Page.SetViewportSizeAsync(360, 740);
+        await ExpectNoHorizontalOverflowAsync();
+        await Page.SetViewportSizeAsync(1280, 720);
+
+        // Edit Priority -> Urgent and Due Date -> 12/29/2026 simultaneously (leaving Story Points mixed & untouched)
+        await editDialog.GetByTestId("bulk-edit-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Urgent" }).ClickAsync();
+        await editDialog.GetByTestId("bulk-edit-due-date-input").FillAsync("12/29/2026");
+        await editDialog.GetByTestId("bulk-edit-due-date-input").BlurAsync();
+
+        await Expect(Page.GetByTestId("bulk-edit-changes-count")).ToContainTextAsync("2 fields");
+        await Page.GetByTestId("bulk-edit-submit-btn").ClickAsync();
+        await Expect(editDialog).Not.ToBeVisibleAsync();
+
+        // Verify both rows now show Urgent & Dec 29, while Story Points 3 & 8 remain preserved
+        var alphaRow = rows.Filter(new() { HasText = "Alpha Work" });
+        var betaRow = rows.Filter(new() { HasText = "Beta Work" });
+        await Expect(alphaRow.GetByTestId("list-priority-select")).ToContainTextAsync("Urgent");
+        await Expect(betaRow.GetByTestId("list-priority-select")).ToContainTextAsync("Urgent");
+        await Expect(alphaRow.GetByTestId("list-due-input")).ToHaveValueAsync("12/29/2026");
+        await Expect(betaRow.GetByTestId("list-due-input")).ToHaveValueAsync("12/29/2026");
+        await Expect(alphaRow.Locator("input[type='number']")).ToHaveValueAsync("3");
+        await Expect(betaRow.Locator("input[type='number']")).ToHaveValueAsync("8");
+    }
+
     private async Task DragWithStepsAsync(ILocator source, ILocator target)
     {
         var sourceBox = await source.BoundingBoxAsync();

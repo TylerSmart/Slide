@@ -591,11 +591,21 @@ describe('CardDetailDrawerComponent', () => {
       nextRequeueAt: null,
     });
     fixture.detectChanges();
-    component['form'].controls.recurrenceMode.setValue(CardRecurrenceModes.ImmediateOnCompletion);
+    component['form'].controls.recurrenceRequeueImmediately.setValue(true);
+    fixture.detectChanges();
+    const immediateNote = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-recurrence-immediate-note"]',
+    ) as HTMLElement;
+    expect(immediateNote).toBeTruthy();
+    expect(immediateNote.textContent).toContain('completion date');
+
+    component['form'].controls.recurrenceMode.setValue(CardRecurrenceModes.FixedSchedule);
     fixture.detectChanges();
     expect(
-      fixture.nativeElement.querySelector('[data-testid="drawer-recurrence-immediate-note"]'),
-    ).toBeTruthy();
+      fixture.nativeElement.querySelector('[data-testid="drawer-recurrence-immediate-note"]')
+        ?.textContent,
+    ).toContain('fixed schedule date');
+
     fixture.componentRef.setInput('card', choreCard);
     fixture.detectChanges();
 
@@ -927,7 +937,7 @@ describe('CardDetailDrawerComponent', () => {
     expect(rows[3].querySelector('.diff-pane-content.is-clamped')).toBeNull();
   });
 
-  it('places Save Card Details button in the footer row with Archive and Delete and defaults repeat mode to ImmediateOnCompletion', () => {
+  it('places Save Card Details button in the footer row with Archive and Delete and defaults repeat mode to AfterCompletion with immediate toggle ON', () => {
     const footer = fixture.nativeElement.querySelector('footer.drawer-footer') as HTMLElement;
     expect(footer).toBeTruthy();
     expect(footer.querySelector('[data-testid="drawer-archive-btn"]')).toBeTruthy();
@@ -939,11 +949,12 @@ describe('CardDetailDrawerComponent', () => {
     ).toBeNull();
 
     expect(component['form'].controls.recurrenceMode.value).toBe(
-      CardRecurrenceModes.ImmediateOnCompletion,
+      CardRecurrenceModes.AfterCompletion,
     );
+    expect(component['form'].controls.recurrenceRequeueImmediately.value).toBe(true);
   });
 
-  it('shows first-occurrence anchor hint and preview in edit mode and Next due in view mode', () => {
+  it('shows fixed-schedule anchor hint and preview in edit mode and Next due in view mode', () => {
     const recurringCard: CardDetailDto = {
       ...mockCard,
       dueDate: '2026-12-29T12:00:00.000Z',
@@ -951,7 +962,8 @@ describe('CardDetailDrawerComponent', () => {
       recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
       recurrenceIntervalValue: 2,
       recurrenceDaysOfWeek: 4,
-      recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
+      recurrenceRequeueImmediately: true,
       nextRequeueAt: null,
     };
 
@@ -959,8 +971,11 @@ describe('CardDetailDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-recurrence-immediate-toggle"]'),
+    ).toBeTruthy();
+    expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-due-date-hint"]')?.textContent,
-    ).toContain('Anchors the repeat schedule.');
+    ).toContain('Anchors the fixed schedule.');
     const previewText = fixture.nativeElement.querySelector(
       '[data-testid="drawer-recurrence-preview"]',
     )?.textContent;
@@ -968,7 +983,7 @@ describe('CardDetailDrawerComponent', () => {
     expect(previewText).toContain(formatRecurrenceDateShort(new Date(2026, 11, 29)));
     expect(previewText).toContain(formatRecurrenceDateShort(new Date(2027, 0, 12)));
 
-    // View mode shows Next due date when nextRequeueAt is null
+    // View mode shows Next due date when recurrenceRequeueImmediately is true
     fixture.componentRef.setInput('canEdit', false);
     fixture.detectChanges();
     const viewMetaText = fixture.nativeElement.querySelector(

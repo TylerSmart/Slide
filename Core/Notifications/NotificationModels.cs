@@ -52,7 +52,8 @@ public sealed record UserNotificationPreferenceDto(
     bool NotifyOnDueToday = true,
     string? DueTodayReminderTime = "08:00",
     string? TimeZoneId = null,
-    IReadOnlyList<string>? DueTodayReminderTimes = null
+    IReadOnlyList<string>? DueTodayReminderTimes = null,
+    bool NotifyOnOverdue = true
 );
 
 public sealed record UpdateNotificationPreferencesRequest(
@@ -70,7 +71,8 @@ public sealed record UpdateNotificationPreferencesRequest(
     bool NotifyOnDueToday = true,
     [MaxLength(200)] string? DueTodayReminderTime = "08:00",
     [MaxLength(100)] string? TimeZoneId = null,
-    IReadOnlyList<string>? DueTodayReminderTimes = null
+    IReadOnlyList<string>? DueTodayReminderTimes = null,
+    bool NotifyOnOverdue = true
 );
 
 public sealed record SyncTimeZoneRequest([Required, MaxLength(100)] string TimeZoneId);

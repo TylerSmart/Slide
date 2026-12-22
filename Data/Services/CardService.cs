@@ -601,7 +601,7 @@ public sealed class CardService(
         );
         var initialNextRequeueAt =
             request.RecurrenceFrequency == CardRecurrenceFrequency.None
-            || request.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+            || request.RecurrenceRequeueImmediately
                 ? null
                 : (
                     request.RecurrenceMode == CardRecurrenceMode.AfterCompletion
@@ -615,7 +615,8 @@ public sealed class CardService(
                                     recurrenceSchedule.DaysOfWeekMask,
                                     recurrenceSchedule.DayOfMonth,
                                     now,
-                                    request.DueDate
+                                    explicitAnchor: null,
+                                    mode: CardRecurrenceMode.AfterCompletion
                                 )
                                 : null
                         )
@@ -627,7 +628,8 @@ public sealed class CardService(
                             recurrenceSchedule.DaysOfWeekMask,
                             recurrenceSchedule.DayOfMonth,
                             now,
-                            request.DueDate
+                            request.DueDate,
+                            CardRecurrenceMode.FixedSchedule
                         )
                 );
 
@@ -660,6 +662,7 @@ public sealed class CardService(
             RecurrenceDaysOfWeek = recurrenceSchedule.DaysOfWeekMask,
             RecurrenceDayOfMonth = recurrenceSchedule.DayOfMonth,
             RecurrenceMode = request.RecurrenceMode,
+            RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately,
             RecurrenceTargetColumnId = recurrenceTargetColumnId,
             NextRequeueAt = initialNextRequeueAt,
             RecurrenceResetChecklists = request.RecurrenceResetChecklists,
@@ -828,6 +831,7 @@ public sealed class CardService(
         var oldRecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek;
         var oldRecurrenceDayOfMonth = card.RecurrenceDayOfMonth;
         var oldRecurrenceMode = card.RecurrenceMode;
+        var oldRecurrenceRequeueImmediately = card.RecurrenceRequeueImmediately;
         var oldRecurrenceTargetColumnId = card.RecurrenceTargetColumnId;
         var oldRecurrenceResetChecklists = card.RecurrenceResetChecklists;
 
@@ -860,6 +864,7 @@ public sealed class CardService(
             || card.RecurrenceDaysOfWeek != normalizedSchedule.DaysOfWeekMask
             || card.RecurrenceDayOfMonth != normalizedSchedule.DayOfMonth
             || card.RecurrenceMode != request.RecurrenceMode
+            || card.RecurrenceRequeueImmediately != request.RecurrenceRequeueImmediately
             || card.RecurrenceTargetColumnId != recurrenceTargetColumnId;
 
         var dueDateChanged = card.DueDate != request.DueDate;
@@ -891,12 +896,13 @@ public sealed class CardService(
         card.RecurrenceDaysOfWeek = normalizedSchedule.DaysOfWeekMask;
         card.RecurrenceDayOfMonth = normalizedSchedule.DayOfMonth;
         card.RecurrenceMode = request.RecurrenceMode;
+        card.RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately;
         card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
         card.RecurrenceResetChecklists = request.RecurrenceResetChecklists;
 
         if (
             card.RecurrenceFrequency == CardRecurrenceFrequency.None
-            || card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+            || card.RecurrenceRequeueImmediately
         )
         {
             card.NextRequeueAt = null;
@@ -918,7 +924,8 @@ public sealed class CardService(
                                 card.RecurrenceDaysOfWeek,
                                 card.RecurrenceDayOfMonth,
                                 card.CompletedAt ?? now,
-                                card.DueDate
+                                explicitAnchor: null,
+                                mode: CardRecurrenceMode.AfterCompletion
                             )
                             : null
                     )
@@ -930,7 +937,8 @@ public sealed class CardService(
                         card.RecurrenceDaysOfWeek,
                         card.RecurrenceDayOfMonth,
                         now,
-                        card.DueDate
+                        card.DueDate,
+                        CardRecurrenceMode.FixedSchedule
                     );
         }
 
@@ -1231,6 +1239,7 @@ public sealed class CardService(
                 oldRecurrenceDaysOfWeek,
                 oldRecurrenceDayOfMonth,
                 oldRecurrenceMode,
+                oldRecurrenceRequeueImmediately,
                 oldRecurrenceTargetColumnId,
                 oldRecurrenceResetChecklists,
                 card.RecurrenceFrequency,
@@ -1240,6 +1249,7 @@ public sealed class CardService(
                 card.RecurrenceDaysOfWeek,
                 card.RecurrenceDayOfMonth,
                 card.RecurrenceMode,
+                card.RecurrenceRequeueImmediately,
                 card.RecurrenceTargetColumnId,
                 card.RecurrenceResetChecklists
             ),
@@ -1251,6 +1261,7 @@ public sealed class CardService(
                 oldRecurrenceDaysOfWeek,
                 oldRecurrenceDayOfMonth,
                 oldRecurrenceMode,
+                oldRecurrenceRequeueImmediately,
                 oldRecurrenceTargetColumnId,
                 oldRecurrenceResetChecklists,
                 card.RecurrenceFrequency,
@@ -1260,6 +1271,7 @@ public sealed class CardService(
                 card.RecurrenceDaysOfWeek,
                 card.RecurrenceDayOfMonth,
                 card.RecurrenceMode,
+                card.RecurrenceRequeueImmediately,
                 card.RecurrenceTargetColumnId,
                 card.RecurrenceResetChecklists
             )
@@ -2984,36 +2996,22 @@ public sealed class CardService(
                     if (
                         dueDateChanged
                         && card.RecurrenceFrequency != CardRecurrenceFrequency.None
-                        && card.RecurrenceMode != CardRecurrenceMode.ImmediateOnCompletion
+                        && !card.RecurrenceRequeueImmediately
+                        && card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
                         && !alreadyRequeuedInDone
                     )
                     {
-                        card.NextRequeueAt =
-                            card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
-                                ? (
-                                    card.Column.Stage == ColumnStage.Done
-                                        ? CardRecurrenceHelper.CalculateNextRequeueAt(
-                                            card.RecurrenceFrequency,
-                                            card.RecurrenceIntervalDays,
-                                            card.RecurrenceIntervalUnit,
-                                            card.RecurrenceIntervalValue,
-                                            card.RecurrenceDaysOfWeek,
-                                            card.RecurrenceDayOfMonth,
-                                            card.CompletedAt ?? now,
-                                            card.DueDate
-                                        )
-                                        : null
-                                )
-                                : CardRecurrenceHelper.CalculateNextRequeueAt(
-                                    card.RecurrenceFrequency,
-                                    card.RecurrenceIntervalDays,
-                                    card.RecurrenceIntervalUnit,
-                                    card.RecurrenceIntervalValue,
-                                    card.RecurrenceDaysOfWeek,
-                                    card.RecurrenceDayOfMonth,
-                                    now,
-                                    card.DueDate
-                                );
+                        card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
+                            card.RecurrenceFrequency,
+                            card.RecurrenceIntervalDays,
+                            card.RecurrenceIntervalUnit,
+                            card.RecurrenceIntervalValue,
+                            card.RecurrenceDaysOfWeek,
+                            card.RecurrenceDayOfMonth,
+                            now,
+                            card.DueDate,
+                            CardRecurrenceMode.FixedSchedule
+                        );
                     }
 
                     var dueChange = CardActivityChangeFormatter.CreateDateChange(
@@ -3371,6 +3369,1057 @@ public sealed class CardService(
         return new BulkCardActionResultDto(distinctCardIds.Count, distinctCardIds);
     }
 
+    public async Task<BulkCardActionResultDto> BulkEditCardsAsync(
+        Guid userId,
+        Guid boardId,
+        BulkEditCardsRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (request.CardIds is null || request.CardIds.Count == 0)
+        {
+            throw new DomainValidationException(
+                "Select at least one card to bulk edit.",
+                "No cards selected"
+            );
+        }
+
+        var distinctCardIds = request.CardIds.Distinct().ToList();
+        if (distinctCardIds.Count > 200)
+        {
+            throw new DomainValidationException(
+                "Bulk edit can affect at most 200 cards at once.",
+                "Too many cards selected"
+            );
+        }
+
+        var hasLabelChanges =
+            request.AddLabelIds is { Count: > 0 } || request.RemoveLabelIds is { Count: > 0 };
+        var hasAssigneeChanges =
+            request.AddAssigneeIds is { Count: > 0 } || request.RemoveAssigneeIds is { Count: > 0 };
+        var hasCustomFieldChanges = request.CustomFieldUpdates is { Count: > 0 };
+        var hasAnyChange =
+            request.UpdateColumn
+            || request.UpdateSwimlane
+            || request.UpdateWorkItemType
+            || request.UpdateParentCard
+            || request.UpdatePriority
+            || request.UpdateStartDate
+            || request.UpdateDueDate
+            || request.UpdateStoryPoints
+            || request.UpdateCoverColor
+            || request.UpdateResolution
+            || request.UpdateRecurrence
+            || hasLabelChanges
+            || hasAssigneeChanges
+            || hasCustomFieldChanges;
+
+        if (!hasAnyChange)
+        {
+            throw new DomainValidationException(
+                "Specify at least one field to update.",
+                "No changes requested"
+            );
+        }
+
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var cards = await dbContext
+            .Cards.AsSplitQuery()
+            .Include(c => c.Column)
+            .Include(c => c.WorkItemType)
+                .ThenInclude(t => t!.AllowedStatuses)
+            .Include(c => c.ParentCard)
+            .Include(c => c.Labels)
+                .ThenInclude(l => l.Label)
+            .Include(c => c.Assignees)
+                .ThenInclude(a => a.User)
+            .Include(c => c.CustomFieldValues)
+            .Where(c => c.BoardId == boardId && distinctCardIds.Contains(c.Id))
+            .ToListAsync(cancellationToken);
+
+        if (cards.Count != distinctCardIds.Count)
+        {
+            throw new DomainValidationException(
+                "One or more selected cards were not found on this board.",
+                "Invalid card selection"
+            );
+        }
+
+        if (cards.Any(c => c.IsArchived))
+        {
+            throw new DomainValidationException(
+                "Archived cards cannot be modified by bulk edits.",
+                "Archived card selected"
+            );
+        }
+
+        BoardColumn? targetColumn = null;
+        if (request.UpdateColumn)
+        {
+            if (!request.TargetColumnId.HasValue)
+            {
+                throw new DomainValidationException(
+                    "Target column is required when updating status.",
+                    "Missing target column"
+                );
+            }
+
+            targetColumn =
+                await dbContext.BoardColumns.FirstOrDefaultAsync(
+                    c =>
+                        c.Id == request.TargetColumnId.Value
+                        && c.BoardId == boardId
+                        && !c.IsArchived,
+                    cancellationToken
+                )
+                ?? throw new DomainValidationException(
+                    $"Target column '{request.TargetColumnId.Value}' was not found on this board.",
+                    "Invalid target column"
+                );
+        }
+
+        if (request.UpdateSwimlane && request.TargetSwimlaneId.HasValue)
+        {
+            var swimlaneExists = await dbContext.BoardSwimlanes.AnyAsync(
+                s =>
+                    s.Id == request.TargetSwimlaneId.Value && s.BoardId == boardId && !s.IsArchived,
+                cancellationToken
+            );
+            if (!swimlaneExists)
+            {
+                throw new DomainValidationException(
+                    $"Target swimlane '{request.TargetSwimlaneId.Value}' was not found on this board.",
+                    "Invalid target swimlane"
+                );
+            }
+        }
+
+        WorkItemType? targetWorkItemType = null;
+        if (request.UpdateWorkItemType)
+        {
+            if (!request.WorkItemTypeId.HasValue)
+            {
+                throw new DomainValidationException(
+                    "Work item type is required when updating type.",
+                    "Missing work item type"
+                );
+            }
+
+            targetWorkItemType =
+                await dbContext
+                    .WorkItemTypes.AsNoTracking()
+                    .Include(t => t.AllowedStatuses)
+                    .FirstOrDefaultAsync(
+                        t => t.Id == request.WorkItemTypeId.Value && t.BoardId == boardId,
+                        cancellationToken
+                    )
+                ?? throw new DomainValidationException(
+                    $"Work item type '{request.WorkItemTypeId.Value}' was not found on this project.",
+                    "Invalid work item type"
+                );
+        }
+
+        // Validate workflow status compatibility for every card using effective (type, columnId)
+        if (targetColumn is not null || targetWorkItemType is not null)
+        {
+            var disallowedCards = cards
+                .Where(c =>
+                {
+                    var effType = targetWorkItemType ?? c.WorkItemType;
+                    var effColId = targetColumn?.Id ?? c.ColumnId;
+                    return effType is { AllowedStatuses.Count: > 0 }
+                        && !effType.AllowedStatuses.Any(s => s.StatusColumnId == effColId);
+                })
+                .ToList();
+
+            if (disallowedCards.Count > 0)
+            {
+                var preview = string.Join(
+                    ", ",
+                    disallowedCards
+                        .Take(3)
+                        .Select(c =>
+                            $"{c.CardKey} ({(targetWorkItemType ?? c.WorkItemType)!.Name})"
+                        )
+                );
+                var suffix =
+                    disallowedCards.Count > 3 ? $" and {disallowedCards.Count - 3} more" : "";
+                throw new DomainValidationException(
+                    $"{preview}{suffix} cannot use the selected status under project workflow rules.",
+                    "Workflow status not allowed"
+                );
+            }
+        }
+
+        if (
+            targetColumn is not null
+            && targetColumn.EnforceWipLimit
+            && targetColumn.WipLimit.HasValue
+        )
+        {
+            var enteringCount = cards.Count(c => !c.IsArchived && c.ColumnId != targetColumn.Id);
+            if (enteringCount > 0)
+            {
+                var existingActiveCount = await dbContext.Cards.CountAsync(
+                    c => c.BoardId == boardId && c.ColumnId == targetColumn.Id && !c.IsArchived,
+                    cancellationToken
+                );
+                if (existingActiveCount + enteringCount > targetColumn.WipLimit.Value)
+                {
+                    throw new DomainValidationException(
+                        $"Moving {enteringCount} card(s) would exceed '{targetColumn.Title}' WIP limit of {targetColumn.WipLimit.Value}.",
+                        "WIP limit exceeded"
+                    );
+                }
+            }
+        }
+
+        string? resolvedParentCardKey = null;
+        if (request.UpdateParentCard && request.ParentCardId.HasValue)
+        {
+            var desiredParentId = request.ParentCardId.Value;
+            if (distinctCardIds.Contains(desiredParentId))
+            {
+                throw new DomainValidationException(
+                    "A work item cannot be its own parent.",
+                    "Invalid parent card"
+                );
+            }
+
+            var boardCardParents = await dbContext
+                .Cards.AsNoTracking()
+                .Where(c => c.BoardId == boardId && !c.IsArchived)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.ParentCardId,
+                    c.CardKey,
+                })
+                .ToDictionaryAsync(c => c.Id, c => (c.ParentCardId, c.CardKey), cancellationToken);
+
+            if (!boardCardParents.TryGetValue(desiredParentId, out var desiredParentInfo))
+            {
+                throw new DomainValidationException(
+                    $"Parent card '{desiredParentId}' was not found on this project.",
+                    "Invalid parent card"
+                );
+            }
+
+            var selectedSet = distinctCardIds.ToHashSet();
+            Guid? cursor = desiredParentId;
+            var guard = 0;
+            while (cursor.HasValue && guard++ < 64)
+            {
+                if (selectedSet.Contains(cursor.Value))
+                {
+                    throw new DomainValidationException(
+                        "Cannot set a circular parent work item hierarchy.",
+                        "Invalid parent card"
+                    );
+                }
+
+                cursor = boardCardParents.TryGetValue(cursor.Value, out var nextInfo)
+                    ? nextInfo.ParentCardId
+                    : null;
+            }
+
+            resolvedParentCardKey = desiredParentInfo.CardKey;
+        }
+
+        // Validate date range per card using effective (startDate, dueDate)
+        if (request.UpdateStartDate || request.UpdateDueDate)
+        {
+            var invalidRangeCards = cards
+                .Where(c =>
+                {
+                    var effStart = request.UpdateStartDate ? request.StartDate : c.StartDate;
+                    var effDue = request.UpdateDueDate ? request.DueDate : c.DueDate;
+                    return effStart.HasValue
+                        && effDue.HasValue
+                        && effStart.Value.UtcDateTime.Date > effDue.Value.UtcDateTime.Date;
+                })
+                .ToList();
+
+            if (invalidRangeCards.Count > 0)
+            {
+                var preview = string.Join(", ", invalidRangeCards.Take(3).Select(c => c.CardKey));
+                var suffix =
+                    invalidRangeCards.Count > 3 ? $" and {invalidRangeCards.Count - 3} more" : "";
+                throw new DomainValidationException(
+                    $"{preview}{suffix} would have a start date later than the due date.",
+                    "Invalid date range"
+                );
+            }
+        }
+
+        var addLabelIds = (request.AddLabelIds ?? []).Distinct().ToList();
+        var removeLabelIds = (request.RemoveLabelIds ?? [])
+            .Distinct()
+            .Where(id => !addLabelIds.Contains(id))
+            .ToList();
+        Dictionary<Guid, string> labelNameLookup = [];
+        if (addLabelIds.Count > 0 || removeLabelIds.Count > 0)
+        {
+            var allLabelIds = addLabelIds.Concat(removeLabelIds).Distinct().ToList();
+            await ValidateBoardLabelsAsync(boardId, allLabelIds, cancellationToken);
+            labelNameLookup = await dbContext
+                .BoardLabels.AsNoTracking()
+                .Where(l => l.BoardId == boardId && allLabelIds.Contains(l.Id))
+                .ToDictionaryAsync(l => l.Id, l => l.Name, cancellationToken);
+        }
+
+        var addAssigneeIds = (request.AddAssigneeIds ?? []).Distinct().ToList();
+        var removeAssigneeIds = (request.RemoveAssigneeIds ?? [])
+            .Distinct()
+            .Where(id => !addAssigneeIds.Contains(id))
+            .ToList();
+        Dictionary<Guid, string> assigneeNameLookup = [];
+        if (addAssigneeIds.Count > 0)
+        {
+            await ValidateBoardMembersAsync(boardId, addAssigneeIds, cancellationToken);
+        }
+        if (addAssigneeIds.Count > 0 || removeAssigneeIds.Count > 0)
+        {
+            var allAssigneeIds = addAssigneeIds.Concat(removeAssigneeIds).Distinct().ToList();
+            assigneeNameLookup = await dbContext
+                .Users.AsNoTracking()
+                .Where(u => allAssigneeIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.Username, cancellationToken);
+        }
+
+        Guid? recurrenceTargetColumnId = null;
+        CardRecurrenceSchedule normalizedRecurrenceSchedule = default;
+        int normalizedRecurrenceIntervalDays = 7;
+        if (request.UpdateRecurrence)
+        {
+            recurrenceTargetColumnId = await ValidateRequeueTargetColumnAsync(
+                boardId,
+                request.RecurrenceTargetColumnId,
+                cancellationToken
+            );
+            normalizedRecurrenceSchedule = CardRecurrenceHelper.NormalizeSchedule(
+                request.RecurrenceFrequency,
+                request.RecurrenceIntervalDays,
+                request.RecurrenceIntervalUnit,
+                request.RecurrenceIntervalValue,
+                request.RecurrenceDaysOfWeek,
+                request.RecurrenceDayOfMonth
+            );
+            normalizedRecurrenceIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
+                request.RecurrenceFrequency,
+                request.RecurrenceIntervalDays,
+                request.RecurrenceIntervalUnit,
+                request.RecurrenceIntervalValue,
+                request.RecurrenceDaysOfWeek,
+                request.RecurrenceDayOfMonth
+            );
+        }
+
+        var validatedCustomFields =
+            new List<(
+                BoardCustomField FieldDef,
+                (
+                    string? TextValue,
+                    decimal? NumberValue,
+                    DateTimeOffset? DateValue,
+                    bool? BoolValue
+                )? Value
+            )>();
+        if (hasCustomFieldChanges)
+        {
+            var fieldsById = await dbContext
+                .BoardCustomFields.AsNoTracking()
+                .Where(f => f.BoardId == boardId)
+                .ToDictionaryAsync(f => f.Id, cancellationToken);
+
+            foreach (var item in request.CustomFieldUpdates!)
+            {
+                if (!fieldsById.TryGetValue(item.CustomFieldId, out var fieldDef))
+                {
+                    throw new DomainValidationException(
+                        $"Custom field '{item.CustomFieldId}' does not belong to this board.",
+                        "Invalid custom field"
+                    );
+                }
+
+                var normalized = CustomFieldService.ValidateAndNormalizeValue(fieldDef, item);
+                validatedCustomFields.Add((fieldDef, normalized));
+            }
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var bulkMovedTransitions =
+            new List<(Guid CardId, Guid ToColumnId, ColumnStage ToStage, bool EnteredDone)>();
+        var pendingAssigneeNotifications =
+            new List<(Guid AssigneeId, Guid CardId, string CardKey, string Title)>();
+
+        // Precompute tail positions for target column if moving
+        Dictionary<Guid, string?> lastPositionBySwimlane = [];
+        if (targetColumn is not null)
+        {
+            var targetSwimlanes = cards
+                .Select(c => request.UpdateSwimlane ? request.TargetSwimlaneId : c.SwimlaneId)
+                .Distinct()
+                .ToList();
+
+            foreach (var swimlaneId in targetSwimlanes)
+            {
+                var key = swimlaneId ?? Guid.Empty;
+                var existingPositions = (
+                    await dbContext
+                        .Cards.AsNoTracking()
+                        .Where(c =>
+                            c.BoardId == boardId
+                            && c.ColumnId == targetColumn.Id
+                            && c.SwimlaneId == swimlaneId
+                            && !c.IsArchived
+                            && !distinctCardIds.Contains(c.Id)
+                        )
+                        .Select(c => c.Position)
+                        .ToListAsync(cancellationToken)
+                )
+                    .OrderBy(p => p, StringComparer.Ordinal)
+                    .ToList();
+                lastPositionBySwimlane[key] = existingPositions.LastOrDefault();
+            }
+        }
+
+        foreach (var card in cards.OrderBy(c => c.Position, StringComparer.Ordinal))
+        {
+            var sourceColumn = card.Column;
+            var changes = new List<string>();
+            var structuredChanges = new List<CardActivityChangeDto>();
+
+            void RecordChange(string? text, CardActivityChangeDto? structured)
+            {
+                if (!string.IsNullOrWhiteSpace(text))
+                {
+                    changes.Add(text);
+                }
+                if (structured is not null)
+                {
+                    structuredChanges.Add(structured);
+                }
+            }
+
+            // 1. Scalar & hierarchy fields
+            if (targetWorkItemType is not null && card.WorkItemTypeId != targetWorkItemType.Id)
+            {
+                var oldTypeName = card.WorkItemType?.Name;
+                card.WorkItemTypeId = targetWorkItemType.Id;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatOptionalTextChange(
+                        "Type",
+                        oldTypeName,
+                        targetWorkItemType.Name
+                    ),
+                    CardActivityChangeFormatter.CreateOptionalTextChange(
+                        "Type",
+                        oldTypeName,
+                        targetWorkItemType.Name
+                    )
+                );
+            }
+
+            if (request.UpdateParentCard && card.ParentCardId != request.ParentCardId)
+            {
+                var oldParentKey = card.ParentCard?.CardKey;
+                card.ParentCardId = request.ParentCardId;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatOptionalTextChange(
+                        "Parent",
+                        oldParentKey,
+                        resolvedParentCardKey
+                    ),
+                    CardActivityChangeFormatter.CreateOptionalTextChange(
+                        "Parent",
+                        oldParentKey,
+                        resolvedParentCardKey
+                    )
+                );
+            }
+
+            if (request.UpdatePriority && card.Priority != request.Priority)
+            {
+                var oldPriority = card.Priority;
+                card.Priority = request.Priority;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatPriorityChange(oldPriority, card.Priority),
+                    CardActivityChangeFormatter.CreatePriorityChange(oldPriority, card.Priority)
+                );
+            }
+
+            if (request.UpdateStartDate)
+            {
+                var oldStart = card.StartDate;
+                card.StartDate = request.StartDate;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatDateChange(
+                        "Start date",
+                        oldStart,
+                        card.StartDate
+                    ),
+                    CardActivityChangeFormatter.CreateDateChange(
+                        "Start date",
+                        oldStart,
+                        card.StartDate
+                    )
+                );
+            }
+
+            var dueDateChanged = false;
+            if (request.UpdateDueDate)
+            {
+                var oldDue = card.DueDate;
+                dueDateChanged = oldDue != request.DueDate;
+                card.DueDate = request.DueDate;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatDateChange("Due date", oldDue, card.DueDate),
+                    CardActivityChangeFormatter.CreateDateChange("Due date", oldDue, card.DueDate)
+                );
+            }
+
+            if (request.UpdateStoryPoints && card.StoryPoints != request.StoryPoints)
+            {
+                var oldPoints = card.StoryPoints;
+                card.StoryPoints = request.StoryPoints;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatStoryPointsChange(
+                        oldPoints,
+                        card.StoryPoints
+                    ),
+                    CardActivityChangeFormatter.CreateStoryPointsChange(oldPoints, card.StoryPoints)
+                );
+            }
+
+            if (request.UpdateCoverColor)
+            {
+                var oldCover = card.CoverColor;
+                var newCover = NormalizeOptional(request.CoverColor);
+                card.CoverColor = newCover;
+                RecordChange(
+                    CardActivityChangeFormatter.FormatOptionalTextChange(
+                        "Cover color",
+                        oldCover,
+                        newCover
+                    ),
+                    CardActivityChangeFormatter.CreateOptionalTextChange(
+                        "Cover color",
+                        oldCover,
+                        newCover,
+                        "color"
+                    )
+                );
+            }
+
+            // 2. Labels & assignees
+            if (addLabelIds.Count > 0 || removeLabelIds.Count > 0)
+            {
+                var existingLabelIds = card.Labels.Select(l => l.LabelId).ToHashSet();
+                var addedLabelNames = new List<string>();
+                var removedLabelNames = new List<string>();
+
+                foreach (var labelId in addLabelIds)
+                {
+                    if (!existingLabelIds.Contains(labelId))
+                    {
+                        dbContext.CardLabels.Add(
+                            new CardLabel { CardId = card.Id, LabelId = labelId }
+                        );
+                        existingLabelIds.Add(labelId);
+                        if (labelNameLookup.TryGetValue(labelId, out var name))
+                        {
+                            addedLabelNames.Add(name);
+                        }
+                    }
+                }
+
+                foreach (var labelId in removeLabelIds)
+                {
+                    var existing = card.Labels.FirstOrDefault(l => l.LabelId == labelId);
+                    if (existing is not null)
+                    {
+                        dbContext.CardLabels.Remove(existing);
+                        removedLabelNames.Add(
+                            existing.Label?.Name
+                                ?? labelNameLookup.GetValueOrDefault(labelId)
+                                ?? "label"
+                        );
+                    }
+                }
+
+                foreach (
+                    var msg in CardActivityChangeFormatter.FormatAddedRemovedList(
+                        "Added label",
+                        "Added labels:",
+                        "Removed label",
+                        "Removed labels:",
+                        addedLabelNames,
+                        removedLabelNames
+                    )
+                )
+                {
+                    changes.Add(msg);
+                }
+
+                var labelDiff = CardActivityChangeFormatter.CreateListChange(
+                    "Labels",
+                    addedLabelNames,
+                    removedLabelNames
+                );
+                if (labelDiff is not null)
+                {
+                    structuredChanges.Add(labelDiff);
+                }
+            }
+
+            if (addAssigneeIds.Count > 0 || removeAssigneeIds.Count > 0)
+            {
+                var existingAssigneeIds = card.Assignees.Select(a => a.UserId).ToHashSet();
+                var addedAssigneeNames = new List<string>();
+                var removedAssigneeNames = new List<string>();
+
+                foreach (var assigneeId in addAssigneeIds)
+                {
+                    if (!existingAssigneeIds.Contains(assigneeId))
+                    {
+                        dbContext.CardAssignees.Add(
+                            new CardAssignee
+                            {
+                                CardId = card.Id,
+                                UserId = assigneeId,
+                                AssignedAt = now,
+                            }
+                        );
+                        existingAssigneeIds.Add(assigneeId);
+                        if (assigneeNameLookup.TryGetValue(assigneeId, out var username))
+                        {
+                            addedAssigneeNames.Add(username);
+                        }
+                        if (assigneeId != userId)
+                        {
+                            pendingAssigneeNotifications.Add(
+                                (assigneeId, card.Id, card.CardKey, card.Title)
+                            );
+                        }
+                    }
+                }
+
+                foreach (var assigneeId in removeAssigneeIds)
+                {
+                    var existing = card.Assignees.FirstOrDefault(a => a.UserId == assigneeId);
+                    if (existing is not null)
+                    {
+                        dbContext.CardAssignees.Remove(existing);
+                        removedAssigneeNames.Add(
+                            existing.User?.Username
+                                ?? assigneeNameLookup.GetValueOrDefault(assigneeId)
+                                ?? "user"
+                        );
+                    }
+                }
+
+                foreach (
+                    var msg in CardActivityChangeFormatter.FormatAddedRemovedList(
+                        "Assigned",
+                        "Assigned",
+                        "Unassigned",
+                        "Unassigned",
+                        addedAssigneeNames,
+                        removedAssigneeNames
+                    )
+                )
+                {
+                    changes.Add(msg);
+                }
+
+                var assigneeDiff = CardActivityChangeFormatter.CreateListChange(
+                    "Assignees",
+                    addedAssigneeNames,
+                    removedAssigneeNames
+                );
+                if (assigneeDiff is not null)
+                {
+                    structuredChanges.Add(assigneeDiff);
+                }
+            }
+
+            // 3. Custom fields
+            if (validatedCustomFields.Count > 0)
+            {
+                var existingByFieldId = card.CustomFieldValues.ToDictionary(v => v.CustomFieldId);
+                foreach (var (fieldDef, normalized) in validatedCustomFields)
+                {
+                    existingByFieldId.TryGetValue(fieldDef.Id, out var existing);
+                    var oldDisplay = existing is null
+                        ? null
+                        : CardActivityChangeFormatter.FormatCustomFieldValue(
+                            fieldDef.FieldType,
+                            existing.TextValue,
+                            existing.NumberValue,
+                            existing.DateValue,
+                            existing.BoolValue
+                        );
+                    var newDisplay = normalized is null
+                        ? null
+                        : CardActivityChangeFormatter.FormatCustomFieldValue(
+                            fieldDef.FieldType,
+                            normalized.Value.TextValue,
+                            normalized.Value.NumberValue,
+                            normalized.Value.DateValue,
+                            normalized.Value.BoolValue
+                        );
+                    RecordChange(
+                        CardActivityChangeFormatter.FormatOptionalTextChange(
+                            fieldDef.Name,
+                            oldDisplay,
+                            newDisplay
+                        ),
+                        CardActivityChangeFormatter.CreateOptionalTextChange(
+                            fieldDef.Name,
+                            oldDisplay,
+                            newDisplay
+                        )
+                    );
+
+                    if (normalized is null)
+                    {
+                        if (existing is not null)
+                        {
+                            dbContext.CardCustomFieldValues.Remove(existing);
+                            existingByFieldId.Remove(fieldDef.Id);
+                        }
+                        continue;
+                    }
+
+                    if (existing is null)
+                    {
+                        var entity = new CardCustomFieldValue
+                        {
+                            Id = Guid.NewGuid(),
+                            BoardId = boardId,
+                            CardId = card.Id,
+                            CustomFieldId = fieldDef.Id,
+                            TextValue = normalized.Value.TextValue,
+                            NumberValue = normalized.Value.NumberValue,
+                            DateValue = normalized.Value.DateValue,
+                            BoolValue = normalized.Value.BoolValue,
+                        };
+                        dbContext.CardCustomFieldValues.Add(entity);
+                        existingByFieldId[fieldDef.Id] = entity;
+                    }
+                    else
+                    {
+                        existing.TextValue = normalized.Value.TextValue;
+                        existing.NumberValue = normalized.Value.NumberValue;
+                        existing.DateValue = normalized.Value.DateValue;
+                        existing.BoolValue = normalized.Value.BoolValue;
+                    }
+                }
+            }
+
+            // 4. Recurrence fields & NextRequeueAt (applied before status move)
+            var alreadyRequeuedInDone =
+                sourceColumn.Stage == ColumnStage.Done
+                && card.LastRequeuedAt.HasValue
+                && !card.NextRequeueAt.HasValue;
+            if (request.UpdateRecurrence)
+            {
+                var oldFreq = card.RecurrenceFrequency;
+                var oldIntervalDays = card.RecurrenceIntervalDays;
+                var oldUnit = card.RecurrenceIntervalUnit;
+                var oldIntervalValue = card.RecurrenceIntervalValue;
+                var oldDaysOfWeek = card.RecurrenceDaysOfWeek;
+                var oldDayOfMonth = card.RecurrenceDayOfMonth;
+                var oldMode = card.RecurrenceMode;
+                var oldImmediate = card.RecurrenceRequeueImmediately;
+                var oldTargetColId = card.RecurrenceTargetColumnId;
+                var oldReset = card.RecurrenceResetChecklists;
+
+                card.RecurrenceFrequency = request.RecurrenceFrequency;
+                card.RecurrenceIntervalDays = normalizedRecurrenceIntervalDays;
+                card.RecurrenceIntervalUnit = normalizedRecurrenceSchedule.Unit;
+                card.RecurrenceIntervalValue = normalizedRecurrenceSchedule.Interval;
+                card.RecurrenceDaysOfWeek = normalizedRecurrenceSchedule.DaysOfWeekMask;
+                card.RecurrenceDayOfMonth = normalizedRecurrenceSchedule.DayOfMonth;
+                card.RecurrenceMode = request.RecurrenceMode;
+                card.RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately;
+                card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
+                card.RecurrenceResetChecklists = request.RecurrenceResetChecklists;
+
+                var recurrenceChanged =
+                    oldFreq != card.RecurrenceFrequency
+                    || oldIntervalDays != card.RecurrenceIntervalDays
+                    || oldUnit != card.RecurrenceIntervalUnit
+                    || oldIntervalValue != card.RecurrenceIntervalValue
+                    || oldDaysOfWeek != card.RecurrenceDaysOfWeek
+                    || oldDayOfMonth != card.RecurrenceDayOfMonth
+                    || oldMode != card.RecurrenceMode
+                    || oldImmediate != card.RecurrenceRequeueImmediately
+                    || oldTargetColId != card.RecurrenceTargetColumnId;
+
+                if (
+                    card.RecurrenceFrequency == CardRecurrenceFrequency.None
+                    || card.RecurrenceRequeueImmediately
+                )
+                {
+                    card.NextRequeueAt = null;
+                }
+                else if (
+                    recurrenceChanged
+                    || (!alreadyRequeuedInDone && (dueDateChanged || !card.NextRequeueAt.HasValue))
+                )
+                {
+                    card.NextRequeueAt =
+                        card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
+                            ? (
+                                sourceColumn.Stage == ColumnStage.Done
+                                    ? CardRecurrenceHelper.CalculateNextRequeueAt(
+                                        card.RecurrenceFrequency,
+                                        card.RecurrenceIntervalDays,
+                                        card.RecurrenceIntervalUnit,
+                                        card.RecurrenceIntervalValue,
+                                        card.RecurrenceDaysOfWeek,
+                                        card.RecurrenceDayOfMonth,
+                                        card.CompletedAt ?? now,
+                                        explicitAnchor: null,
+                                        mode: CardRecurrenceMode.AfterCompletion
+                                    )
+                                    : null
+                            )
+                            : CardRecurrenceHelper.CalculateNextRequeueAt(
+                                card.RecurrenceFrequency,
+                                card.RecurrenceIntervalDays,
+                                card.RecurrenceIntervalUnit,
+                                card.RecurrenceIntervalValue,
+                                card.RecurrenceDaysOfWeek,
+                                card.RecurrenceDayOfMonth,
+                                now,
+                                card.DueDate,
+                                CardRecurrenceMode.FixedSchedule
+                            );
+                }
+
+                RecordChange(
+                    CardActivityChangeFormatter.FormatRecurrenceChange(
+                        oldFreq,
+                        oldIntervalDays,
+                        oldUnit,
+                        oldIntervalValue,
+                        oldDaysOfWeek,
+                        oldDayOfMonth,
+                        oldMode,
+                        oldImmediate,
+                        oldTargetColId,
+                        oldReset,
+                        card.RecurrenceFrequency,
+                        card.RecurrenceIntervalDays,
+                        card.RecurrenceIntervalUnit,
+                        card.RecurrenceIntervalValue,
+                        card.RecurrenceDaysOfWeek,
+                        card.RecurrenceDayOfMonth,
+                        card.RecurrenceMode,
+                        card.RecurrenceRequeueImmediately,
+                        card.RecurrenceTargetColumnId,
+                        card.RecurrenceResetChecklists
+                    ),
+                    CardActivityChangeFormatter.CreateRecurrenceChange(
+                        oldFreq,
+                        oldIntervalDays,
+                        oldUnit,
+                        oldIntervalValue,
+                        oldDaysOfWeek,
+                        oldDayOfMonth,
+                        oldMode,
+                        oldImmediate,
+                        oldTargetColId,
+                        oldReset,
+                        card.RecurrenceFrequency,
+                        card.RecurrenceIntervalDays,
+                        card.RecurrenceIntervalUnit,
+                        card.RecurrenceIntervalValue,
+                        card.RecurrenceDaysOfWeek,
+                        card.RecurrenceDayOfMonth,
+                        card.RecurrenceMode,
+                        card.RecurrenceRequeueImmediately,
+                        card.RecurrenceTargetColumnId,
+                        card.RecurrenceResetChecklists
+                    )
+                );
+            }
+            else if (
+                dueDateChanged
+                && card.RecurrenceFrequency != CardRecurrenceFrequency.None
+                && !card.RecurrenceRequeueImmediately
+                && card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
+                && !alreadyRequeuedInDone
+            )
+            {
+                card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
+                    card.RecurrenceFrequency,
+                    card.RecurrenceIntervalDays,
+                    card.RecurrenceIntervalUnit,
+                    card.RecurrenceIntervalValue,
+                    card.RecurrenceDaysOfWeek,
+                    card.RecurrenceDayOfMonth,
+                    now,
+                    card.DueDate,
+                    CardRecurrenceMode.FixedSchedule
+                );
+            }
+
+            // 5. Column / Swimlane / Resolution
+            var effectiveColumn = targetColumn ?? sourceColumn;
+            var columnChanged = targetColumn is not null && sourceColumn.Id != targetColumn.Id;
+            var swimlaneChanged =
+                request.UpdateSwimlane && card.SwimlaneId != request.TargetSwimlaneId;
+
+            if (columnChanged && targetColumn is not null)
+            {
+                var laneKey =
+                    (request.UpdateSwimlane ? request.TargetSwimlaneId : card.SwimlaneId)
+                    ?? Guid.Empty;
+                var prevPos = lastPositionBySwimlane.GetValueOrDefault(laneKey);
+                var nextPos = FractionalIndex.GenerateKeyBetween(prevPos, null);
+                lastPositionBySwimlane[laneKey] = nextPos;
+
+                card.ColumnId = targetColumn.Id;
+                card.ColumnEnteredAt = now;
+                card.Position = nextPos;
+                card.CompletedAt =
+                    targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
+
+                ApplyCardMoveRecurrenceState(card, sourceColumn.Stage, targetColumn.Stage, now);
+
+                var enteredDone =
+                    sourceColumn.Stage != ColumnStage.Done
+                    && targetColumn.Stage == ColumnStage.Done;
+                bulkMovedTransitions.Add(
+                    (card.Id, targetColumn.Id, targetColumn.Stage, enteredDone)
+                );
+
+                RecordChange(
+                    $"Status: {sourceColumn.Title} -> {targetColumn.Title}",
+                    new CardActivityChangeDto("Status", sourceColumn.Title, targetColumn.Title)
+                );
+            }
+
+            if (swimlaneChanged)
+            {
+                card.SwimlaneId = request.TargetSwimlaneId;
+                changes.Add("Swimlane updated");
+            }
+
+            if (effectiveColumn.Stage == ColumnStage.Done)
+            {
+                if (request.UpdateResolution)
+                {
+                    var oldRes = card.Resolution;
+                    var newRes = NormalizeOptional(request.Resolution);
+                    card.Resolution = newRes;
+                    RecordChange(
+                        CardActivityChangeFormatter.FormatOptionalTextChange(
+                            "Resolution",
+                            oldRes,
+                            newRes
+                        ),
+                        CardActivityChangeFormatter.CreateOptionalTextChange(
+                            "Resolution",
+                            oldRes,
+                            newRes
+                        )
+                    );
+                }
+            }
+            else if (columnChanged)
+            {
+                card.Resolution = null;
+            }
+
+            if (changes.Count > 0 || structuredChanges.Count > 0)
+            {
+                var summary = CardActivityChangeFormatter.BuildSummary(changes);
+                dbContext.CardActivities.Add(
+                    new CardActivity
+                    {
+                        Id = Guid.NewGuid(),
+                        BoardId = boardId,
+                        CardId = card.Id,
+                        ActorUserId = userId,
+                        EventType = columnChanged
+                            ? CardActivityType.Moved
+                            : CardActivityType.Updated,
+                        FromColumnId = columnChanged ? sourceColumn.Id : null,
+                        ToColumnId = columnChanged ? effectiveColumn.Id : null,
+                        FromStage = columnChanged ? sourceColumn.Stage : null,
+                        ToStage = columnChanged ? effectiveColumn.Stage : null,
+                        Summary = string.IsNullOrEmpty(summary)
+                            ? $"Bulk edited {card.CardKey}"
+                            : $"Bulk edited: {summary}",
+                        ChangesJson = CardActivityChangeFormatter.SerializeChanges(
+                            structuredChanges
+                        ),
+                        OccurredAt = now,
+                    }
+                );
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        foreach (var transition in bulkMovedTransitions)
+        {
+            await TriggerColumnMoveHooksAsync(
+                boardId,
+                transition.CardId,
+                userId,
+                transition.ToColumnId,
+                transition.ToStage,
+                transition.EnteredDone,
+                cancellationToken
+            );
+        }
+
+        foreach (var note in pendingAssigneeNotifications)
+        {
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    note.AssigneeId,
+                    NotificationType.CardAssigned,
+                    $"Assigned to {note.CardKey}",
+                    $"You were assigned to {note.Title}.",
+                    $"/boards/{boardId}/cards/{note.CardKey}",
+                    boardId,
+                    note.CardId,
+                    $"assign-bulk-edit:{note.CardId}:{note.AssigneeId}:{now.UtcDateTime:yyyyMMddHH}"
+                ),
+                cancellationToken
+            );
+        }
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.BoardUpdated,
+            null,
+            userId,
+            includePublicShare: true,
+            detail: $"Bulk edit ({distinctCardIds.Count} cards)",
+            cancellationToken
+        );
+
+        return new BulkCardActionResultDto(distinctCardIds.Count, distinctCardIds);
+    }
+
     public async Task<CardDetailDto> RequeueCardNowAsync(
         Guid userId,
         Guid boardId,
@@ -3457,6 +4506,7 @@ public sealed class CardService(
                 && !c.Board.IsArchived
                 && !c.Column.IsArchived
                 && c.RecurrenceFrequency != CardRecurrenceFrequency.None
+                && !c.RecurrenceRequeueImmediately
                 && c.NextRequeueAt != null
                 && c.NextRequeueAt <= now
             )
@@ -3552,6 +4602,7 @@ public sealed class CardService(
         DateTimeOffset? newCardNextRequeueAt = null;
         if (
             card.RecurrenceFrequency != CardRecurrenceFrequency.None
+            && !card.RecurrenceRequeueImmediately
             && card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
         )
         {
@@ -3573,7 +4624,7 @@ public sealed class CardService(
         }
 
         var requeuedDueDate =
-            card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+            card.RecurrenceRequeueImmediately
             && card.RecurrenceFrequency != CardRecurrenceFrequency.None
                 ? CardRecurrenceHelper.CalculateAdvanceDueDate(
                     card.RecurrenceFrequency,
@@ -3583,6 +4634,7 @@ public sealed class CardService(
                     card.RecurrenceDaysOfWeek,
                     card.RecurrenceDayOfMonth,
                     now,
+                    card.RecurrenceMode,
                     card.DueDate
                 )
                 : CardRecurrenceHelper.CalculateRequeuedDueDate(now);
@@ -3615,6 +4667,7 @@ public sealed class CardService(
             RecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek,
             RecurrenceDayOfMonth = card.RecurrenceDayOfMonth,
             RecurrenceMode = card.RecurrenceMode,
+            RecurrenceRequeueImmediately = card.RecurrenceRequeueImmediately,
             RecurrenceTargetColumnId = card.RecurrenceTargetColumnId,
             NextRequeueAt = newCardNextRequeueAt,
             LastRequeuedAt = now,
@@ -3840,7 +4893,7 @@ public sealed class CardService(
     {
         if (
             card.RecurrenceFrequency == CardRecurrenceFrequency.None
-            || card.RecurrenceMode == CardRecurrenceMode.ImmediateOnCompletion
+            || card.RecurrenceRequeueImmediately
         )
         {
             card.NextRequeueAt = null;
@@ -3859,7 +4912,8 @@ public sealed class CardService(
                     card.RecurrenceDaysOfWeek,
                     card.RecurrenceDayOfMonth,
                     now,
-                    card.DueDate
+                    explicitAnchor: null,
+                    mode: CardRecurrenceMode.AfterCompletion
                 );
             }
             else if (!card.NextRequeueAt.HasValue || card.NextRequeueAt.Value <= now)
@@ -3892,7 +4946,8 @@ public sealed class CardService(
                     card.RecurrenceDaysOfWeek,
                     card.RecurrenceDayOfMonth,
                     now,
-                    card.DueDate
+                    card.DueDate,
+                    CardRecurrenceMode.FixedSchedule
                 );
             }
         }
@@ -4089,7 +5144,7 @@ public sealed class CardService(
             || card.Column.IsArchived
             || card.Column.Stage != ColumnStage.Done
             || card.RecurrenceFrequency == CardRecurrenceFrequency.None
-            || card.RecurrenceMode != CardRecurrenceMode.ImmediateOnCompletion
+            || !card.RecurrenceRequeueImmediately
         )
         {
             return;

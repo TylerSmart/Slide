@@ -141,7 +141,9 @@ public static class CardActivityChangeFormatter
         int newIntervalDays,
         CardRecurrenceMode newMode,
         Guid? newTargetColumnId,
-        bool newResetChecklists
+        bool newResetChecklists,
+        bool oldRequeueImmediately = false,
+        bool newRequeueImmediately = false
     ) =>
         FormatRecurrenceChange(
             oldFrequency,
@@ -151,6 +153,7 @@ public static class CardActivityChangeFormatter
             0,
             null,
             oldMode,
+            oldRequeueImmediately,
             oldTargetColumnId,
             oldResetChecklists,
             newFrequency,
@@ -160,6 +163,7 @@ public static class CardActivityChangeFormatter
             0,
             null,
             newMode,
+            newRequeueImmediately,
             newTargetColumnId,
             newResetChecklists
         );
@@ -172,6 +176,7 @@ public static class CardActivityChangeFormatter
         int oldDaysOfWeek,
         int? oldDayOfMonth,
         CardRecurrenceMode oldMode,
+        bool oldRequeueImmediately,
         Guid? oldTargetColumnId,
         bool oldResetChecklists,
         CardRecurrenceFrequency newFrequency,
@@ -181,6 +186,7 @@ public static class CardActivityChangeFormatter
         int newDaysOfWeek,
         int? newDayOfMonth,
         CardRecurrenceMode newMode,
+        bool newRequeueImmediately,
         Guid? newTargetColumnId,
         bool newResetChecklists
     )
@@ -214,6 +220,7 @@ public static class CardActivityChangeFormatter
             oldFrequency == newFrequency
             && oldSchedule == newSchedule
             && oldMode == newMode
+            && oldRequeueImmediately == newRequeueImmediately
             && oldTargetColumnId == newTargetColumnId
             && oldResetChecklists == newResetChecklists
         )
@@ -545,7 +552,9 @@ public static class CardActivityChangeFormatter
         int newIntervalDays,
         CardRecurrenceMode newMode,
         Guid? newTargetColumnId,
-        bool newResetChecklists
+        bool newResetChecklists,
+        bool oldRequeueImmediately = false,
+        bool newRequeueImmediately = false
     ) =>
         CreateRecurrenceChange(
             oldFrequency,
@@ -555,6 +564,7 @@ public static class CardActivityChangeFormatter
             0,
             null,
             oldMode,
+            oldRequeueImmediately,
             oldTargetColumnId,
             oldResetChecklists,
             newFrequency,
@@ -564,6 +574,7 @@ public static class CardActivityChangeFormatter
             0,
             null,
             newMode,
+            newRequeueImmediately,
             newTargetColumnId,
             newResetChecklists
         );
@@ -576,6 +587,7 @@ public static class CardActivityChangeFormatter
         int oldDaysOfWeek,
         int? oldDayOfMonth,
         CardRecurrenceMode oldMode,
+        bool oldRequeueImmediately,
         Guid? oldTargetColumnId,
         bool oldResetChecklists,
         CardRecurrenceFrequency newFrequency,
@@ -585,6 +597,7 @@ public static class CardActivityChangeFormatter
         int newDaysOfWeek,
         int? newDayOfMonth,
         CardRecurrenceMode newMode,
+        bool newRequeueImmediately,
         Guid? newTargetColumnId,
         bool newResetChecklists
     )
@@ -618,6 +631,7 @@ public static class CardActivityChangeFormatter
             oldFrequency == newFrequency
             && oldSchedule == newSchedule
             && oldMode == newMode
+            && oldRequeueImmediately == newRequeueImmediately
             && oldTargetColumnId == newTargetColumnId
             && oldResetChecklists == newResetChecklists
         )
@@ -632,7 +646,8 @@ public static class CardActivityChangeFormatter
             oldIntervalValue,
             oldDaysOfWeek,
             oldDayOfMonth,
-            oldMode
+            oldMode,
+            oldRequeueImmediately
         );
         var newDescriptor = FormatRecurrenceDescriptor(
             newFrequency,
@@ -641,7 +656,8 @@ public static class CardActivityChangeFormatter
             newIntervalValue,
             newDaysOfWeek,
             newDayOfMonth,
-            newMode
+            newMode,
+            newRequeueImmediately
         );
 
         if (
@@ -700,7 +716,8 @@ public static class CardActivityChangeFormatter
         int intervalValue,
         int daysOfWeekMask,
         int? dayOfMonth,
-        CardRecurrenceMode mode
+        CardRecurrenceMode mode,
+        bool requeueImmediately
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -719,10 +736,11 @@ public static class CardActivityChangeFormatter
         var modeLabel = mode switch
         {
             CardRecurrenceMode.FixedSchedule => "Fixed schedule",
-            CardRecurrenceMode.ImmediateOnCompletion => "Immediately on Done",
             _ => "After completion",
         };
-        return $"{cadence} · {modeLabel}";
+        return requeueImmediately
+            ? $"{cadence} · {modeLabel} · Immediate on Done"
+            : $"{cadence} · {modeLabel}";
     }
 
     private static string FormatDate(DateTime date) =>

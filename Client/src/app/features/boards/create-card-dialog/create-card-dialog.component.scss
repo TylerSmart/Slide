@@ -166,6 +166,13 @@ h2 {
   color: var(--mat-sys-on-surface-variant);
 }
 
+.recurrence-toggle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 2px 0;
+}
+
 .label-opt,
 .mat-select-type-option {
   display: inline-flex;

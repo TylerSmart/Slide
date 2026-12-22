@@ -1,0 +1,808 @@
+<h2 mat-dialog-title class="dialog-title">
+  <span class="title-main">
+    <mat-icon aria-hidden="true">edit_note</mat-icon>
+    <span>Bulk Edit {{ cards.length }} Card{{ cards.length === 1 ? '' : 's' }}</span>
+  </span>
+</h2>
+
+<mat-dialog-content class="dialog-content" data-testid="bulk-edit-dialog">
+  <p class="dialog-subtitle">
+    Matching values are pre-filled. Differing fields are marked <strong>Mixed</strong> and kept
+    unchanged unless you edit them.
+  </p>
+
+  @if (errorMessage(); as err) {
+    <div class="error-banner" role="alert" data-testid="bulk-edit-error">{{ err }}</div>
+  }
+
+  <div class="field-grid">
+    <!-- Status -->
+    <div class="field-cell">
+      <div class="field-label-row">
+        <span class="field-caption">Status</span>
+        @if (columnAnalysis.isMixed && !columnDirty()) {
+          <span class="mixed-badge" data-testid="bulk-field-mixed-column">Mixed</span>
+        }
+      </div>
+      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+        <mat-label>Status</mat-label>
+        <mat-select
+          [ngModel]="columnValue()"
+          (ngModelChange)="onColumnChange($event)"
+          data-testid="bulk-edit-column-select"
+        >
+          @if (columnAnalysis.isMixed) {
+            <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+          }
+          @for (col of activeColumns; track col.id) {
+            <mat-option [value]="col.id" [disabled]="!canSelectColumn(col.id)">
+              {{ col.title }}
+            </mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+    </div>
+
+    <!-- Priority -->
+    @if (features.priority) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Priority</span>
+          @if (priorityAnalysis.isMixed && !priorityDirty()) {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-priority">Mixed</span>
+          }
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Priority</mat-label>
+          <mat-select
+            [ngModel]="priorityValue()"
+            (ngModelChange)="onPriorityChange($event)"
+            data-testid="bulk-edit-priority-select"
+          >
+            @if (priorityAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+            }
+            @for (opt of priorityOptions; track opt.value) {
+              <mat-option [value]="opt.value">
+                <span class="option-inline">
+                  <mat-icon [style.color]="opt.color">{{ opt.icon }}</mat-icon>
+                  <span>{{ opt.label }}</span>
+                </span>
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Swimlane -->
+    @if (activeSwimlanes.length > 0) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Swimlane</span>
+          @if (swimlaneAnalysis.isMixed && !swimlaneDirty()) {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-swimlane">Mixed</span>
+          }
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Swimlane</mat-label>
+          <mat-select
+            [ngModel]="swimlaneValue()"
+            (ngModelChange)="onSwimlaneChange($event)"
+            data-testid="bulk-edit-swimlane-select"
+          >
+            @if (swimlaneAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+            }
+            <mat-option value="">Default</mat-option>
+            @for (lane of activeSwimlanes; track lane.id) {
+              <mat-option [value]="lane.id">{{ lane.title }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Work Item Type -->
+    @if (features.workItemTypes && workItemTypes.length > 0) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Work Item Type</span>
+          @if (workItemTypeAnalysis.isMixed && !workItemTypeDirty()) {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-type">Mixed</span>
+          }
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Work Item Type</mat-label>
+          <mat-select
+            [ngModel]="workItemTypeValue()"
+            (ngModelChange)="onWorkItemTypeChange($event)"
+            data-testid="bulk-edit-type-select"
+          >
+            @if (workItemTypeAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+            }
+            @for (wit of workItemTypes; track wit.id) {
+              <mat-option [value]="wit.id">
+                <span class="option-inline">
+                  <mat-icon [style.color]="wit.color">{{ wit.icon }}</mat-icon>
+                  <span>{{ wit.name }}</span>
+                </span>
+              </mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Parent Card -->
+    @if (features.hierarchy && candidateParents.length > 0) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Parent</span>
+          @if (parentAnalysis.isMixed && !parentDirty()) {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-parent">Mixed</span>
+          }
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Parent Work Item</mat-label>
+          <mat-select
+            [ngModel]="parentValue()"
+            (ngModelChange)="onParentChange($event)"
+            data-testid="bulk-edit-parent-select"
+          >
+            @if (parentAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+            }
+            <mat-option value="">None</mat-option>
+            @for (parent of candidateParents; track parent.id) {
+              <mat-option [value]="parent.id">{{ parent.cardKey }} · {{ parent.title }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Start Date -->
+    @if (features.dates) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Start Date</span>
+          <div class="field-badges">
+            @if (startDateAnalysis.isMixed && startDateMode() === 'untouched') {
+              <span class="mixed-badge" data-testid="bulk-field-mixed-start-date">Mixed</span>
+            } @else if (startDateMode() === 'clear') {
+              <span class="pending-badge">Will clear</span>
+            }
+            @if (startDateMode() !== 'untouched') {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Undo change"
+                aria-label="Undo start date change"
+                (click)="resetStartDate()"
+              >
+                <mat-icon>undo</mat-icon>
+              </button>
+            } @else if (startDateAnalysis.isMixed || startDateAnalysis.commonDate) {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Clear on all selected"
+                aria-label="Clear start date on all selected"
+                (click)="clearStartDate()"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Start Date</mat-label>
+          <input
+            matInput
+            [matDatepicker]="startPicker"
+            [ngModel]="startDateValue()"
+            (ngModelChange)="onStartDateChange($event)"
+            [placeholder]="
+              startDateAnalysis.isMixed && startDateMode() === 'untouched' ? 'Mixed values' : ''
+            "
+            data-testid="bulk-edit-start-date-input"
+          />
+          <mat-datepicker-toggle matIconSuffix [for]="startPicker"></mat-datepicker-toggle>
+          <mat-datepicker #startPicker></mat-datepicker>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Due Date -->
+    @if (features.dates || features.recurrence) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Due Date</span>
+          <div class="field-badges">
+            @if (dueDateAnalysis.isMixed && dueDateMode() === 'untouched') {
+              <span class="mixed-badge" data-testid="bulk-field-mixed-due-date">Mixed</span>
+            } @else if (dueDateMode() === 'clear') {
+              <span class="pending-badge">Will clear</span>
+            }
+            @if (dueDateMode() !== 'untouched') {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Undo change"
+                aria-label="Undo due date change"
+                (click)="resetDueDate()"
+              >
+                <mat-icon>undo</mat-icon>
+              </button>
+            } @else if (dueDateAnalysis.isMixed || dueDateAnalysis.commonDate) {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Clear on all selected"
+                aria-label="Clear due date on all selected"
+                (click)="clearDueDate()"
+                data-testid="bulk-edit-due-clear-btn"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Due Date</mat-label>
+          <input
+            matInput
+            [matDatepicker]="duePicker"
+            [ngModel]="dueDateValue()"
+            (ngModelChange)="onDueDateChange($event)"
+            [placeholder]="
+              dueDateAnalysis.isMixed && dueDateMode() === 'untouched' ? 'Mixed values' : ''
+            "
+            data-testid="bulk-edit-due-date-input"
+          />
+          <mat-datepicker-toggle matIconSuffix [for]="duePicker"></mat-datepicker-toggle>
+          <mat-datepicker #duePicker></mat-datepicker>
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Story Points -->
+    @if (features.storyPoints) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Story Points</span>
+          <div class="field-badges">
+            @if (storyPointsAnalysis.isMixed && storyPointsMode() === 'untouched') {
+              <span class="mixed-badge" data-testid="bulk-field-mixed-story-points">Mixed</span>
+            } @else if (storyPointsMode() === 'clear') {
+              <span class="pending-badge">Will clear</span>
+            }
+            @if (storyPointsMode() !== 'untouched') {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Undo change"
+                aria-label="Undo story points change"
+                (click)="resetStoryPoints()"
+              >
+                <mat-icon>undo</mat-icon>
+              </button>
+            } @else if (storyPointsAnalysis.isMixed || storyPointsAnalysis.commonValue !== null) {
+              <button
+                mat-icon-button
+                type="button"
+                class="mini-action-btn"
+                matTooltip="Clear on all selected"
+                aria-label="Clear story points on all selected"
+                (click)="clearStoryPoints()"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            }
+          </div>
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Story Points</mat-label>
+          <input
+            matInput
+            type="number"
+            min="0"
+            max="9999"
+            step="0.5"
+            [ngModel]="storyPointsValue()"
+            (ngModelChange)="onStoryPointsInput($event)"
+            [placeholder]="
+              storyPointsAnalysis.isMixed && storyPointsMode() === 'untouched' ? 'Mixed values' : ''
+            "
+            data-testid="bulk-edit-story-points-input"
+          />
+        </mat-form-field>
+      </div>
+    }
+
+    <!-- Resolution -->
+    @if (showResolutionField()) {
+      <div class="field-cell">
+        <div class="field-label-row">
+          <span class="field-caption">Resolution</span>
+          @if (resolutionAnalysis.isMixed && !resolutionDirty()) {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-resolution">Mixed</span>
+          }
+        </div>
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Resolution</mat-label>
+          <mat-select
+            [ngModel]="resolutionValue()"
+            (ngModelChange)="onResolutionChange($event)"
+            data-testid="bulk-edit-resolution-select"
+          >
+            @if (resolutionAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+            }
+            <mat-option value="">None</mat-option>
+            @for (opt of resolutionOptions; track opt) {
+              <mat-option [value]="opt">{{ opt }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+    }
+  </div>
+
+  <!-- Cover Color -->
+  @if (features.coverBanner) {
+    <section class="section-block">
+      <div class="field-label-row">
+        <span class="section-title">Cover Color</span>
+        <div class="field-badges">
+          @if (coverColorAnalysis.isMixed && coverColorMode() === 'untouched') {
+            <span class="mixed-badge" data-testid="bulk-field-mixed-cover">Mixed</span>
+          } @else if (coverColorMode() === 'clear') {
+            <span class="pending-badge">Will clear</span>
+          }
+          @if (coverColorMode() !== 'untouched') {
+            <button mat-button type="button" class="compact-text-btn" (click)="resetCoverColor()">
+              Undo
+            </button>
+          }
+        </div>
+      </div>
+      <div class="color-swatches">
+        <button
+          type="button"
+          class="swatch none-swatch"
+          [class.selected]="
+            coverColorMode() === 'clear' ||
+            (coverColorMode() === 'untouched' &&
+              !coverColorAnalysis.isMixed &&
+              !coverColorAnalysis.commonValue)
+          "
+          (click)="selectCoverColor('')"
+          aria-label="Clear cover color"
+          matTooltip="None"
+        >
+          <mat-icon>block</mat-icon>
+        </button>
+        @for (color of coverColors; track color) {
+          <button
+            type="button"
+            class="swatch"
+            [style.background-color]="color"
+            [class.selected]="
+              coverColorMode() === 'set'
+                ? coverColorValue() === color
+                : !coverColorAnalysis.isMixed && coverColorAnalysis.commonValue === color
+            "
+            (click)="selectCoverColor(color)"
+            [attr.aria-label]="'Set cover color ' + color"
+          ></button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Labels -->
+  @if (features.labels && boardLabels.length > 0) {
+    <section class="section-block" data-testid="bulk-edit-labels-section">
+      <span class="section-title">Labels</span>
+      <div class="tristate-grid">
+        @for (lbl of boardLabels; track lbl.id) {
+          @let analysis = labelAnalyses.get(lbl.id)!;
+          @let current = labelStates()[lbl.id] ?? analysis.initial;
+          <button
+            type="button"
+            class="tristate-row"
+            [class.state-all]="current === 'all'"
+            [class.state-mixed]="current === 'mixed'"
+            (click)="cycleLabelState(lbl.id)"
+            [attr.data-testid]="'bulk-label-' + lbl.name"
+          >
+            <mat-checkbox
+              [checked]="current === 'all'"
+              [indeterminate]="current === 'mixed'"
+              [tabIndex]="-1"
+              (click)="$event.preventDefault()"
+            ></mat-checkbox>
+            <span class="color-dot" [style.background-color]="lbl.color"></span>
+            <span class="tristate-name">{{ lbl.name }}</span>
+            <span
+              class="tristate-meta"
+              [class.mixed-badge]="current === 'mixed'"
+              [attr.data-testid]="current === 'mixed' ? 'bulk-field-mixed-label-' + lbl.name : null"
+            >
+              {{ triStateHint(analysis, current) }}
+            </span>
+          </button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Assignees -->
+  @if (features.assignees && boardMembers.length > 0) {
+    <section class="section-block" data-testid="bulk-edit-assignees-section">
+      <span class="section-title">Assignees</span>
+      <div class="tristate-grid">
+        @for (member of boardMembers; track member.userId) {
+          @let analysis = assigneeAnalyses.get(member.userId)!;
+          @let current = assigneeStates()[member.userId] ?? analysis.initial;
+          <button
+            type="button"
+            class="tristate-row"
+            [class.state-all]="current === 'all'"
+            [class.state-mixed]="current === 'mixed'"
+            (click)="cycleAssigneeState(member.userId)"
+            [attr.data-testid]="'bulk-assignee-' + member.username"
+          >
+            <mat-checkbox
+              [checked]="current === 'all'"
+              [indeterminate]="current === 'mixed'"
+              [tabIndex]="-1"
+              (click)="$event.preventDefault()"
+            ></mat-checkbox>
+            <span class="tristate-name">{{ member.username }}</span>
+            <span
+              class="tristate-meta"
+              [class.mixed-badge]="current === 'mixed'"
+              [attr.data-testid]="
+                current === 'mixed' ? 'bulk-field-mixed-assignee-' + member.username : null
+              "
+            >
+              {{ triStateHint(analysis, current) }}
+            </span>
+          </button>
+        }
+      </div>
+    </section>
+  }
+
+  <!-- Repeat / Requeue -->
+  @if (features.recurrence) {
+    <section class="section-block" data-testid="bulk-edit-recurrence-section">
+      <div class="field-label-row">
+        <span class="section-title">Repeat / Requeue</span>
+        @if (recurrenceAnalysis.isMixed && !recurrenceDirty()) {
+          <span class="mixed-badge" data-testid="bulk-field-mixed-recurrence">Mixed</span>
+        }
+      </div>
+      <div class="field-grid">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Cadence</mat-label>
+          <mat-select
+            [ngModel]="recurrenceFrequency()"
+            (ngModelChange)="onRecurrenceFrequencyChange($event)"
+            data-testid="bulk-edit-recurrence-select"
+          >
+            @if (recurrenceAnalysis.isMixed) {
+              <mat-option [value]="mixedSentinel">Mixed schedules (keep existing)</mat-option>
+            }
+            @for (opt of recurrenceOptions; track opt.value) {
+              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        @if (recurrenceFrequency() === recurrenceFreqConstants.Custom) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Every</mat-label>
+            <input
+              matInput
+              type="number"
+              min="1"
+              max="3650"
+              [ngModel]="recurrenceIntervalValue()"
+              (ngModelChange)="onRecurrenceIntervalValueChange($event)"
+            />
+          </mat-form-field>
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Unit</mat-label>
+            <mat-select
+              [ngModel]="recurrenceIntervalUnit()"
+              (ngModelChange)="onRecurrenceIntervalUnitChange($event)"
+            >
+              @for (u of recurrenceUnitOptions; track u.value) {
+                <mat-option [value]="u.value">{{ u.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+
+        @if (
+          effectiveRecurrenceUnit() === recurrenceUnitConstants.Months ||
+          effectiveRecurrenceUnit() === recurrenceUnitConstants.Years
+        ) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Day of month (1-31, optional)</mat-label>
+            <input
+              matInput
+              type="number"
+              min="1"
+              max="31"
+              [ngModel]="recurrenceDayOfMonth()"
+              (ngModelChange)="onRecurrenceDayOfMonthChange($event)"
+            />
+          </mat-form-field>
+        }
+
+        @if (isRecurringDraft()) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>Requeue timing</mat-label>
+            <mat-select
+              [ngModel]="recurrenceMode()"
+              (ngModelChange)="onRecurrenceModeChange($event)"
+              data-testid="bulk-edit-recurrence-mode-select"
+            >
+              @for (m of recurrenceModeOptions; track m.value) {
+                <mat-option [value]="m.value">{{ m.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+
+          @if (requeueTargetColumns.length > 0) {
+            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-label>Requeue to column</mat-label>
+              <mat-select
+                [ngModel]="recurrenceTargetColumnId()"
+                (ngModelChange)="onRecurrenceTargetChange($event)"
+              >
+                <mat-option [value]="null">First open column (Auto)</mat-option>
+                @for (col of requeueTargetColumns; track col.id) {
+                  <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+        }
+      </div>
+
+      @if (effectiveRecurrenceUnit() === recurrenceUnitConstants.Weeks) {
+        <div class="weekday-picker" role="group" aria-label="Repeat on days of week">
+          <span class="field-caption">Repeat on</span>
+          <div class="weekday-pills">
+            @for (day of recurrenceWeekdays; track day.index) {
+              <button
+                type="button"
+                class="weekday-pill"
+                [class.selected]="isWeekdaySelected(day.bit)"
+                [attr.aria-label]="day.fullLabel"
+                [attr.aria-pressed]="isWeekdaySelected(day.bit)"
+                (click)="toggleWeekday(day.bit)"
+              >
+                {{ day.initial }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (isRecurringDraft()) {
+        <div class="recurrence-toggles">
+          <mat-slide-toggle
+            [ngModel]="recurrenceRequeueImmediately()"
+            (ngModelChange)="onRecurrenceImmediateChange($event)"
+            data-testid="bulk-edit-recurrence-immediate-toggle"
+          >
+            Create next card immediately on Done
+          </mat-slide-toggle>
+          @if (features.checklists) {
+            <mat-checkbox
+              [ngModel]="recurrenceResetChecklists()"
+              (ngModelChange)="onRecurrenceResetChecklistsChange($event)"
+            >
+              Uncheck checklist items when requeued
+            </mat-checkbox>
+          }
+        </div>
+        @if (recurrencePreviewLabel()) {
+          <p class="preview-note">
+            Schedule: {{ recurrencePreviewLabel() }}
+            @if (recurrencePreviewDetails(); as details) {
+              · {{ details }}
+            }
+          </p>
+        }
+      }
+    </section>
+  }
+
+  <!-- Custom Fields -->
+  @if (customFieldStates().length > 0) {
+    <section class="section-block" data-testid="bulk-edit-custom-fields-section">
+      <span class="section-title">Custom Fields</span>
+      <div class="field-grid">
+        @for (cf of customFieldStates(); track cf.field.id) {
+          <div class="field-cell">
+            <div class="field-label-row">
+              <span class="field-caption">{{ cf.field.name }}</span>
+              <div class="field-badges">
+                @if (cf.analysis.isMixed && cf.mode === 'untouched') {
+                  <span
+                    class="mixed-badge"
+                    [attr.data-testid]="'bulk-field-mixed-cf-' + cf.field.name"
+                  >
+                    Mixed
+                  </span>
+                } @else if (cf.mode === 'clear') {
+                  <span class="pending-badge">Will clear</span>
+                }
+                @if (cf.mode !== 'untouched') {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="mini-action-btn"
+                    matTooltip="Undo change"
+                    [attr.aria-label]="'Undo ' + cf.field.name + ' change'"
+                    (click)="resetCustomField(cf.field.id)"
+                  >
+                    <mat-icon>undo</mat-icon>
+                  </button>
+                } @else if (
+                  cf.field.fieldType !== customFieldTypeConstants.Dropdown &&
+                  cf.field.fieldType !== customFieldTypeConstants.Checkbox
+                ) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="mini-action-btn"
+                    matTooltip="Clear on all selected"
+                    [attr.aria-label]="'Clear ' + cf.field.name + ' on all selected'"
+                    (click)="clearCustomField(cf.field.id)"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+              </div>
+            </div>
+
+            @switch (cf.field.fieldType) {
+              @case (customFieldTypeConstants.Dropdown) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ cf.field.name }}</mat-label>
+                  <mat-select
+                    [ngModel]="
+                      cf.analysis.isMixed && cf.mode === 'untouched' ? mixedSentinel : cf.textValue
+                    "
+                    (ngModelChange)="updateCustomFieldDropdown(cf.field.id, $event)"
+                    [attr.data-testid]="'bulk-edit-cf-' + cf.field.name"
+                  >
+                    @if (cf.analysis.isMixed) {
+                      <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+                    }
+                    <mat-option value="">Clear</mat-option>
+                    @for (opt of cf.field.options; track opt) {
+                      <mat-option [value]="opt">{{ opt }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+              @case (customFieldTypeConstants.Number) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ cf.field.name }}</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    [ngModel]="cf.numberValue"
+                    (ngModelChange)="updateCustomFieldNumber(cf.field.id, $event)"
+                    [placeholder]="
+                      cf.analysis.isMixed && cf.mode === 'untouched' ? 'Mixed values' : ''
+                    "
+                    [attr.data-testid]="'bulk-edit-cf-' + cf.field.name"
+                  />
+                </mat-form-field>
+              }
+              @case (customFieldTypeConstants.Date) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ cf.field.name }}</mat-label>
+                  <input
+                    matInput
+                    [matDatepicker]="cfPicker"
+                    [ngModel]="cf.dateValue"
+                    (ngModelChange)="updateCustomFieldDate(cf.field.id, $event)"
+                    [placeholder]="
+                      cf.analysis.isMixed && cf.mode === 'untouched' ? 'Mixed values' : ''
+                    "
+                    [attr.data-testid]="'bulk-edit-cf-' + cf.field.name"
+                  />
+                  <mat-datepicker-toggle matIconSuffix [for]="cfPicker"></mat-datepicker-toggle>
+                  <mat-datepicker #cfPicker></mat-datepicker>
+                </mat-form-field>
+              }
+              @case (customFieldTypeConstants.Checkbox) {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ cf.field.name }}</mat-label>
+                  <mat-select
+                    [ngModel]="
+                      cf.analysis.isMixed && cf.mode === 'untouched' ? mixedSentinel : cf.boolValue
+                    "
+                    (ngModelChange)="updateCustomFieldBool(cf.field.id, $event)"
+                    [attr.data-testid]="'bulk-edit-cf-' + cf.field.name"
+                  >
+                    @if (cf.analysis.isMixed) {
+                      <mat-option [value]="mixedSentinel">Mixed values (keep existing)</mat-option>
+                    }
+                    <mat-option [value]="null">Unset</mat-option>
+                    <mat-option [value]="true">Checked</mat-option>
+                    <mat-option [value]="false">Unchecked</mat-option>
+                  </mat-select>
+                </mat-form-field>
+              }
+              @default {
+                <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                  <mat-label>{{ cf.field.name }}</mat-label>
+                  <input
+                    matInput
+                    type="text"
+                    [ngModel]="cf.textValue"
+                    (ngModelChange)="updateCustomFieldText(cf.field.id, $event)"
+                    [placeholder]="
+                      cf.analysis.isMixed && cf.mode === 'untouched' ? 'Mixed values' : ''
+                    "
+                    [attr.data-testid]="'bulk-edit-cf-' + cf.field.name"
+                  />
+                </mat-form-field>
+              }
+            }
+          </div>
+        }
+      </div>
+    </section>
+  }
+</mat-dialog-content>
+
+<mat-dialog-actions class="dialog-actions">
+  <span class="changes-summary" data-testid="bulk-edit-changes-count">
+    {{ changedFieldCount() }} field{{ changedFieldCount() === 1 ? '' : 's' }} to update
+  </span>
+  <div class="action-buttons">
+    <button
+      mat-button
+      type="button"
+      [disabled]="saving()"
+      (click)="close()"
+      data-testid="bulk-edit-cancel-btn"
+    >
+      Cancel
+    </button>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      [disabled]="saving() || changedFieldCount() === 0"
+      (click)="submit()"
+      data-testid="bulk-edit-submit-btn"
+    >
+      {{
+        saving()
+          ? 'Applying...'
+          : 'Apply to ' + cards.length + ' card' + (cards.length === 1 ? '' : 's')
+      }}
+    </button>
+  </div>
+</mat-dialog-actions>

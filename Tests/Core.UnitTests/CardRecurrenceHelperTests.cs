@@ -320,33 +320,47 @@ public sealed class CardRecurrenceHelperTests
             )
         );
 
-        // Early completion (due Tue Dec 22, completed Mon Dec 21) -> Tue Jan 5
+        // Early completion (due Tue Dec 22, completed Mon Dec 21) -> FixedSchedule preserves Tue Jan 5
         Assert.AreEqual(
             new DateOnly(2027, 1, 5),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 schedule,
+                CardRecurrenceMode.FixedSchedule,
                 explicitAnchorDate: new DateOnly(2026, 12, 22),
                 referenceDate: new DateOnly(2026, 12, 21)
             )
         );
 
-        // On-time completion (due Tue Dec 22, completed Tue Dec 22) -> Tue Jan 5
+        // On-time completion (due Tue Dec 22, completed Tue Dec 22) -> FixedSchedule preserves Tue Jan 5
         Assert.AreEqual(
             new DateOnly(2027, 1, 5),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 schedule,
+                CardRecurrenceMode.FixedSchedule,
                 explicitAnchorDate: new DateOnly(2026, 12, 22),
                 referenceDate: new DateOnly(2026, 12, 22)
             )
         );
 
-        // Late completion (due Tue Dec 8, completed Wed Dec 23) -> preserves parity -> Tue Jan 5
+        // Late completion (due Tue Dec 8, completed Wed Dec 23) -> FixedSchedule preserves parity -> Tue Jan 5
         Assert.AreEqual(
             new DateOnly(2027, 1, 5),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 schedule,
+                CardRecurrenceMode.FixedSchedule,
                 explicitAnchorDate: new DateOnly(2026, 12, 8),
                 referenceDate: new DateOnly(2026, 12, 23)
+            )
+        );
+
+        // AfterCompletion ignores explicit due date and anchors from completion date (Mon Dec 21 -> Tue Dec 22)
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 22),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                schedule,
+                CardRecurrenceMode.AfterCompletion,
+                explicitAnchorDate: new DateOnly(2026, 12, 22),
+                referenceDate: new DateOnly(2026, 12, 21)
             )
         );
     }
@@ -428,7 +442,7 @@ public sealed class CardRecurrenceHelperTests
             CardRecurrenceHelper.CalculateNextOccurrence(yearlyLeap, new DateOnly(2024, 2, 29))
         );
 
-        // Pure relative (every 10 days, not calendar-pinned): due Dec 1, completed late Dec 15 -> Dec 25
+        // Pure relative (every 10 days):
         var rel10 = CardRecurrenceHelper.NormalizeSchedule(
             CardRecurrenceFrequency.Custom,
             10,
@@ -437,16 +451,28 @@ public sealed class CardRecurrenceHelperTests
             0,
             null
         );
+        // AfterCompletion ignores due Dec 1 and advances from completion date Dec 15 -> Dec 25
         Assert.AreEqual(
             new DateOnly(2026, 12, 25),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 rel10,
+                CardRecurrenceMode.AfterCompletion,
+                explicitAnchorDate: new DateOnly(2026, 12, 1),
+                referenceDate: new DateOnly(2026, 12, 15)
+            )
+        );
+        // FixedSchedule keeps cadence from due Dec 1 -> Dec 11 (<=15) -> Dec 21
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 21),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                rel10,
+                CardRecurrenceMode.FixedSchedule,
                 explicitAnchorDate: new DateOnly(2026, 12, 1),
                 referenceDate: new DateOnly(2026, 12, 15)
             )
         );
 
-        // Non-pinned schedule with a future explicit due date anchors from the future due date
+        // Early completion on non-pinned schedule:
         var biweeklyNoDay = CardRecurrenceHelper.NormalizeSchedule(
             CardRecurrenceFrequency.Biweekly,
             14,
@@ -455,10 +481,22 @@ public sealed class CardRecurrenceHelperTests
             0,
             null
         );
+        // FixedSchedule anchors from future due date Dec 29 -> Jan 12
         Assert.AreEqual(
             new DateOnly(2027, 1, 12),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 biweeklyNoDay,
+                CardRecurrenceMode.FixedSchedule,
+                explicitAnchorDate: new DateOnly(2026, 12, 29),
+                referenceDate: new DateOnly(2026, 12, 18)
+            )
+        );
+        // AfterCompletion anchors from completion date Dec 18 -> Jan 1
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 1),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                biweeklyNoDay,
+                CardRecurrenceMode.AfterCompletion,
                 explicitAnchorDate: new DateOnly(2026, 12, 29),
                 referenceDate: new DateOnly(2026, 12, 18)
             )
@@ -467,8 +505,75 @@ public sealed class CardRecurrenceHelperTests
             new DateOnly(2026, 12, 28),
             CardRecurrenceHelper.CalculateNextOccurrenceAfter(
                 rel10,
+                CardRecurrenceMode.FixedSchedule,
                 explicitAnchorDate: new DateOnly(2026, 12, 18),
                 referenceDate: new DateOnly(2026, 12, 18)
+            )
+        );
+    }
+
+    [TestMethod]
+    public void CalculateAdvanceDueDate_DistinguishesAfterCompletionFromFixedSchedule()
+    {
+        // Completed Fri Dec 18; card due Mon Dec 28 (10 days out), Weekly cadence
+        var completedAt = new DateTimeOffset(2026, 12, 18, 15, 0, 0, TimeSpan.Zero);
+        var cardDueDate = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+
+        var afterDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            0,
+            null,
+            completedAt,
+            CardRecurrenceMode.AfterCompletion,
+            cardDueDate
+        );
+        var fixedDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            0,
+            null,
+            completedAt,
+            CardRecurrenceMode.FixedSchedule,
+            cardDueDate
+        );
+
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero), afterDue);
+        Assert.AreEqual(new DateTimeOffset(2027, 1, 4, 12, 0, 0, TimeSpan.Zero), fixedDue);
+
+        // Late completion (completed Dec 31, due Dec 28):
+        // AfterCompletion -> Jan 7; FixedSchedule -> preserves Monday Jan 4
+        var lateCompleted = new DateTimeOffset(2026, 12, 31, 15, 0, 0, TimeSpan.Zero);
+        Assert.AreEqual(
+            new DateTimeOffset(2027, 1, 7, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Weekly,
+                7,
+                RecurrenceIntervalUnit.Weeks,
+                1,
+                0,
+                null,
+                lateCompleted,
+                CardRecurrenceMode.AfterCompletion,
+                cardDueDate
+            )
+        );
+        Assert.AreEqual(
+            new DateTimeOffset(2027, 1, 4, 12, 0, 0, TimeSpan.Zero),
+            CardRecurrenceHelper.CalculateAdvanceDueDate(
+                CardRecurrenceFrequency.Weekly,
+                7,
+                RecurrenceIntervalUnit.Weeks,
+                1,
+                0,
+                null,
+                lateCompleted,
+                CardRecurrenceMode.FixedSchedule,
+                cardDueDate
             )
         );
     }

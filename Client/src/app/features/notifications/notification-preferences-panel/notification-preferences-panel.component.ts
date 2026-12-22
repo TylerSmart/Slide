@@ -119,6 +119,7 @@ export class NotificationPreferencesPanelComponent implements OnInit {
     notifyOnAssignment: [true],
     notifyOnComment: [true],
     notifyOnDueSoon: [true],
+    notifyOnOverdue: [true],
     notifyOnDueToday: [true],
     dueTodayReminderTime: [DEFAULT_REMINDER_TIME],
     timeZoneId: [this.detectedTimeZone as string | null],
@@ -245,6 +246,7 @@ export class NotificationPreferencesPanelComponent implements OnInit {
     this.ensureTimeZoneOption(tz);
     this.form.patchValue({
       ...prefs,
+      notifyOnOverdue: prefs.notifyOnOverdue ?? prefs.notifyOnDueSoon ?? true,
       notifyOnDueToday: prefs.notifyOnDueToday ?? true,
       dueTodayReminderTime: times[0],
       timeZoneId: tz,

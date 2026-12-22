@@ -456,23 +456,28 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
         var roomLabel = board.Labels.First(l => l.Name == "Kitchen");
 
+        // Card due 10 days out: AfterCompletion + Immediate ignores due date and anchors to completion date
+        var futureDueDate = DateTimeOffset.UtcNow.AddDays(10);
         var createCardResp = await _ownerClient.PostAsJsonAsync(
             $"/api/boards/{board.Id}/cards",
             new CreateCardRequest(
                 ColumnId: todoCol.Id,
                 Title: "Replace water filter",
+                DueDate: futureDueDate,
                 LabelIds: [roomLabel.Id],
                 RecurrenceFrequency: CardRecurrenceFrequency.CustomDays,
                 RecurrenceIntervalDays: 10,
-                RecurrenceMode: CardRecurrenceMode.ImmediateOnCompletion,
+                RecurrenceMode: CardRecurrenceMode.AfterCompletion,
                 RecurrenceTargetColumnId: todoCol.Id,
-                RecurrenceResetChecklists: true
+                RecurrenceResetChecklists: true,
+                RecurrenceRequeueImmediately: true
             )
         );
         Assert.AreEqual(HttpStatusCode.Created, createCardResp.StatusCode);
         var first = await createCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
         Assert.IsNotNull(first);
-        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, first.RecurrenceMode);
+        Assert.AreEqual(CardRecurrenceMode.AfterCompletion, first.RecurrenceMode);
+        Assert.IsTrue(first.RecurrenceRequeueImmediately);
         Assert.IsNull(first.NextRequeueAt);
 
         var clResp = await _ownerClient.PostAsJsonAsync(
@@ -511,7 +516,8 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
 
         var secondSummary = afterFirstDone.Cards.Single(c => c.Id != first.Id);
         Assert.AreEqual(todoCol.Id, secondSummary.ColumnId);
-        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, secondSummary.RecurrenceMode);
+        Assert.AreEqual(CardRecurrenceMode.AfterCompletion, secondSummary.RecurrenceMode);
+        Assert.IsTrue(secondSummary.RecurrenceRequeueImmediately);
         Assert.IsNull(secondSummary.NextRequeueAt);
         Assert.IsNotNull(secondSummary.DueDate);
         var minExpectedDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
@@ -581,7 +587,7 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
     }
 
     [TestMethod]
-    public async Task CreateCard_DefaultsRecurrenceModeToImmediate_AndBiweeklyTuesdayCreatesNextTuesday()
+    public async Task CreateCard_ImmediateWithFixedSchedule_PreservesAnchorAndBiweeklyTuesdayParity()
     {
         await RegisterAndAuthorizeAsync(_ownerClient, "biweekly-tue@example.com", "biweeklytue");
 
@@ -595,7 +601,7 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
         var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
 
-        // Tue Dec 22, 2026
+        // Tue Dec 22, 2026 — FixedSchedule + Immediate ON preserves Tuesday parity
         var dueTuesday = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
         var createResp = await _ownerClient.PostAsJsonAsync(
             $"/api/boards/{board.Id}/cards",
@@ -604,15 +610,19 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
                 Title: "Recycling bin to curb",
                 DueDate: dueTuesday,
                 RecurrenceFrequency: CardRecurrenceFrequency.Custom,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
                 RecurrenceIntervalUnit: RecurrenceIntervalUnit.Weeks,
                 RecurrenceIntervalValue: 2,
-                RecurrenceDaysOfWeek: 4 // Tuesday
+                RecurrenceDaysOfWeek: 4, // Tuesday
+                RecurrenceRequeueImmediately: true
             )
         );
         Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
         var created = await createResp.Content.ReadFromJsonAsync<CardDetailDto>();
         Assert.IsNotNull(created);
-        Assert.AreEqual(CardRecurrenceMode.ImmediateOnCompletion, created.RecurrenceMode);
+        Assert.AreEqual(CardRecurrenceMode.FixedSchedule, created.RecurrenceMode);
+        Assert.IsTrue(created.RecurrenceRequeueImmediately);
+        Assert.IsNull(created.NextRequeueAt);
         Assert.AreEqual(RecurrenceIntervalUnit.Weeks, created.RecurrenceIntervalUnit);
         Assert.AreEqual(2, created.RecurrenceIntervalValue);
         Assert.AreEqual(4, created.RecurrenceDaysOfWeek);
@@ -633,6 +643,43 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.AreEqual(
             new DateOnly(2027, 1, 5),
             DateOnly.FromDateTime(successor.DueDate.Value.UtcDateTime)
+        );
+
+        // Non-pinned Weekly card due 10 days from now, completed early:
+        // FixedSchedule + Immediate ON anchors to DueDate (+17d from today)
+        var nonPinnedDue = DateTimeOffset.UtcNow.Date.AddDays(10);
+        var nonPinnedResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Weekly sync",
+                DueDate: new DateTimeOffset(nonPinnedDue, TimeSpan.Zero).AddHours(12),
+                RecurrenceFrequency: CardRecurrenceFrequency.Weekly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, nonPinnedResp.StatusCode);
+        var nonPinned = await nonPinnedResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(nonPinned);
+
+        var nonPinnedMoveResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{nonPinned.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, nonPinnedMoveResp.StatusCode);
+
+        var finalBoard = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(finalBoard);
+        var weeklySuccessor = finalBoard.Cards.Single(c =>
+            c.Id != created.Id && c.Id != successor.Id && c.Id != nonPinned.Id
+        );
+        Assert.IsNotNull(weeklySuccessor.DueDate);
+        Assert.AreEqual(
+            DateOnly.FromDateTime(nonPinnedDue.AddDays(7)),
+            DateOnly.FromDateTime(weeklySuccessor.DueDate.Value.UtcDateTime)
         );
     }
 

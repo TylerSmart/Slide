@@ -214,7 +214,9 @@
 
           @if (features.dates || features.recurrence) {
             <mat-form-field appearance="outline" subscriptSizing="dynamic">
-              <mat-label>{{ isRecurring ? 'Due Date (First Occurrence)' : 'Due Date' }}</mat-label>
+              <mat-label>{{
+                isFixedScheduleDraft ? 'Due Date (First Occurrence)' : 'Due Date'
+              }}</mat-label>
               <input
                 matInput
                 [matDatepicker]="duePicker"
@@ -225,11 +227,15 @@
               <mat-datepicker #duePicker />
               @if (isRecurring) {
                 <mat-hint data-testid="create-card-due-date-hint">
-                  {{
-                    form.controls.dueDate.value
-                      ? 'Anchors the repeat schedule.'
-                      : 'Set to anchor the first repeat date.'
-                  }}
+                  @if (isFixedScheduleDraft) {
+                    {{
+                      form.controls.dueDate.value
+                        ? 'Anchors the fixed schedule.'
+                        : 'Set to anchor the first fixed schedule date.'
+                    }}
+                  } @else {
+                    Next occurrence calculates from when this card is completed.
+                  }
                 </mat-hint>
               }
             </mat-form-field>
@@ -375,6 +381,14 @@
                   }
                 </mat-select>
               </mat-form-field>
+            </div>
+            <div class="recurrence-toggle-row">
+              <mat-slide-toggle
+                formControlName="recurrenceRequeueImmediately"
+                data-testid="create-card-recurrence-immediate-toggle"
+              >
+                Create next card immediately on Done
+              </mat-slide-toggle>
             </div>
             @if (recurrencePreviewLabel()) {
               <p class="recurrence-preview-note" data-testid="create-card-recurrence-preview">

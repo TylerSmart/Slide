@@ -23,6 +23,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
@@ -154,6 +155,7 @@ interface CustomFieldDraft {
     MatProgressBarModule,
     MatRippleModule,
     MatSelectModule,
+    MatSlideToggleModule,
     MatTooltipModule,
     MarkdownEditorComponent,
   ],
@@ -356,7 +358,8 @@ export class CardDetailDrawerComponent {
     recurrenceIntervalValue: [1, [Validators.min(1), Validators.max(3650)]],
     recurrenceDaysOfWeek: [0],
     recurrenceDayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
-    recurrenceMode: [CardRecurrenceModes.ImmediateOnCompletion as CardRecurrenceMode],
+    recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
+    recurrenceRequeueImmediately: [true],
     recurrenceTargetColumnId: [null as string | null],
     recurrenceResetChecklists: [true],
     resolution: ['' as string | null],
@@ -397,12 +400,19 @@ export class CardDetailDrawerComponent {
         CardRecurrenceFrequencies.None &&
       nextFrequency !== CardRecurrenceFrequencies.None
     ) {
-      this.form.controls.recurrenceMode.setValue(CardRecurrenceModes.ImmediateOnCompletion);
+      this.form.controls.recurrenceRequeueImmediately.setValue(true);
     }
   }
 
   protected get isRecurringDraft(): boolean {
     return this.form.controls.recurrenceFrequency.value !== CardRecurrenceFrequencies.None;
+  }
+
+  protected get isFixedScheduleDraft(): boolean {
+    return (
+      this.isRecurringDraft &&
+      this.form.controls.recurrenceMode.value === CardRecurrenceModes.FixedSchedule
+    );
   }
 
   protected recurrenceDraftPreviewLabel(): string {
@@ -428,6 +438,7 @@ export class CardDetailDrawerComponent {
       dayOfMonth: raw.recurrenceDayOfMonth,
       dueDate: raw.dueDate,
       mode: raw.recurrenceMode,
+      requeueImmediately: raw.recurrenceRequeueImmediately,
     });
   }
 
@@ -491,6 +502,8 @@ export class CardDetailDrawerComponent {
       dayOfMonth: current.recurrenceDayOfMonth,
       dueDate: current.dueDate,
       referenceDate: new Date(this.nowTickMs()),
+      mode: current.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
+      requeueImmediately: current.recurrenceRequeueImmediately ?? false,
     });
     return nextDate ? formatRecurrenceDateShort(nextDate) : '';
   });
@@ -707,8 +720,12 @@ export class CardDetailDrawerComponent {
         recurrenceDayOfMonth: current.recurrenceDayOfMonth ?? null,
         recurrenceMode:
           rawFreq === CardRecurrenceFrequencies.None
-            ? CardRecurrenceModes.ImmediateOnCompletion
-            : (current.recurrenceMode ?? CardRecurrenceModes.ImmediateOnCompletion),
+            ? CardRecurrenceModes.AfterCompletion
+            : (current.recurrenceMode ?? CardRecurrenceModes.AfterCompletion),
+        recurrenceRequeueImmediately:
+          rawFreq === CardRecurrenceFrequencies.None
+            ? true
+            : (current.recurrenceRequeueImmediately ?? false),
         recurrenceTargetColumnId: current.recurrenceTargetColumnId ?? null,
         recurrenceResetChecklists: current.recurrenceResetChecklists ?? true,
         resolution: current.resolution ?? '',
@@ -1063,6 +1080,7 @@ export class CardDetailDrawerComponent {
       recurrenceDaysOfWeek: raw.recurrenceDaysOfWeek,
       recurrenceDayOfMonth: dayOfMonth,
       recurrenceMode: raw.recurrenceMode,
+      recurrenceRequeueImmediately: raw.recurrenceRequeueImmediately,
       recurrenceTargetColumnId: raw.recurrenceTargetColumnId || null,
       recurrenceResetChecklists: raw.recurrenceResetChecklists,
       ...(this.showResolutionField()

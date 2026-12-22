@@ -190,6 +190,13 @@ public interface ICardService
         CancellationToken cancellationToken = default
     );
 
+    Task<BulkCardActionResultDto> BulkEditCardsAsync(
+        Guid userId,
+        Guid boardId,
+        BulkEditCardsRequest request,
+        CancellationToken cancellationToken = default
+    );
+
     Task<CardDetailDto> RequeueCardNowAsync(
         Guid userId,
         Guid boardId,

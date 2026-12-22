@@ -175,6 +175,46 @@ export interface BulkCardActionResultDto {
   readonly affectedCardIds: readonly string[];
 }
 
+export interface BulkEditCardsRequest {
+  readonly cardIds: readonly string[];
+  readonly updateColumn?: boolean;
+  readonly targetColumnId?: string | null;
+  readonly updateSwimlane?: boolean;
+  readonly targetSwimlaneId?: string | null;
+  readonly updateWorkItemType?: boolean;
+  readonly workItemTypeId?: string | null;
+  readonly updateParentCard?: boolean;
+  readonly parentCardId?: string | null;
+  readonly updatePriority?: boolean;
+  readonly priority?: CardPriority;
+  readonly updateStartDate?: boolean;
+  readonly startDate?: string | null;
+  readonly updateDueDate?: boolean;
+  readonly dueDate?: string | null;
+  readonly updateStoryPoints?: boolean;
+  readonly storyPoints?: number | null;
+  readonly updateCoverColor?: boolean;
+  readonly coverColor?: string | null;
+  readonly updateResolution?: boolean;
+  readonly resolution?: string | null;
+  readonly addLabelIds?: readonly string[];
+  readonly removeLabelIds?: readonly string[];
+  readonly addAssigneeIds?: readonly string[];
+  readonly removeAssigneeIds?: readonly string[];
+  readonly updateRecurrence?: boolean;
+  readonly recurrenceFrequency?: CardRecurrenceFrequency;
+  readonly recurrenceIntervalDays?: number;
+  readonly recurrenceIntervalUnit?: RecurrenceIntervalUnit;
+  readonly recurrenceIntervalValue?: number;
+  readonly recurrenceDaysOfWeek?: number;
+  readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceRequeueImmediately?: boolean;
+  readonly recurrenceTargetColumnId?: string | null;
+  readonly recurrenceResetChecklists?: boolean;
+  readonly customFieldUpdates?: readonly SetCardCustomFieldValueItem[];
+}
+
 export interface ChildCardSummaryDto {
   readonly id: string;
   readonly cardKey: string;
@@ -237,6 +277,7 @@ export interface CardSummaryDto {
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
   readonly nextRequeueAt?: string | null;
   readonly lastRequeuedAt?: string | null;
@@ -295,6 +336,7 @@ export interface CardDetailDto {
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
   readonly nextRequeueAt?: string | null;
   readonly lastRequeuedAt?: string | null;
@@ -324,6 +366,7 @@ export interface CreateCardRequest {
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;
   readonly resolution?: string | null;
@@ -349,6 +392,7 @@ export interface UpdateCardRequest {
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
   readonly recurrenceMode?: CardRecurrenceMode;
+  readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
   readonly recurrenceResetChecklists?: boolean;
   readonly resolution?: string | null;

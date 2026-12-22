@@ -8,6 +8,7 @@ import {
   ApplyBoardSortOrderResultDto,
   BulkCardActionRequest,
   BulkCardActionResultDto,
+  BulkEditCardsRequest,
   CardChecklistDto,
   CardChecklistItemDto,
   CardCommentDto,
@@ -210,6 +211,16 @@ export class CardService {
   bulkAction(boardId: string, request: BulkCardActionRequest): Observable<BulkCardActionResultDto> {
     return this.http.post<BulkCardActionResultDto>(
       apiUrl(`/boards/${boardId}/cards/bulk`),
+      request,
+    );
+  }
+
+  bulkEditCards(
+    boardId: string,
+    request: BulkEditCardsRequest,
+  ): Observable<BulkCardActionResultDto> {
+    return this.http.post<BulkCardActionResultDto>(
+      apiUrl(`/boards/${boardId}/cards/bulk-edit`),
       request,
     );
   }

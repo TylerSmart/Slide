@@ -851,9 +851,17 @@ describe('BoardWorkspaceComponent', () => {
     expect(
       component['cardRecurrenceTooltip']({
         ...richCard,
-        recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+        recurrenceMode: CardRecurrenceModes.AfterCompletion,
+        recurrenceRequeueImmediately: true,
       }),
-    ).toContain('Creates next card on Done');
+    ).toContain('After completion · Creates next card on Done');
+    expect(
+      component['cardRecurrenceTooltip']({
+        ...richCard,
+        recurrenceMode: CardRecurrenceModes.FixedSchedule,
+        recurrenceRequeueImmediately: true,
+      }),
+    ).toContain('Fixed schedule · Creates next card on Done');
 
     expect(fixture.nativeElement.querySelector('[data-testid="card-blocked-badge"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('[data-testid="card-due-date-chip"]')).toBeTruthy();

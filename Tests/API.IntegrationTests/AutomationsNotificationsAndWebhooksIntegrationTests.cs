@@ -966,6 +966,142 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         }
     }
 
+    [TestMethod]
+    public async Task ScanDueNotifications_ControlsDueSoonAndOverdueIndependently()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(ownerClient, "splitdue@example.com", "splitdue");
+
+        var initialPrefs = await ownerClient.GetFromJsonAsync<UserNotificationPreferenceDto>(
+            "/api/notifications/preferences"
+        );
+        Assert.IsNotNull(initialPrefs);
+        Assert.IsTrue(initialPrefs.NotifyOnDueSoon);
+        Assert.IsTrue(initialPrefs.NotifyOnOverdue);
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Split Due Board", KeyPrefix: "SPL")
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // Card due Dec 22, 2026
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Task Alpha",
+                DueDate: new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+
+        // 1. DueSoon = false, Overdue = true -> day-before sends 0, day-after sends 1 Overdue
+        var p1 = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueSoon: false,
+                NotifyOnOverdue: true,
+                NotifyOnDueToday: false,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: "UTC"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, p1.StatusCode);
+        var p1Dto = await p1.Content.ReadFromJsonAsync<UserNotificationPreferenceDto>();
+        Assert.IsNotNull(p1Dto);
+        Assert.IsFalse(p1Dto.NotifyOnDueSoon);
+        Assert.IsTrue(p1Dto.NotifyOnOverdue);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 21, 9, 0, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.Zero)
+                )
+            );
+        }
+
+        // 2. DueSoon = true, Overdue = false -> day-before sends 1 DueSoon, day-after sends 0 Overdue
+        var p2 = await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueSoon: true,
+                NotifyOnOverdue: false,
+                NotifyOnDueToday: false,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: "UTC"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, p2.StatusCode);
+
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Task Beta",
+                DueDate: new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            Assert.AreEqual(
+                1,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 25, 9, 0, 0, TimeSpan.Zero)
+                )
+            );
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 27, 9, 0, 0, TimeSpan.Zero)
+                )
+            );
+        }
+
+        // 3. Both false -> sends 0
+        await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueSoon: false,
+                NotifyOnOverdue: false,
+                NotifyOnDueToday: false,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: "UTC"
+            )
+        );
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            Assert.AreEqual(
+                0,
+                await notifSvc.ScanDueNotificationsAsync(
+                    new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero)
+                )
+            );
+        }
+    }
+
     private sealed record UnreadCountPayload(int UnreadCount);
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(

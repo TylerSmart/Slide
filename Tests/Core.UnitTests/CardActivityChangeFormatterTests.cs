@@ -329,7 +329,7 @@ public sealed class CardActivityChangeFormatterTests
         Assert.AreEqual("Weekly · After completion", recurrenceCadence.OldValue);
         Assert.AreEqual("Monthly · Fixed schedule", recurrenceCadence.NewValue);
 
-        var immediateRecurrence = CardActivityChangeFormatter.CreateRecurrenceChange(
+        var immediateAfter = CardActivityChangeFormatter.CreateRecurrenceChange(
             CardRecurrenceFrequency.Weekly,
             7,
             CardRecurrenceMode.AfterCompletion,
@@ -337,12 +337,32 @@ public sealed class CardActivityChangeFormatterTests
             true,
             CardRecurrenceFrequency.Weekly,
             7,
-            CardRecurrenceMode.ImmediateOnCompletion,
+            CardRecurrenceMode.AfterCompletion,
             null,
-            true
+            true,
+            oldRequeueImmediately: false,
+            newRequeueImmediately: true
         );
-        Assert.IsNotNull(immediateRecurrence);
-        Assert.AreEqual("Weekly · Immediately on Done", immediateRecurrence.NewValue);
+        Assert.IsNotNull(immediateAfter);
+        Assert.AreEqual("Weekly · After completion", immediateAfter.OldValue);
+        Assert.AreEqual("Weekly · After completion · Immediate on Done", immediateAfter.NewValue);
+
+        var immediateFixed = CardActivityChangeFormatter.CreateRecurrenceChange(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.FixedSchedule,
+            null,
+            true,
+            CardRecurrenceFrequency.Weekly,
+            7,
+            CardRecurrenceMode.FixedSchedule,
+            null,
+            true,
+            oldRequeueImmediately: false,
+            newRequeueImmediately: true
+        );
+        Assert.IsNotNull(immediateFixed);
+        Assert.AreEqual("Weekly · Fixed schedule · Immediate on Done", immediateFixed.NewValue);
 
         var recurrenceTargetOnly = CardActivityChangeFormatter.CreateRecurrenceChange(
             CardRecurrenceFrequency.Weekly,

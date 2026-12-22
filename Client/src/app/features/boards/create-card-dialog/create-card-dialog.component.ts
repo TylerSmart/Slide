@@ -16,6 +16,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { toMiddayUtcIso } from '../../../core/api/iso-date';
@@ -99,6 +100,7 @@ const PRIORITY_OPTIONS: readonly {
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    MatSlideToggleModule,
     MarkdownEditorComponent,
   ],
   templateUrl: './create-card-dialog.component.html',
@@ -221,7 +223,8 @@ export class CreateCardDialogComponent {
     recurrenceIntervalValue: [1, [Validators.min(1), Validators.max(3650)]],
     recurrenceDaysOfWeek: [0],
     recurrenceDayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
-    recurrenceMode: [CardRecurrenceModes.ImmediateOnCompletion as CardRecurrenceMode],
+    recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
+    recurrenceRequeueImmediately: [true],
   });
 
   protected get effectiveRecurrenceUnit(): RecurrenceIntervalUnit | null {
@@ -257,6 +260,13 @@ export class CreateCardDialogComponent {
     return this.form.controls.recurrenceFrequency.value !== CardRecurrenceFrequencies.None;
   }
 
+  protected get isFixedScheduleDraft(): boolean {
+    return (
+      this.isRecurring &&
+      this.form.controls.recurrenceMode.value === CardRecurrenceModes.FixedSchedule
+    );
+  }
+
   protected recurrencePreviewLabel(): string {
     const raw = this.form.getRawValue();
     return formatRecurrenceCadence(
@@ -280,6 +290,7 @@ export class CreateCardDialogComponent {
       dayOfMonth: raw.recurrenceDayOfMonth,
       dueDate: raw.dueDate,
       mode: raw.recurrenceMode,
+      requeueImmediately: raw.recurrenceRequeueImmediately,
     });
   }
 
@@ -374,6 +385,7 @@ export class CreateCardDialogComponent {
               recurrenceDaysOfWeek: raw.recurrenceDaysOfWeek,
               recurrenceDayOfMonth,
               recurrenceMode: raw.recurrenceMode,
+              recurrenceRequeueImmediately: raw.recurrenceRequeueImmediately,
             }
           : {}),
       })

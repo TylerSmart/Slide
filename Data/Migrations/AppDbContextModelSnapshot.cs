@@ -782,7 +782,12 @@ namespace App.Data.Migrations
                     b.Property<int>("RecurrenceMode")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
-                        .HasDefaultValue(2);
+                        .HasDefaultValue(0);
+
+                    b.Property<bool>("RecurrenceRequeueImmediately")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("RecurrenceResetChecklists")
                         .ValueGeneratedOnAdd()
@@ -2365,6 +2370,11 @@ namespace App.Data.Migrations
 
                     b.Property<bool>("NotifyOnMention")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("NotifyOnOverdue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<int?>("QuietHoursEndUtc")
                         .HasColumnType("int");

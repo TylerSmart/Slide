@@ -18,6 +18,7 @@ describe('NotificationPreferencesPanelComponent', () => {
         notifyOnAssignment: true,
         notifyOnComment: true,
         notifyOnDueSoon: true,
+        notifyOnOverdue: true,
         notifyOnBoardShare: true,
         notifyOnAutomation: true,
         enableWebPush: true,
@@ -51,7 +52,11 @@ describe('NotificationPreferencesPanelComponent', () => {
   it('loads and saves notification preferences', () => {
     expect(mockNotificationService.getPreferences).toHaveBeenCalledTimes(1);
 
+    expect(fixture.nativeElement.querySelector('[data-testid="pref-due-toggle"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="pref-overdue-toggle"]')).toBeTruthy();
+
     component.form.controls.notifyOnMention.setValue(false);
+    component.form.controls.notifyOnOverdue.setValue(false);
     component.form.controls.quietHoursStartUtc.setValue(22);
     component.form.controls.quietHoursEndUtc.setValue(6);
     component['save']();
@@ -59,6 +64,8 @@ describe('NotificationPreferencesPanelComponent', () => {
     expect(mockNotificationService.updatePreferences).toHaveBeenCalledWith(
       expect.objectContaining({
         notifyOnMention: false,
+        notifyOnDueSoon: true,
+        notifyOnOverdue: false,
         quietHoursStartUtc: 22,
         quietHoursEndUtc: 6,
       }),
@@ -156,6 +163,31 @@ describe('NotificationPreferencesPanelComponent', () => {
     expect(component['reminderTimes']()).toEqual(['20:00']);
   });
 
+  it('falls back notifyOnOverdue to notifyOnDueSoon when omitted in legacy response', () => {
+    mockNotificationService.getPreferences.mockReturnValueOnce(
+      of({
+        notifyOnMention: true,
+        notifyOnAssignment: true,
+        notifyOnComment: true,
+        notifyOnDueSoon: false,
+        notifyOnBoardShare: true,
+        notifyOnAutomation: true,
+        enableWebPush: true,
+        enableEmailDigest: false,
+        digestFrequency: DigestFrequencies.Daily,
+        quietHoursStartUtc: null,
+        quietHoursEndUtc: null,
+      }),
+    );
+
+    const legacyFixture = TestBed.createComponent(NotificationPreferencesPanelComponent);
+    const legacyComponent = legacyFixture.componentInstance;
+    legacyFixture.detectChanges();
+
+    expect(legacyComponent.form.controls.notifyOnDueSoon.value).toBe(false);
+    expect(legacyComponent.form.controls.notifyOnOverdue.value).toBe(false);
+  });
+
   it('renders multiple chips immediately when loaded from dueTodayReminderTimes', () => {
     mockNotificationService.getPreferences.mockReturnValueOnce(
       of({
@@ -163,6 +195,7 @@ describe('NotificationPreferencesPanelComponent', () => {
         notifyOnAssignment: true,
         notifyOnComment: true,
         notifyOnDueSoon: true,
+        notifyOnOverdue: true,
         notifyOnBoardShare: true,
         notifyOnAutomation: true,
         enableWebPush: true,

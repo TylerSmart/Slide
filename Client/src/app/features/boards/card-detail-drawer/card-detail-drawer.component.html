@@ -287,7 +287,7 @@
             @if (features().dates || features().recurrence) {
               <mat-form-field appearance="outline" subscriptSizing="dynamic">
                 <mat-label>{{
-                  isRecurringDraft ? 'Due date (first occurrence)' : 'Due date'
+                  isFixedScheduleDraft ? 'Due date (first occurrence)' : 'Due date'
                 }}</mat-label>
                 <input
                   matInput
@@ -299,11 +299,15 @@
                 <mat-datepicker #dueDatePicker></mat-datepicker>
                 @if (isRecurringDraft) {
                   <mat-hint data-testid="drawer-due-date-hint">
-                    {{
-                      form.controls.dueDate.value
-                        ? 'Anchors the repeat schedule.'
-                        : 'Set to anchor the first repeat date.'
-                    }}
+                    @if (isFixedScheduleDraft) {
+                      {{
+                        form.controls.dueDate.value
+                          ? 'Anchors the fixed schedule.'
+                          : 'Set to anchor the first fixed schedule date.'
+                      }}
+                    } @else {
+                      Next occurrence calculates from when this card is completed.
+                    }
                   </mat-hint>
                 }
               </mat-form-field>
@@ -535,6 +539,15 @@
               </p>
             }
 
+            @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
+              <mat-slide-toggle
+                formControlName="recurrenceRequeueImmediately"
+                data-testid="drawer-recurrence-immediate-toggle"
+              >
+                Create next card immediately on Done
+              </mat-slide-toggle>
+            }
+
             @if (
               form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
               features().checklists
@@ -558,11 +571,16 @@
               </p>
             } @else if (
               form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
-              form.controls.recurrenceMode.value === recurrenceModeConstants.ImmediateOnCompletion
+              form.controls.recurrenceRequeueImmediately.value
             ) {
               <p class="recurrence-status-note" data-testid="drawer-recurrence-immediate-note">
-                Moving to Done immediately creates the next copy with a due date set ahead by this
-                cadence.
+                @if (form.controls.recurrenceMode.value === recurrenceModeConstants.FixedSchedule) {
+                  Moving to Done immediately creates the next copy with its due date set to the next
+                  fixed schedule date.
+                } @else {
+                  Moving to Done immediately creates the next copy with its due date set ahead from
+                  the completion date.
+                }
               </p>
             }
           </section>
@@ -675,7 +693,8 @@
                     @if (nextRequeueSummary()) {
                       · {{ nextRequeueSummary() }}
                     } @else if (viewNextRecurrenceLabel()) {
-                      · Next due {{ viewNextRecurrenceLabel() }}
+                      · {{ card().recurrenceRequeueImmediately ? 'Next due' : 'Next requeue' }}
+                      {{ viewNextRecurrenceLabel() }}
                     }
                   </span>
                 </span>

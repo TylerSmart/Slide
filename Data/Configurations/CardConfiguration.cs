@@ -22,10 +22,8 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
         builder.Property(c => c.CoverColor).HasMaxLength(32);
         builder.Property(c => c.Resolution).HasMaxLength(80);
         builder.Property(c => c.RecurrenceIntervalDays).HasDefaultValue(7);
-        builder
-            .Property(c => c.RecurrenceMode)
-            .HasDefaultValue(CardRecurrenceMode.ImmediateOnCompletion)
-            .HasSentinel((CardRecurrenceMode)(-1));
+        builder.Property(c => c.RecurrenceMode).HasDefaultValue(CardRecurrenceMode.AfterCompletion);
+        builder.Property(c => c.RecurrenceRequeueImmediately).HasDefaultValue(false);
         builder
             .Property(c => c.RecurrenceIntervalUnit)
             .HasDefaultValue(RecurrenceIntervalUnit.Days);

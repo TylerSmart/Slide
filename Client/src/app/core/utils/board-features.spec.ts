@@ -87,10 +87,12 @@ describe('board-features utilities', () => {
     expect(formatRequeueCountdown('2026-12-18T17:00:00Z', nowMs)).toBe('in 5h');
     expect(formatRequeueCountdown('2026-12-25T12:00:00Z', nowMs)).toBe('in 7d');
 
+    expect(CARD_RECURRENCE_MODE_OPTIONS).toHaveLength(2);
     expect(
-      CARD_RECURRENCE_MODE_OPTIONS.some(
-        (m) => m.value === CardRecurrenceModes.ImmediateOnCompletion,
-      ),
+      CARD_RECURRENCE_MODE_OPTIONS.some((m) => m.value === CardRecurrenceModes.AfterCompletion),
+    ).toBe(true);
+    expect(
+      CARD_RECURRENCE_MODE_OPTIONS.some((m) => m.value === CardRecurrenceModes.FixedSchedule),
     ).toBe(true);
   });
 
@@ -172,7 +174,7 @@ describe('board-features utilities', () => {
       }),
     ).toBeNull();
 
-    // Biweekly on Tue (bit 4): early, on-time, and late completions preserve Tuesday parity
+    // Biweekly on Tue (bit 4) under FixedSchedule preserves Tuesday parity
     const biweeklyTueEarly = calculateNextRecurrenceDate({
       frequency: CardRecurrenceFrequencies.Custom,
       unit: RecurrenceIntervalUnits.Weeks,
@@ -180,6 +182,7 @@ describe('board-features utilities', () => {
       daysOfWeekMask: 4,
       dueDate: new Date(2026, 11, 22),
       referenceDate: new Date(2026, 11, 21),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
     expect(biweeklyTueEarly).toEqual(new Date(2027, 0, 5));
 
@@ -190,27 +193,51 @@ describe('board-features utilities', () => {
       daysOfWeekMask: 4,
       dueDate: new Date(2026, 11, 8),
       referenceDate: new Date(2026, 11, 23),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
     expect(biweeklyTueLate).toEqual(new Date(2027, 0, 5));
 
-    // Non-pinned future anchor advances from the future due date
-    const futureUnpinned = calculateNextRecurrenceDate({
+    // FixedSchedule non-pinned future anchor advances from the future due date
+    const futureFixed = calculateNextRecurrenceDate({
       frequency: CardRecurrenceFrequencies.Biweekly,
       daysOfWeekMask: 0,
       dueDate: new Date(2026, 11, 29),
       referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
-    expect(futureUnpinned).toEqual(new Date(2027, 0, 12));
+    expect(futureFixed).toEqual(new Date(2027, 0, 12));
 
-    // Non-pinned late completion stays relative to referenceDate
-    const lateUnpinned = calculateNextRecurrenceDate({
+    // AfterCompletion ignores explicit due date and advances from referenceDate
+    const futureAfter = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Biweekly,
+      daysOfWeekMask: 0,
+      dueDate: new Date(2026, 11, 29),
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.AfterCompletion,
+    });
+    expect(futureAfter).toEqual(new Date(2027, 0, 1));
+
+    // FixedSchedule late completion keeps cadence from original due date (Dec 1 -> Dec 11 -> Dec 21)
+    const lateFixed = calculateNextRecurrenceDate({
       frequency: CardRecurrenceFrequencies.Custom,
       unit: RecurrenceIntervalUnits.Days,
       intervalValue: 10,
       dueDate: new Date(2026, 11, 1),
       referenceDate: new Date(2026, 11, 15),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
-    expect(lateUnpinned).toEqual(new Date(2026, 11, 25));
+    expect(lateFixed).toEqual(new Date(2026, 11, 21));
+
+    // AfterCompletion late completion stays relative to referenceDate
+    const lateAfter = calculateNextRecurrenceDate({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Days,
+      intervalValue: 10,
+      dueDate: new Date(2026, 11, 1),
+      referenceDate: new Date(2026, 11, 15),
+      mode: CardRecurrenceModes.AfterCompletion,
+    });
+    expect(lateAfter).toEqual(new Date(2026, 11, 25));
 
     // Monthly day 31 clamps to Feb 28 in non-leap year 2027
     const monthlyClamped = calculateNextRecurrenceDate({
@@ -218,6 +245,7 @@ describe('board-features utilities', () => {
       dayOfMonth: 31,
       dueDate: new Date(2027, 0, 31),
       referenceDate: new Date(2027, 0, 31),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
     expect(monthlyClamped).toEqual(new Date(2027, 1, 28));
 
@@ -227,6 +255,7 @@ describe('board-features utilities', () => {
       dayOfMonth: 29,
       dueDate: new Date(2024, 1, 29),
       referenceDate: new Date(2024, 1, 29),
+      mode: CardRecurrenceModes.FixedSchedule,
     });
     expect(yearlyClamped).toEqual(new Date(2025, 1, 28));
 
@@ -247,24 +276,12 @@ describe('board-features utilities', () => {
     expect(blankWeekly).toEqual(new Date(2026, 11, 25));
   });
 
-  it('formatRecurrencePreviewDetails formats first occurrence and next due/requeue labels', () => {
+  it('formatRecurrencePreviewDetails formats all 4 (mode, requeueImmediately) combinations', () => {
     const first = new Date(2026, 11, 29);
-    const next = new Date(2027, 0, 12);
+    const nextFixed = new Date(2027, 0, 12);
+    const nextToday = new Date(2026, 11, 25);
 
-    const immediateWithDue = formatRecurrencePreviewDetails({
-      frequency: CardRecurrenceFrequencies.Custom,
-      unit: RecurrenceIntervalUnits.Weeks,
-      intervalValue: 2,
-      daysOfWeekMask: 4,
-      dueDate: first,
-      referenceDate: new Date(2026, 11, 18),
-      mode: CardRecurrenceModes.ImmediateOnCompletion,
-    });
-    expect(immediateWithDue).toBe(
-      `First occurrence ${formatRecurrenceDateShort(first)} · Next due ${formatRecurrenceDateShort(next)}`,
-    );
-
-    const fixedWithDue = formatRecurrencePreviewDetails({
+    const fixedImmediateWithDue = formatRecurrencePreviewDetails({
       frequency: CardRecurrenceFrequencies.Custom,
       unit: RecurrenceIntervalUnits.Weeks,
       intervalValue: 2,
@@ -272,32 +289,58 @@ describe('board-features utilities', () => {
       dueDate: first,
       referenceDate: new Date(2026, 11, 18),
       mode: CardRecurrenceModes.FixedSchedule,
+      requeueImmediately: true,
     });
-    expect(fixedWithDue).toBe(
-      `First occurrence ${formatRecurrenceDateShort(first)} · Next requeue ${formatRecurrenceDateShort(next)}`,
+    expect(fixedImmediateWithDue).toBe(
+      `First occurrence ${formatRecurrenceDateShort(first)} · Next due ${formatRecurrenceDateShort(nextFixed)}`,
     );
 
-    const immediateBlank = formatRecurrencePreviewDetails({
+    const fixedDelayedWithDue = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Custom,
+      unit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeekMask: 4,
+      dueDate: first,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.FixedSchedule,
+      requeueImmediately: false,
+    });
+    expect(fixedDelayedWithDue).toBe(
+      `First occurrence ${formatRecurrenceDateShort(first)} · Next requeue ${formatRecurrenceDateShort(nextFixed)}`,
+    );
+
+    const afterImmediate = formatRecurrencePreviewDetails({
+      frequency: CardRecurrenceFrequencies.Weekly,
+      dueDate: first,
+      referenceDate: new Date(2026, 11, 18),
+      mode: CardRecurrenceModes.AfterCompletion,
+      requeueImmediately: true,
+    });
+    expect(afterImmediate).toBe(
+      `Next due ${formatRecurrenceDateShort(nextToday)} if completed today`,
+    );
+
+    const afterDelayed = formatRecurrencePreviewDetails({
       frequency: CardRecurrenceFrequencies.Weekly,
       dueDate: null,
       referenceDate: new Date(2026, 11, 18),
-      mode: CardRecurrenceModes.ImmediateOnCompletion,
+      mode: CardRecurrenceModes.AfterCompletion,
+      requeueImmediately: false,
     });
-    expect(immediateBlank).toContain(
-      `Next due ${formatRecurrenceDateShort(new Date(2026, 11, 25))} if completed today`,
+    expect(afterDelayed).toBe(
+      `Next requeue ${formatRecurrenceDateShort(nextToday)} if completed today`,
     );
-    expect(immediateBlank).toContain('set Due date above');
 
     const fixedBlank = formatRecurrencePreviewDetails({
       frequency: CardRecurrenceFrequencies.Weekly,
       dueDate: null,
       referenceDate: new Date(2026, 11, 18),
       mode: CardRecurrenceModes.FixedSchedule,
+      requeueImmediately: false,
     });
-    expect(fixedBlank).toContain(
-      `Next requeue ${formatRecurrenceDateShort(new Date(2026, 11, 25))}`,
+    expect(fixedBlank).toBe(
+      `Next requeue ${formatRecurrenceDateShort(nextToday)} (set Due date above to anchor the fixed schedule)`,
     );
-    expect(fixedBlank).toContain('set Due date above');
   });
 
   it('resolveDoneCardRetentionDays normalizes null, zero, negative, and upper-clamped values', () => {

@@ -116,7 +116,7 @@ public sealed record CardSummaryDto(
     DateTimeOffset? ColumnEnteredAt = null,
     CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
     int RecurrenceIntervalDays = 7,
-    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.ImmediateOnCompletion,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
     DateTimeOffset? NextRequeueAt = null,
     DateTimeOffset? LastRequeuedAt = null,
@@ -125,7 +125,8 @@ public sealed record CardSummaryDto(
     RecurrenceIntervalUnit RecurrenceIntervalUnit = RecurrenceIntervalUnit.Days,
     int RecurrenceIntervalValue = 1,
     int RecurrenceDaysOfWeek = 0,
-    int? RecurrenceDayOfMonth = null
+    int? RecurrenceDayOfMonth = null,
+    bool RecurrenceRequeueImmediately = false
 );
 
 public sealed record CardDetailDto(
@@ -174,7 +175,7 @@ public sealed record CardDetailDto(
     DateTimeOffset? ColumnEnteredAt = null,
     CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
     int RecurrenceIntervalDays = 7,
-    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.ImmediateOnCompletion,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
     DateTimeOffset? NextRequeueAt = null,
     DateTimeOffset? LastRequeuedAt = null,
@@ -183,7 +184,8 @@ public sealed record CardDetailDto(
     RecurrenceIntervalUnit RecurrenceIntervalUnit = RecurrenceIntervalUnit.Days,
     int RecurrenceIntervalValue = 1,
     int RecurrenceDaysOfWeek = 0,
-    int? RecurrenceDayOfMonth = null
+    int? RecurrenceDayOfMonth = null,
+    bool RecurrenceRequeueImmediately = false
 );
 
 public sealed record CreateCardRequest(
@@ -203,14 +205,15 @@ public sealed record CreateCardRequest(
     Guid? ParentCardId = null,
     CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
     [Range(1, 3650)] int RecurrenceIntervalDays = 7,
-    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.ImmediateOnCompletion,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
     bool RecurrenceResetChecklists = true,
     [MaxLength(80)] string? Resolution = null,
     RecurrenceIntervalUnit RecurrenceIntervalUnit = RecurrenceIntervalUnit.Days,
     [Range(1, 3650)] int RecurrenceIntervalValue = 1,
     [Range(0, 127)] int RecurrenceDaysOfWeek = 0,
-    [Range(1, 31)] int? RecurrenceDayOfMonth = null
+    [Range(1, 31)] int? RecurrenceDayOfMonth = null,
+    bool RecurrenceRequeueImmediately = false
 );
 
 public sealed record UpdateCardRequest(
@@ -228,7 +231,7 @@ public sealed record UpdateCardRequest(
     bool ClearParentCard = false,
     CardRecurrenceFrequency RecurrenceFrequency = CardRecurrenceFrequency.None,
     [Range(1, 3650)] int RecurrenceIntervalDays = 7,
-    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.ImmediateOnCompletion,
+    CardRecurrenceMode RecurrenceMode = CardRecurrenceMode.AfterCompletion,
     Guid? RecurrenceTargetColumnId = null,
     bool RecurrenceResetChecklists = true,
     [MaxLength(80)] string? Resolution = null,
@@ -236,7 +239,8 @@ public sealed record UpdateCardRequest(
     RecurrenceIntervalUnit RecurrenceIntervalUnit = RecurrenceIntervalUnit.Days,
     [Range(1, 3650)] int RecurrenceIntervalValue = 1,
     [Range(0, 127)] int RecurrenceDaysOfWeek = 0,
-    [Range(1, 31)] int? RecurrenceDayOfMonth = null
+    [Range(1, 31)] int? RecurrenceDayOfMonth = null,
+    bool RecurrenceRequeueImmediately = false
 );
 
 public sealed record ColumnCardsPageDto(

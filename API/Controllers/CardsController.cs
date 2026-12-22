@@ -454,4 +454,18 @@ public sealed class CardsController(ICardService cardService) : KanbanController
         ExecuteAsync(async userId =>
             Ok(await cardService.BulkActionAsync(userId, boardId, request, cancellationToken))
         );
+
+    [HttpPost("bulk-edit")]
+    [ProducesResponseType(typeof(BulkCardActionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> BulkEditCards(
+        Guid boardId,
+        [FromBody] BulkEditCardsRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await cardService.BulkEditCardsAsync(userId, boardId, request, cancellationToken))
+        );
 }

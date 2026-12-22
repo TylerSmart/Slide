@@ -418,7 +418,8 @@ internal static partial class KanbanAccessHelper
             card.RecurrenceIntervalUnit,
             card.RecurrenceIntervalValue,
             card.RecurrenceDaysOfWeek,
-            card.RecurrenceDayOfMonth
+            card.RecurrenceDayOfMonth,
+            card.RecurrenceRequeueImmediately
         );
     }
 
@@ -631,7 +632,8 @@ internal static partial class KanbanAccessHelper
             card.RecurrenceIntervalUnit,
             card.RecurrenceIntervalValue,
             card.RecurrenceDaysOfWeek,
-            card.RecurrenceDayOfMonth
+            card.RecurrenceDayOfMonth,
+            card.RecurrenceRequeueImmediately
         );
     }
 

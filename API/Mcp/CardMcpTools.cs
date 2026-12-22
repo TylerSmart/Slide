@@ -169,7 +169,19 @@ public sealed class CardMcpTools(
                     assigneeIds ?? existing.Assignees.Select(a => a.UserId).ToList(),
                     workItemTypeId,
                     parentCardId,
-                    clearParentCard
+                    clearParentCard,
+                    existing.RecurrenceFrequency,
+                    existing.RecurrenceIntervalDays,
+                    existing.RecurrenceMode,
+                    existing.RecurrenceTargetColumnId,
+                    existing.RecurrenceResetChecklists,
+                    existing.Resolution,
+                    UpdateResolution: false,
+                    existing.RecurrenceIntervalUnit,
+                    existing.RecurrenceIntervalValue,
+                    existing.RecurrenceDaysOfWeek,
+                    existing.RecurrenceDayOfMonth,
+                    existing.RecurrenceRequeueImmediately
                 ),
                 cancellationToken
             );

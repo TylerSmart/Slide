@@ -535,6 +535,166 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task BulkEditCards_UpdatesMultipleFieldsAtomically_PreservesUntouchedMixedFields_AndValidatesInvariants()
+    {
+        var owner = await RegisterAndAuthenticateAsync(
+            _ownerClient,
+            "bulkedit@example.com",
+            "bulkedituser"
+        );
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Bulk Edit Board", KeyPrefix: "BEDT")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var backlog = board.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var inProgress = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var lbl1 = board.Labels[0];
+        var lbl2 = board.Labels[1];
+
+        var cfResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/custom-fields",
+            new CreateBoardCustomFieldRequest(
+                "Environment",
+                CustomFieldType.Dropdown,
+                ["Dev", "Prod"]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, cfResp.StatusCode);
+        var envField = await cfResp.Content.ReadFromJsonAsync<BoardCustomFieldDto>();
+        Assert.IsNotNull(envField);
+
+        var start1 = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+        var start2 = new DateTimeOffset(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+        var targetDue = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.Zero);
+
+        var c1Resp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                backlog.Id,
+                Title: "Card One",
+                Priority: CardPriority.Low,
+                StartDate: start1,
+                DueDate: new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero),
+                StoryPoints: 3m,
+                LabelIds: [lbl1.Id]
+            )
+        );
+        var c1 = await c1Resp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(c1);
+
+        var c2Resp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                backlog.Id,
+                Title: "Card Two",
+                Priority: CardPriority.High,
+                StartDate: start2,
+                DueDate: new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.Zero),
+                StoryPoints: 8m,
+                LabelIds: []
+            )
+        );
+        var c2 = await c2Resp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(c2);
+
+        // Empty changes rejected
+        var emptyResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk-edit",
+            new BulkEditCardsRequest([c1.Id, c2.Id])
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, emptyResp.StatusCode);
+
+        // Invalid date range rejected atomically (before c1.StartDate Dec 10)
+        var badDateResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk-edit",
+            new BulkEditCardsRequest(
+                [c1.Id, c2.Id],
+                UpdatePriority: true,
+                Priority: CardPriority.Urgent,
+                UpdateDueDate: true,
+                DueDate: new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero)
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badDateResp.StatusCode);
+
+        var c1AfterFail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{c1.Id}"
+        );
+        Assert.AreEqual(CardPriority.Low, c1AfterFail!.Priority);
+
+        // Simultaneous multi-field edit preserving untouched StoryPoints and StartDate
+        var editResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk-edit",
+            new BulkEditCardsRequest(
+                [c1.Id, c2.Id],
+                UpdateColumn: true,
+                TargetColumnId: inProgress.Id,
+                UpdatePriority: true,
+                Priority: CardPriority.Urgent,
+                UpdateDueDate: true,
+                DueDate: targetDue,
+                AddLabelIds: [lbl2.Id],
+                RemoveLabelIds: [lbl1.Id],
+                AddAssigneeIds: [owner.Id],
+                UpdateRecurrence: true,
+                RecurrenceFrequency: CardRecurrenceFrequency.Weekly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: true,
+                CustomFieldUpdates:
+                [
+                    new SetCardCustomFieldValueItem(envField.Id, TextValue: "Prod"),
+                ]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, editResp.StatusCode);
+        var result = await editResp.Content.ReadFromJsonAsync<BulkCardActionResultDto>();
+        Assert.IsNotNull(result);
+        Assert.AreEqual(2, result.AffectedCount);
+
+        var c1After = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{c1.Id}"
+        );
+        var c2After = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{c2.Id}"
+        );
+        Assert.IsNotNull(c1After);
+        Assert.IsNotNull(c2After);
+
+        foreach (var card in new[] { c1After, c2After })
+        {
+            Assert.AreEqual(inProgress.Id, card.ColumnId);
+            Assert.AreEqual(CardPriority.Urgent, card.Priority);
+            Assert.AreEqual(targetDue, card.DueDate);
+            Assert.IsFalse(card.LabelIds.Contains(lbl1.Id));
+            Assert.IsTrue(card.LabelIds.Contains(lbl2.Id));
+            Assert.IsTrue(card.Assignees.Any(a => a.UserId == owner.Id));
+            Assert.AreEqual(CardRecurrenceFrequency.Weekly, card.RecurrenceFrequency);
+            Assert.AreEqual(CardRecurrenceMode.FixedSchedule, card.RecurrenceMode);
+            Assert.IsTrue(card.RecurrenceRequeueImmediately);
+            Assert.IsNull(card.NextRequeueAt);
+            Assert.AreEqual(
+                "Prod",
+                card.CustomFieldValues.Single(v => v.CustomFieldId == envField.Id).TextValue
+            );
+            Assert.IsTrue(
+                card.Activities.Any(a =>
+                    a.Summary.Contains("Bulk edited", StringComparison.Ordinal)
+                )
+            );
+        }
+
+        // Untouched mixed fields remained intact
+        Assert.AreEqual(3m, c1After.StoryPoints);
+        Assert.AreEqual(8m, c2After.StoryPoints);
+        Assert.AreEqual(start1, c1After.StartDate);
+        Assert.AreEqual(start2, c2After.StartDate);
+    }
+
     private async Task<CardDetailDto> CreateCardAsync(
         Guid boardId,
         Guid columnId,

@@ -93,12 +93,11 @@ export const RecurrenceIntervalUnits = {
   Years: 3 as RecurrenceIntervalUnit,
 } as const;
 
-export type CardRecurrenceMode = 0 | 1 | 2;
+export type CardRecurrenceMode = 0 | 1;
 
 export const CardRecurrenceModes = {
   AfterCompletion: 0 as CardRecurrenceMode,
   FixedSchedule: 1 as CardRecurrenceMode,
-  ImmediateOnCompletion: 2 as CardRecurrenceMode,
 } as const;
 
 export type BoardCardSortField =

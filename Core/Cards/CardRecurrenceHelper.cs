@@ -204,34 +204,36 @@ public static class CardRecurrenceHelper
             : next;
     }
 
+    private static DateOnly CalculateNextOccurrenceFromReference(
+        CardRecurrenceSchedule schedule,
+        DateOnly referenceDate
+    )
+    {
+        if (schedule.Unit == RecurrenceIntervalUnit.Months && schedule.DayOfMonth.HasValue)
+        {
+            var clampedThisMonth = Math.Min(
+                Math.Clamp(schedule.DayOfMonth.Value, 1, 31),
+                DateTime.DaysInMonth(referenceDate.Year, referenceDate.Month)
+            );
+            if (referenceDate.Day < clampedThisMonth)
+            {
+                return new DateOnly(referenceDate.Year, referenceDate.Month, clampedThisMonth);
+            }
+        }
+
+        return CalculateNextOccurrence(schedule, referenceDate);
+    }
+
     public static DateOnly CalculateNextOccurrenceAfter(
         CardRecurrenceSchedule schedule,
+        CardRecurrenceMode mode,
         DateOnly? explicitAnchorDate,
         DateOnly referenceDate
     )
     {
-        if (!explicitAnchorDate.HasValue)
+        if (mode == CardRecurrenceMode.AfterCompletion || !explicitAnchorDate.HasValue)
         {
-            if (schedule.Unit == RecurrenceIntervalUnit.Months && schedule.DayOfMonth.HasValue)
-            {
-                var clampedThisMonth = Math.Min(
-                    Math.Clamp(schedule.DayOfMonth.Value, 1, 31),
-                    DateTime.DaysInMonth(referenceDate.Year, referenceDate.Month)
-                );
-                if (referenceDate.Day < clampedThisMonth)
-                {
-                    return new DateOnly(referenceDate.Year, referenceDate.Month, clampedThisMonth);
-                }
-            }
-
-            return CalculateNextOccurrence(schedule, referenceDate);
-        }
-
-        if (!IsCalendarPinned(schedule))
-        {
-            var baseDate =
-                explicitAnchorDate.Value > referenceDate ? explicitAnchorDate.Value : referenceDate;
-            return CalculateNextOccurrence(schedule, baseDate);
+            return CalculateNextOccurrenceFromReference(schedule, referenceDate);
         }
 
         var strictlyAfter =
@@ -252,7 +254,8 @@ public static class CardRecurrenceHelper
             0,
             null,
             from,
-            explicitAnchor: null
+            explicitAnchor: null,
+            mode: CardRecurrenceMode.AfterCompletion
         );
 
     public static DateTimeOffset? CalculateNextRequeueAt(
@@ -263,7 +266,8 @@ public static class CardRecurrenceHelper
         int daysOfWeekMask,
         int? dayOfMonth,
         DateTimeOffset from,
-        DateTimeOffset? explicitAnchor = null
+        DateTimeOffset? explicitAnchor = null,
+        CardRecurrenceMode mode = CardRecurrenceMode.FixedSchedule
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -283,7 +287,7 @@ public static class CardRecurrenceHelper
         var anchorDate = explicitAnchor.HasValue
             ? DateOnly.FromDateTime(explicitAnchor.Value.UtcDateTime)
             : (DateOnly?)null;
-        var nextDate = CalculateNextOccurrenceAfter(schedule, anchorDate, fromDate);
+        var nextDate = CalculateNextOccurrenceAfter(schedule, mode, anchorDate, fromDate);
         var utcTime = from.UtcDateTime.TimeOfDay;
         return new DateTimeOffset(
             nextDate.Year,
@@ -369,6 +373,7 @@ public static class CardRecurrenceHelper
             0,
             null,
             completedAt,
+            mode: CardRecurrenceMode.AfterCompletion,
             explicitDueDate: null
         );
 
@@ -380,9 +385,11 @@ public static class CardRecurrenceHelper
         int daysOfWeekMask,
         int? dayOfMonth,
         DateTimeOffset completedAt,
+        CardRecurrenceMode mode = CardRecurrenceMode.AfterCompletion,
         DateTimeOffset? explicitDueDate = null
     )
     {
+        var anchor = mode == CardRecurrenceMode.FixedSchedule ? explicitDueDate : null;
         var targetInstant =
             CalculateNextRequeueAt(
                 frequency,
@@ -392,7 +399,8 @@ public static class CardRecurrenceHelper
                 daysOfWeekMask,
                 dayOfMonth,
                 completedAt,
-                explicitDueDate
+                anchor,
+                mode
             ) ?? completedAt;
         return CalculateRequeuedDueDate(targetInstant);
     }

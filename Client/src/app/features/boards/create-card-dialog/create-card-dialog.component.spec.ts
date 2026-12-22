@@ -343,7 +343,7 @@ describe('CreateCardDialogComponent', () => {
     expect(mockDialogRef.close).toHaveBeenCalledWith({ createdCards: [first, second] });
   });
 
-  it('defaults repeat mode to ImmediateOnCompletion and submits custom biweekly Tuesday schedule', async () => {
+  it('defaults repeat mode to AfterCompletion with immediate toggle ON and submits custom biweekly Tuesday schedule', async () => {
     const choresBoard: BoardDetailDto = {
       ...baseBoard,
       featureSettings: MINIMAL_CHORES_FEATURES,
@@ -354,8 +354,9 @@ describe('CreateCardDialogComponent', () => {
     });
 
     expect(component['form'].controls.recurrenceMode.value).toBe(
-      CardRecurrenceModes.ImmediateOnCompletion,
+      CardRecurrenceModes.AfterCompletion,
     );
+    expect(component['form'].controls.recurrenceRequeueImmediately.value).toBe(true);
 
     mockCardService.createCard.mockReturnValue(of(sampleCreatedCard(9, 'Recycling curb')));
     component['form'].patchValue({
@@ -363,6 +364,20 @@ describe('CreateCardDialogComponent', () => {
       recurrenceFrequency: CardRecurrenceFrequencies.Custom,
       recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
       recurrenceIntervalValue: 2,
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector(
+        '[data-testid="create-card-recurrence-immediate-toggle"]',
+      ),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-due-date-hint"]')?.textContent,
+    ).toContain('Next occurrence calculates from when this card is completed.');
+
+    component['form'].patchValue({
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
     });
     fixture.detectChanges();
 
@@ -375,7 +390,7 @@ describe('CreateCardDialogComponent', () => {
 
     expect(
       fixture.nativeElement.querySelector('[data-testid="create-card-due-date-hint"]')?.textContent,
-    ).toContain('Set to anchor the first repeat date.');
+    ).toContain('Set to anchor the first fixed schedule date.');
 
     component['form'].patchValue({
       dueDate: new Date(2026, 11, 29),
@@ -384,7 +399,7 @@ describe('CreateCardDialogComponent', () => {
 
     expect(
       fixture.nativeElement.querySelector('[data-testid="create-card-due-date-hint"]')?.textContent,
-    ).toContain('Anchors the repeat schedule.');
+    ).toContain('Anchors the fixed schedule.');
     const previewText = fixture.nativeElement.querySelector(
       '[data-testid="create-card-recurrence-preview"]',
     )?.textContent;
@@ -402,7 +417,8 @@ describe('CreateCardDialogComponent', () => {
         recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
         recurrenceIntervalValue: 2,
         recurrenceDaysOfWeek: 4,
-        recurrenceMode: CardRecurrenceModes.ImmediateOnCompletion,
+        recurrenceMode: CardRecurrenceModes.FixedSchedule,
+        recurrenceRequeueImmediately: true,
       }),
     );
   });

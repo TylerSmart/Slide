@@ -47,6 +47,7 @@ export interface UserNotificationPreferenceDto {
   readonly notifyOnAssignment: boolean;
   readonly notifyOnComment: boolean;
   readonly notifyOnDueSoon: boolean;
+  readonly notifyOnOverdue?: boolean;
   readonly notifyOnBoardShare: boolean;
   readonly notifyOnAutomation: boolean;
   readonly enableWebPush: boolean;

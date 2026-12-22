@@ -16,6 +16,8 @@ public sealed class UserNotificationPreference : IAuditable
 
     public bool NotifyOnDueSoon { get; set; } = true;
 
+    public bool NotifyOnOverdue { get; set; } = true;
+
     public bool NotifyOnDueToday { get; set; } = true;
 
     public string? DueTodayReminderTime { get; set; } = "08:00";

@@ -437,7 +437,7 @@ public sealed class CustomFieldService(
         return cleaned;
     }
 
-    private static (
+    internal static (
         string? TextValue,
         decimal? NumberValue,
         DateTimeOffset? DateValue,

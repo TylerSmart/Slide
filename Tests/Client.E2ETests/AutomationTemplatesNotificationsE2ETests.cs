@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
@@ -214,7 +215,18 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
         var prefsPanel = accountDialog.GetByTestId("notification-preferences-panel");
         await Expect(prefsPanel).ToBeVisibleAsync();
 
-        await prefsPanel.GetByTestId("pref-mention-toggle").ClickAsync();
+        var dueSoonSwitch = prefsPanel.GetByTestId("pref-due-toggle").GetByRole(AriaRole.Switch);
+        var overdueSwitch = prefsPanel
+            .GetByTestId("pref-overdue-toggle")
+            .GetByRole(AriaRole.Switch);
+        await Expect(dueSoonSwitch).ToBeCheckedAsync();
+        await Expect(overdueSwitch).ToBeCheckedAsync();
+
+        await prefsPanel.GetByTestId("pref-mention-toggle").GetByRole(AriaRole.Switch).ClickAsync();
+        await overdueSwitch.ClickAsync();
+        await Expect(dueSoonSwitch).ToBeCheckedAsync();
+        await Expect(overdueSwitch).Not.ToBeCheckedAsync();
+
         await prefsPanel.GetByTestId("save-notification-prefs-btn").ClickAsync();
         await Expect(
                 bobPage
@@ -223,6 +235,18 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             )
             .ToBeVisibleAsync();
 
+        await accountDialog.Locator("button[aria-label='Close account settings']").ClickAsync();
+        await Expect(accountDialog).Not.ToBeVisibleAsync();
+
+        // Reopen Account Settings -> Notifications and verify independent toggles persisted
+        await bobPage.Locator("button.user-profile-btn").ClickAsync();
+        await bobPage.GetByTestId("notifications-menu-item").ClickAsync();
+        await Expect(accountDialog).ToBeVisibleAsync();
+        await Expect(prefsPanel).ToBeVisibleAsync();
+        await Expect(prefsPanel.GetByTestId("pref-due-toggle").GetByRole(AriaRole.Switch))
+            .ToBeCheckedAsync();
+        await Expect(prefsPanel.GetByTestId("pref-overdue-toggle").GetByRole(AriaRole.Switch))
+            .Not.ToBeCheckedAsync();
         await accountDialog.Locator("button[aria-label='Close account settings']").ClickAsync();
         await Expect(accountDialog).Not.ToBeVisibleAsync();
 
@@ -236,6 +260,158 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             1,
             overflow,
             $"Mobile shell overflowed at 360px width: {overflow}px."
+        );
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task CardRecurrence_ImmediateToggleWorksForAfterCompletionAndFixedSchedule_WithDistinctDueDates()
+    {
+        await RegisterAndLoginAsync();
+
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
+        await Page.GetByTestId("new-from-template-btn").ClickAsync();
+        var picker = Page.Locator("app-board-template-picker-dialog");
+        await Expect(picker).ToBeVisibleAsync();
+        await picker.GetByTestId("template-option-household-chores").ClickAsync();
+        await picker.GetByTestId("template-board-title-input").FillAsync("Chore Timing Lab");
+        await picker.GetByTestId("template-board-prefix-input").FillAsync("CHTM");
+        await picker.GetByTestId("create-from-template-submit").ClickAsync();
+        await Expect(picker).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        var todoCol = Page.GetByTestId("kanban-column").First;
+        var doneCol = Page.GetByTestId("kanban-column").Filter(new() { HasText = "Done" });
+        var targetInitialDue = DateTime.Now.Date.AddDays(10);
+        var formattedInputDue = targetInitialDue.ToString("M/d/yyyy");
+
+        // Card A: Weekly, Fixed schedule, immediate ON, due today+10d -> next due today+17d
+        await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Fixed Schedule Chore");
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
+
+        // Confirm only 2 options in Requeue timing dropdown
+        await createDialog.GetByTestId("create-card-recurrence-mode-select").ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Option)).ToHaveCountAsync(2);
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("Fixed schedule") })
+            .ClickAsync();
+
+        var createImmediateSwitch = createDialog
+            .GetByTestId("create-card-recurrence-immediate-toggle")
+            .GetByRole(AriaRole.Switch);
+        await Expect(createImmediateSwitch).ToBeCheckedAsync();
+
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync(formattedInputDue);
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
+            .ToContainTextAsync("First occurrence");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Card B: Weekly, After completion, immediate ON, same due date today+10d -> next due today+7d
+        await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog
+            .GetByTestId("create-card-title-input")
+            .FillAsync("After Completion Chore");
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync(formattedInputDue);
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
+            .ToContainTextAsync("if completed today");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Move both cards to Done via status select inside drawer
+        async Task MoveCardToDoneAsync(string title)
+        {
+            var card = todoCol.GetByTestId("kanban-card").Filter(new() { HasText = title });
+            await Expect(card).ToBeVisibleAsync();
+            await card.Locator("a.card-title-link").ClickAsync();
+            var drawer = Page.GetByTestId("card-detail-drawer");
+            await Expect(drawer).ToBeVisibleAsync();
+            await drawer.GetByTestId("drawer-status-select").ClickAsync();
+            await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
+            await Expect(doneCol.GetByTestId("kanban-card").Filter(new() { HasText = title }))
+                .ToBeVisibleAsync();
+            await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+            await Expect(drawer).Not.ToBeVisibleAsync();
+        }
+
+        await MoveCardToDoneAsync("Fixed Schedule Chore");
+        await MoveCardToDoneAsync("After Completion Chore");
+
+        // Both spawned successor cards appear immediately in To Do with distinct due dates
+        await Expect(todoCol.GetByTestId("kanban-card")).ToHaveCountAsync(2);
+        var fixedDueLabel = targetInitialDue
+            .AddDays(7)
+            .ToString("MMM d", CultureInfo.InvariantCulture);
+        var afterDueLabel = DateTime
+            .UtcNow.Date.AddDays(7)
+            .ToString("MMM d", CultureInfo.InvariantCulture);
+        await Expect(
+                todoCol
+                    .GetByTestId("kanban-card")
+                    .Filter(new() { HasText = "Fixed Schedule Chore" })
+                    .GetByTestId("card-due-date-chip")
+            )
+            .ToContainTextAsync(fixedDueLabel);
+        await Expect(
+                todoCol
+                    .GetByTestId("kanban-card")
+                    .Filter(new() { HasText = "After Completion Chore" })
+                    .GetByTestId("card-due-date-chip")
+            )
+            .ToContainTextAsync(afterDueLabel);
+        await Expect(doneCol.GetByTestId("kanban-card")).ToHaveCountAsync(2);
+
+        // Open one spawned card, toggle immediate OFF, save, reopen, verify persisted + 360px layout
+        await todoCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Fixed Schedule Chore" })
+            .Locator("a.card-title-link")
+            .ClickAsync();
+        var detailDrawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(detailDrawer).ToBeVisibleAsync();
+        var drawerImmediateSwitch = detailDrawer
+            .GetByTestId("drawer-recurrence-immediate-toggle")
+            .GetByRole(AriaRole.Switch);
+        await Expect(drawerImmediateSwitch).ToBeCheckedAsync();
+        await drawerImmediateSwitch.ClickAsync();
+        await Expect(drawerImmediateSwitch).Not.ToBeCheckedAsync();
+        await detailDrawer.GetByTestId("save-card-btn").ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Saved CHTM-" })
+            )
+            .ToBeVisibleAsync();
+        await detailDrawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(detailDrawer).Not.ToBeVisibleAsync();
+
+        await Page.SetViewportSizeAsync(360, 740);
+        await todoCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Fixed Schedule Chore" })
+            .Locator("a.card-title-link")
+            .ClickAsync();
+        await Expect(detailDrawer).ToBeVisibleAsync();
+        await Expect(
+            detailDrawer
+                .GetByTestId("drawer-recurrence-immediate-toggle")
+                .GetByRole(AriaRole.Switch)
+        )
+            .Not.ToBeCheckedAsync();
+        var overflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            overflow,
+            $"Recurrence drawer overflowed at 360px width: {overflow}px."
         );
     }
 

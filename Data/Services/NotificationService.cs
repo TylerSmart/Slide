@@ -124,7 +124,8 @@ public sealed class NotificationService(
                 NotifyOnDueToday: true,
                 DueTodayReminderTime: DueTodayReminderTimeHelper.DefaultTime,
                 TimeZoneId: null,
-                DueTodayReminderTimes: [DueTodayReminderTimeHelper.DefaultTime]
+                DueTodayReminderTimes: [DueTodayReminderTimeHelper.DefaultTime],
+                NotifyOnOverdue: true
             )
             : MapPreferences(prefs);
     }
@@ -186,6 +187,7 @@ public sealed class NotificationService(
         prefs.NotifyOnAssignment = request.NotifyOnAssignment;
         prefs.NotifyOnComment = request.NotifyOnComment;
         prefs.NotifyOnDueSoon = request.NotifyOnDueSoon;
+        prefs.NotifyOnOverdue = request.NotifyOnOverdue;
         prefs.NotifyOnBoardShare = request.NotifyOnBoardShare;
         prefs.NotifyOnAutomation = request.NotifyOnAutomation;
         prefs.EnableWebPush = request.EnableWebPush;
@@ -331,7 +333,7 @@ public sealed class NotificationService(
             foreach (var recipientId in cardRecipients)
             {
                 prefsByUser.TryGetValue(recipientId, out var prefs);
-                if (prefs is { NotifyOnDueSoon: false })
+                if (prefs is { NotifyOnDueSoon: false, NotifyOnOverdue: false })
                 {
                     continue;
                 }
@@ -361,6 +363,11 @@ public sealed class NotificationService(
 
                 if (dueDay == localToday.AddDays(1))
                 {
+                    if (prefs is { NotifyOnDueSoon: false })
+                    {
+                        continue;
+                    }
+
                     type = NotificationType.DueSoon;
                     title = $"Due soon: {card.CardKey}";
                     body = $"{card.Title} is due tomorrow ({dateLabel}).";
@@ -369,6 +376,11 @@ public sealed class NotificationService(
                 }
                 else if (dueDay < localToday)
                 {
+                    if (prefs is { NotifyOnOverdue: false })
+                    {
+                        continue;
+                    }
+
                     type = NotificationType.Overdue;
                     title = $"Overdue card: {card.CardKey}";
                     body = $"{card.Title} was due on {dateLabel}.";
@@ -675,7 +687,8 @@ public sealed class NotificationService(
             NotificationType.Mentioned => prefs.NotifyOnMention,
             NotificationType.CardAssigned => prefs.NotifyOnAssignment,
             NotificationType.CommentAdded => prefs.NotifyOnComment,
-            NotificationType.DueSoon or NotificationType.Overdue => prefs.NotifyOnDueSoon,
+            NotificationType.DueSoon => prefs.NotifyOnDueSoon,
+            NotificationType.Overdue => prefs.NotifyOnOverdue,
             NotificationType.DueToday => prefs.NotifyOnDueToday,
             NotificationType.BoardShared => prefs.NotifyOnBoardShare,
             NotificationType.AutomationTriggered => prefs.NotifyOnAutomation,
@@ -728,7 +741,8 @@ public sealed class NotificationService(
             p.NotifyOnDueToday,
             times[0],
             p.TimeZoneId,
-            times
+            times,
+            p.NotifyOnOverdue
         );
     }
 }

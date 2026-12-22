@@ -132,6 +132,11 @@ import {
 } from '../board-calendar-view/board-calendar-view.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
 import {
+  BulkEditDialogComponent,
+  BulkEditDialogData,
+  BulkEditDialogResult,
+} from '../bulk-edit-dialog/bulk-edit-dialog.component';
+import {
   BoardHierarchyViewComponent,
   TreeCreateItemEvent,
   TreeReparentEvent,
@@ -1830,16 +1835,21 @@ export class BoardWorkspaceComponent implements OnInit {
     const cadence = formatRecurrenceCadence(
       card.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
       card.recurrenceIntervalDays,
+      card.recurrenceIntervalUnit,
+      card.recurrenceIntervalValue,
+      card.recurrenceDaysOfWeek,
+      card.recurrenceDayOfMonth,
     );
     if (!cadence) {
       return '';
     }
-    const modeText =
-      card.recurrenceMode === CardRecurrenceModes.ImmediateOnCompletion
-        ? 'Creates next card on Done'
-        : card.recurrenceMode === CardRecurrenceModes.FixedSchedule
-          ? 'Fixed calendar schedule'
-          : 'Requeues after Done';
+    const modeText = card.recurrenceRequeueImmediately
+      ? card.recurrenceMode === CardRecurrenceModes.FixedSchedule
+        ? 'Fixed schedule · Creates next card on Done'
+        : 'After completion · Creates next card on Done'
+      : card.recurrenceMode === CardRecurrenceModes.FixedSchedule
+        ? 'Fixed calendar schedule'
+        : 'Requeues after Done';
     const countdown = formatRequeueCountdown(card.nextRequeueAt);
     if (countdown) {
       return `${cadence} (${modeText}) · Next requeue ${countdown}`;
@@ -2952,6 +2962,43 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
+  protected openBulkEditDialog(): void {
+    const current = this.board();
+    const selectedIds = this.selectedCardIds();
+    if (!current || !this.canEdit() || selectedIds.size === 0 || this.bulkBusy()) {
+      return;
+    }
+
+    const selectedCards = current.cards.filter((c) => selectedIds.has(c.id) && !c.isArchived);
+    if (selectedCards.length === 0) {
+      return;
+    }
+
+    const ref = this.dialog.open<
+      BulkEditDialogComponent,
+      BulkEditDialogData,
+      BulkEditDialogResult | undefined
+    >(BulkEditDialogComponent, {
+      width: '680px',
+      maxWidth: '95vw',
+      maxHeight: '90vh',
+      data: {
+        board: current,
+        cards: selectedCards,
+      },
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result) {
+        this.clearSelection();
+        this.loadBoard(current.id, this.loadedCardKey, true);
+        this.snackBar.open(`Updated ${result.affectedCount} card(s)`, 'Close', {
+          duration: 2500,
+        });
+      }
+    });
+  }
+
   protected runBulkArchive(): void {
     this.executeBulkAction({
       cardIds: Array.from(this.selectedCardIds()),
@@ -3784,7 +3831,12 @@ export class BoardWorkspaceComponent implements OnInit {
     return {
       recurrenceFrequency: detail.recurrenceFrequency ?? CardRecurrenceFrequencies.None,
       recurrenceIntervalDays: detail.recurrenceIntervalDays ?? 7,
+      recurrenceIntervalUnit: detail.recurrenceIntervalUnit ?? 0,
+      recurrenceIntervalValue: detail.recurrenceIntervalValue ?? 1,
+      recurrenceDaysOfWeek: detail.recurrenceDaysOfWeek ?? 0,
+      recurrenceDayOfMonth: detail.recurrenceDayOfMonth ?? null,
       recurrenceMode: detail.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
+      recurrenceRequeueImmediately: detail.recurrenceRequeueImmediately ?? false,
       recurrenceTargetColumnId: detail.recurrenceTargetColumnId ?? null,
       recurrenceResetChecklists: detail.recurrenceResetChecklists ?? true,
     };
