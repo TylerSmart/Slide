@@ -336,6 +336,13 @@ public sealed class TemplateService(
             trimmedTitle
         );
 
+        var timeZoneId = await KanbanAccessHelper.ResolveInitialBoardTimeZoneIdAsync(
+            dbContext,
+            userId,
+            request.TimeZoneId,
+            cancellationToken
+        );
+
         var board = new Board
         {
             Id = Guid.NewGuid(),
@@ -350,6 +357,7 @@ public sealed class TemplateService(
             FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(
                 template.FeatureSettings
             ),
+            TimeZoneId = timeZoneId,
             OwnerId = userId,
         };
 

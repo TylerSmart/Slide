@@ -49,6 +49,7 @@ import {
   normalizeBoardSortDirection,
   normalizeBoardSortField,
 } from '../../../core/utils/board-sort';
+import { buildTimeZoneOptions, detectBrowserTimeZone } from '../../../core/utils/timezone';
 
 type BooleanBoardFeatureKey = Exclude<
   keyof BoardFeatureSettingsDto,
@@ -124,6 +125,8 @@ export class BoardDialogComponent {
   protected readonly newResolutionOption = signal('');
   protected readonly initialColumnLimitOptions = INITIAL_COLUMN_CARD_LIMIT_OPTIONS;
   protected readonly doneCardRetentionOptions = DONE_CARD_RETENTION_OPTIONS;
+  protected readonly detectedTimeZone = detectBrowserTimeZone();
+  protected readonly timeZoneOptions = buildTimeZoneOptions(this.data?.board?.timeZoneId);
 
   protected readonly backgroundTypes: readonly { value: BoardBackgroundType; label: string }[] = [
     { value: BoardBackgroundTypes.Default, label: 'Default Material Surface' },
@@ -184,6 +187,10 @@ export class BoardDialogComponent {
     backgroundValue: [this.data?.board?.backgroundValue ?? '', [Validators.maxLength(500)]],
     defaultCardDensity: [this.data?.board?.defaultCardDensity ?? CardDensities.Comfortable],
     folderId: [this.data?.board?.folderId ?? this.data?.defaultFolderId ?? ''],
+    timeZoneId: [
+      this.data?.board ? (this.data.board.timeZoneId ?? '') : this.detectedTimeZone,
+      [Validators.maxLength(100)],
+    ],
   });
 
   protected applyFeaturePreset(preset: 'full' | 'simple' | 'chores'): void {
@@ -413,6 +420,7 @@ export class BoardDialogComponent {
           backgroundValue,
           defaultCardDensity: raw.defaultCardDensity,
           featureSettings: features,
+          timeZoneId: raw.timeZoneId.trim(),
         })
         .subscribe({
           next: (updated) => {
@@ -440,6 +448,7 @@ export class BoardDialogComponent {
         folderId: raw.folderId || null,
         createDefaultColumns: true,
         featureSettings: features,
+        timeZoneId: raw.timeZoneId.trim() || null,
       })
       .subscribe({
         next: (created) => {

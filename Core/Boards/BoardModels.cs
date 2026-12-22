@@ -65,7 +65,8 @@ public sealed record BoardSummaryDto(
     BoardFeatureSettingsDto? FeatureSettings = null,
     int DueTodayCardCount = 0,
     IReadOnlyList<BoardDueCardPreviewDto>? OverdueCards = null,
-    IReadOnlyList<BoardDueCardPreviewDto>? DueTodayCards = null
+    IReadOnlyList<BoardDueCardPreviewDto>? DueTodayCards = null,
+    string? TimeZoneId = null
 );
 
 public sealed record BoardColumnDto(
@@ -130,7 +131,8 @@ public sealed record BoardDetailDto(
     IReadOnlyList<ProjectBoardDto>? ProjectBoards = null,
     BoardFeatureSettingsDto? FeatureSettings = null,
     IReadOnlyDictionary<Guid, int>? ColumnCardCounts = null,
-    IReadOnlyDictionary<Guid, int>? HiddenDoneColumnCardCounts = null
+    IReadOnlyDictionary<Guid, int>? HiddenDoneColumnCardCounts = null,
+    string? TimeZoneId = null
 );
 
 public sealed record FocusCardPreviewDto(
@@ -163,7 +165,8 @@ public sealed record CreateBoardRequest(
     CardDensity DefaultCardDensity = CardDensity.Comfortable,
     Guid? FolderId = null,
     bool CreateDefaultColumns = true,
-    BoardFeatureSettingsDto? FeatureSettings = null
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    [MaxLength(100)] string? TimeZoneId = null
 );
 
 public sealed record UpdateBoardRequest(
@@ -175,7 +178,8 @@ public sealed record UpdateBoardRequest(
     BoardBackgroundType BackgroundType = BoardBackgroundType.Default,
     [MaxLength(500)] string? BackgroundValue = null,
     CardDensity DefaultCardDensity = CardDensity.Comfortable,
-    BoardFeatureSettingsDto? FeatureSettings = null
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    [MaxLength(100)] string? TimeZoneId = null
 );
 
 public sealed record UpdateBoardMembershipPreferencesRequest(

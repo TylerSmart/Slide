@@ -241,10 +241,72 @@ public static class CardRecurrenceHelper
         return AdvanceOccurrencePast(schedule, explicitAnchorDate.Value, strictlyAfter);
     }
 
+    public static TimeZoneInfo ResolveTimeZone(
+        string? boardTimeZoneId,
+        string? fallbackTimeZoneId = null
+    )
+    {
+        if (TryResolveTimeZone(boardTimeZoneId, out var boardTz))
+        {
+            return boardTz;
+        }
+
+        if (TryResolveTimeZone(fallbackTimeZoneId, out var fallbackTz))
+        {
+            return fallbackTz;
+        }
+
+        return TimeZoneInfo.Utc;
+    }
+
+    private static bool TryResolveTimeZone(string? timeZoneId, out TimeZoneInfo timeZone)
+    {
+        if (
+            !string.IsNullOrWhiteSpace(timeZoneId)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId.Trim(), out var resolved)
+        )
+        {
+            timeZone = resolved;
+            return true;
+        }
+
+        timeZone = TimeZoneInfo.Utc;
+        return false;
+    }
+
+    public static DateTimeOffset ToStartOfDayUtc(DateOnly date, TimeZoneInfo? timeZone = null)
+    {
+        var tz = timeZone ?? TimeZoneInfo.Utc;
+        var localMidnight = new DateTime(
+            date.Year,
+            date.Month,
+            date.Day,
+            0,
+            0,
+            0,
+            DateTimeKind.Unspecified
+        );
+        if (tz.IsInvalidTime(localMidnight))
+        {
+            localMidnight = localMidnight.AddHours(1);
+            while (tz.IsInvalidTime(localMidnight) && localMidnight.Hour < 6)
+            {
+                localMidnight = localMidnight.AddHours(1);
+            }
+        }
+
+        var utc = TimeZoneInfo.ConvertTimeToUtc(localMidnight, tz);
+        return new DateTimeOffset(utc, TimeSpan.Zero);
+    }
+
+    private static DateOnly ToLocalDate(DateTimeOffset instant, TimeZoneInfo tz) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, tz).DateTime);
+
     public static DateTimeOffset? CalculateNextRequeueAt(
         CardRecurrenceFrequency frequency,
         int intervalDays,
-        DateTimeOffset from
+        DateTimeOffset from,
+        TimeZoneInfo? timeZone = null
     ) =>
         CalculateNextRequeueAt(
             frequency,
@@ -255,7 +317,8 @@ public static class CardRecurrenceHelper
             null,
             from,
             explicitAnchor: null,
-            mode: CardRecurrenceMode.AfterCompletion
+            mode: CardRecurrenceMode.AfterCompletion,
+            timeZone: timeZone
         );
 
     public static DateTimeOffset? CalculateNextRequeueAt(
@@ -267,7 +330,8 @@ public static class CardRecurrenceHelper
         int? dayOfMonth,
         DateTimeOffset from,
         DateTimeOffset? explicitAnchor = null,
-        CardRecurrenceMode mode = CardRecurrenceMode.FixedSchedule
+        CardRecurrenceMode mode = CardRecurrenceMode.FixedSchedule,
+        TimeZoneInfo? timeZone = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -275,6 +339,7 @@ public static class CardRecurrenceHelper
             return null;
         }
 
+        var tz = timeZone ?? TimeZoneInfo.Utc;
         var schedule = NormalizeSchedule(
             frequency,
             legacyIntervalDays,
@@ -283,28 +348,20 @@ public static class CardRecurrenceHelper
             daysOfWeekMask,
             dayOfMonth
         );
-        var fromDate = DateOnly.FromDateTime(from.UtcDateTime);
+        var fromDate = ToLocalDate(from, tz);
         var anchorDate = explicitAnchor.HasValue
             ? DateOnly.FromDateTime(explicitAnchor.Value.UtcDateTime)
             : (DateOnly?)null;
         var nextDate = CalculateNextOccurrenceAfter(schedule, mode, anchorDate, fromDate);
-        var utcTime = from.UtcDateTime.TimeOfDay;
-        return new DateTimeOffset(
-            nextDate.Year,
-            nextDate.Month,
-            nextDate.Day,
-            utcTime.Hours,
-            utcTime.Minutes,
-            utcTime.Seconds,
-            TimeSpan.Zero
-        );
+        return ToStartOfDayUtc(nextDate, tz);
     }
 
     public static DateTimeOffset? AdvanceSchedulePast(
         CardRecurrenceFrequency frequency,
         int intervalDays,
         DateTimeOffset anchor,
-        DateTimeOffset now
+        DateTimeOffset now,
+        TimeZoneInfo? timeZone = null
     ) =>
         AdvanceSchedulePast(
             frequency,
@@ -314,7 +371,8 @@ public static class CardRecurrenceHelper
             0,
             null,
             anchor,
-            now
+            now,
+            timeZone
         );
 
     public static DateTimeOffset? AdvanceSchedulePast(
@@ -325,7 +383,8 @@ public static class CardRecurrenceHelper
         int daysOfWeekMask,
         int? dayOfMonth,
         DateTimeOffset anchor,
-        DateTimeOffset now
+        DateTimeOffset now,
+        TimeZoneInfo? timeZone = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -333,6 +392,7 @@ public static class CardRecurrenceHelper
             return null;
         }
 
+        var tz = timeZone ?? TimeZoneInfo.Utc;
         var schedule = NormalizeSchedule(
             frequency,
             legacyIntervalDays,
@@ -341,29 +401,23 @@ public static class CardRecurrenceHelper
             daysOfWeekMask,
             dayOfMonth
         );
-        var anchorDate = DateOnly.FromDateTime(anchor.UtcDateTime);
-        var nowDate = DateOnly.FromDateTime(now.UtcDateTime);
+        var anchorDate = ToLocalDate(anchor, tz);
+        var nowDate = ToLocalDate(now, tz);
         var strictlyAfter = anchorDate > nowDate ? anchorDate : nowDate;
         var nextDate = AdvanceOccurrencePast(schedule, anchorDate, strictlyAfter);
-        var utcTime = anchor.UtcDateTime.TimeOfDay;
-        return new DateTimeOffset(
-            nextDate.Year,
-            nextDate.Month,
-            nextDate.Day,
-            utcTime.Hours,
-            utcTime.Minutes,
-            utcTime.Seconds,
-            TimeSpan.Zero
-        );
+        return ToStartOfDayUtc(nextDate, tz);
     }
 
-    public static DateTimeOffset CalculateRequeuedDueDate(DateTimeOffset requeuedAt) =>
-        ToMiddayUtc(DateOnly.FromDateTime(requeuedAt.UtcDateTime));
+    public static DateTimeOffset CalculateRequeuedDueDate(
+        DateTimeOffset requeuedAt,
+        TimeZoneInfo? timeZone = null
+    ) => ToMiddayUtc(ToLocalDate(requeuedAt, timeZone ?? TimeZoneInfo.Utc));
 
     public static DateTimeOffset CalculateAdvanceDueDate(
         CardRecurrenceFrequency frequency,
         int intervalDays,
-        DateTimeOffset completedAt
+        DateTimeOffset completedAt,
+        TimeZoneInfo? timeZone = null
     ) =>
         CalculateAdvanceDueDate(
             frequency,
@@ -374,7 +428,8 @@ public static class CardRecurrenceHelper
             null,
             completedAt,
             mode: CardRecurrenceMode.AfterCompletion,
-            explicitDueDate: null
+            explicitDueDate: null,
+            timeZone: timeZone
         );
 
     public static DateTimeOffset CalculateAdvanceDueDate(
@@ -386,23 +441,31 @@ public static class CardRecurrenceHelper
         int? dayOfMonth,
         DateTimeOffset completedAt,
         CardRecurrenceMode mode = CardRecurrenceMode.AfterCompletion,
-        DateTimeOffset? explicitDueDate = null
+        DateTimeOffset? explicitDueDate = null,
+        TimeZoneInfo? timeZone = null
     )
     {
-        var anchor = mode == CardRecurrenceMode.FixedSchedule ? explicitDueDate : null;
-        var targetInstant =
-            CalculateNextRequeueAt(
-                frequency,
-                legacyIntervalDays,
-                unit,
-                intervalValue,
-                daysOfWeekMask,
-                dayOfMonth,
-                completedAt,
-                anchor,
-                mode
-            ) ?? completedAt;
-        return CalculateRequeuedDueDate(targetInstant);
+        var tz = timeZone ?? TimeZoneInfo.Utc;
+        if (frequency == CardRecurrenceFrequency.None)
+        {
+            return CalculateRequeuedDueDate(completedAt, tz);
+        }
+
+        var schedule = NormalizeSchedule(
+            frequency,
+            legacyIntervalDays,
+            unit,
+            intervalValue,
+            daysOfWeekMask,
+            dayOfMonth
+        );
+        var fromDate = ToLocalDate(completedAt, tz);
+        var anchorDate =
+            mode == CardRecurrenceMode.FixedSchedule && explicitDueDate.HasValue
+                ? DateOnly.FromDateTime(explicitDueDate.Value.UtcDateTime)
+                : (DateOnly?)null;
+        var nextDate = CalculateNextOccurrenceAfter(schedule, mode, anchorDate, fromDate);
+        return ToMiddayUtc(nextDate);
     }
 
     public static string FormatCadenceLabel(CardRecurrenceFrequency frequency, int intervalDays) =>

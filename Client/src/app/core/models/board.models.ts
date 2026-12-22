@@ -266,6 +266,7 @@ export interface BoardSummaryDto {
   readonly subBoardCount?: number;
   readonly updatedAt: string;
   readonly featureSettings?: BoardFeatureSettingsDto | null;
+  readonly timeZoneId?: string | null;
 }
 
 export interface BoardColumnDto {
@@ -390,6 +391,7 @@ export interface BoardDetailDto {
   readonly featureSettings?: BoardFeatureSettingsDto | null;
   readonly columnCardCounts?: Readonly<Record<string, number>> | null;
   readonly hiddenDoneColumnCardCounts?: Readonly<Record<string, number>> | null;
+  readonly timeZoneId?: string | null;
 }
 
 export interface WorkItemTypeDto {
@@ -502,6 +504,7 @@ export interface CreateBoardRequest {
   readonly folderId?: string | null;
   readonly createDefaultColumns?: boolean;
   readonly featureSettings?: BoardFeatureSettingsDto | null;
+  readonly timeZoneId?: string | null;
 }
 
 export interface UpdateBoardRequest {
@@ -514,6 +517,7 @@ export interface UpdateBoardRequest {
   readonly backgroundValue?: string | null;
   readonly defaultCardDensity?: CardDensity;
   readonly featureSettings?: BoardFeatureSettingsDto | null;
+  readonly timeZoneId?: string | null;
 }
 
 export interface UpdateBoardMembershipPreferencesRequest {

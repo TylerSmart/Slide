@@ -21,6 +21,7 @@ public sealed class BoardConfiguration : IEntityTypeConfiguration<Board>
         builder.Property(b => b.AccentColor).IsRequired().HasMaxLength(32);
         builder.Property(b => b.BackgroundValue).HasMaxLength(500);
         builder.Property(b => b.FeatureSettingsJson).HasMaxLength(4000);
+        builder.Property(b => b.TimeZoneId).HasMaxLength(100);
         builder.Property(b => b.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(b => b.ModifiedBy).IsRequired().HasMaxLength(256);
 

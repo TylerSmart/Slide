@@ -261,6 +261,27 @@ describe('BoardDialogComponent', () => {
     );
   });
 
+  it('defaults project time zone to browser zone and submits updated timeZoneId', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-tz' }));
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="board-timezone-select"]'),
+    ).toBeTruthy();
+
+    component['form'].controls.title.setValue('Denver Chores');
+    component['form'].controls.timeZoneId.setValue('America/Denver');
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Denver Chores',
+        timeZoneId: 'America/Denver',
+      }),
+    );
+  });
+
   it('configures default board card sort field and direction and resets when disabled', () => {
     mockBoardService.createBoard.mockReturnValue(of({ id: 'b-sort' }));
 

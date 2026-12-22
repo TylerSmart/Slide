@@ -599,6 +599,11 @@ public sealed class CardService(
             request.RecurrenceDaysOfWeek,
             request.RecurrenceDayOfMonth
         );
+        var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+            dbContext,
+            board,
+            cancellationToken
+        );
         var initialNextRequeueAt =
             request.RecurrenceFrequency == CardRecurrenceFrequency.None
             || request.RecurrenceRequeueImmediately
@@ -616,7 +621,8 @@ public sealed class CardService(
                                     recurrenceSchedule.DayOfMonth,
                                     now,
                                     explicitAnchor: null,
-                                    mode: CardRecurrenceMode.AfterCompletion
+                                    mode: CardRecurrenceMode.AfterCompletion,
+                                    timeZone: boardTimeZone
                                 )
                                 : null
                         )
@@ -629,7 +635,8 @@ public sealed class CardService(
                             recurrenceSchedule.DayOfMonth,
                             now,
                             request.DueDate,
-                            CardRecurrenceMode.FixedSchedule
+                            CardRecurrenceMode.FixedSchedule,
+                            boardTimeZone
                         )
                 );
 
@@ -790,7 +797,7 @@ public sealed class CardService(
             );
         }
 
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -912,6 +919,11 @@ public sealed class CardService(
             || (!alreadyRequeuedInDone && (dueDateChanged || !card.NextRequeueAt.HasValue))
         )
         {
+            var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                board,
+                cancellationToken
+            );
             card.NextRequeueAt =
                 card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
                     ? (
@@ -925,7 +937,8 @@ public sealed class CardService(
                                 card.RecurrenceDayOfMonth,
                                 card.CompletedAt ?? now,
                                 explicitAnchor: null,
-                                mode: CardRecurrenceMode.AfterCompletion
+                                mode: CardRecurrenceMode.AfterCompletion,
+                                timeZone: boardTimeZone
                             )
                             : null
                     )
@@ -938,7 +951,8 @@ public sealed class CardService(
                         card.RecurrenceDayOfMonth,
                         now,
                         card.DueDate,
-                        CardRecurrenceMode.FixedSchedule
+                        CardRecurrenceMode.FixedSchedule,
+                        boardTimeZone
                     );
         }
 
@@ -1416,7 +1430,7 @@ public sealed class CardService(
         CancellationToken cancellationToken = default
     )
     {
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -1629,7 +1643,18 @@ public sealed class CardService(
 
         if (columnChanged)
         {
-            ApplyCardMoveRecurrenceState(card, sourceColumn.Stage, targetColumn.Stage, now);
+            var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                board,
+                cancellationToken
+            );
+            ApplyCardMoveRecurrenceState(
+                card,
+                sourceColumn.Stage,
+                targetColumn.Stage,
+                now,
+                boardTimeZone
+            );
         }
 
         if (columnChanged || swimlaneChanged)
@@ -2868,7 +2893,7 @@ public sealed class CardService(
             );
         }
 
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -3065,11 +3090,17 @@ public sealed class CardService(
 
                     if (columnChanged)
                     {
+                        var bulkTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                            dbContext,
+                            board,
+                            cancellationToken
+                        );
                         ApplyCardMoveRecurrenceState(
                             card,
                             sourceColumn.Stage,
                             targetColumn.Stage,
-                            now
+                            now,
+                            bulkTimeZone
                         );
                     }
 
@@ -3180,6 +3211,11 @@ public sealed class CardService(
                     }
                 }
 
+                var bulkDueTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                    dbContext,
+                    board,
+                    cancellationToken
+                );
                 foreach (var card in cards)
                 {
                     var oldDueDate = card.DueDate;
@@ -3208,7 +3244,8 @@ public sealed class CardService(
                             card.RecurrenceDayOfMonth,
                             now,
                             card.DueDate,
-                            CardRecurrenceMode.FixedSchedule
+                            CardRecurrenceMode.FixedSchedule,
+                            bulkDueTimeZone
                         );
                     }
 
@@ -3620,7 +3657,7 @@ public sealed class CardService(
             );
         }
 
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -4376,6 +4413,11 @@ public sealed class CardService(
                     || (!alreadyRequeuedInDone && (dueDateChanged || !card.NextRequeueAt.HasValue))
                 )
                 {
+                    var bulkEditTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                        dbContext,
+                        board,
+                        cancellationToken
+                    );
                     card.NextRequeueAt =
                         card.RecurrenceMode == CardRecurrenceMode.AfterCompletion
                             ? (
@@ -4389,7 +4431,8 @@ public sealed class CardService(
                                         card.RecurrenceDayOfMonth,
                                         card.CompletedAt ?? now,
                                         explicitAnchor: null,
-                                        mode: CardRecurrenceMode.AfterCompletion
+                                        mode: CardRecurrenceMode.AfterCompletion,
+                                        timeZone: bulkEditTimeZone
                                     )
                                     : null
                             )
@@ -4402,7 +4445,8 @@ public sealed class CardService(
                                 card.RecurrenceDayOfMonth,
                                 now,
                                 card.DueDate,
-                                CardRecurrenceMode.FixedSchedule
+                                CardRecurrenceMode.FixedSchedule,
+                                bulkEditTimeZone
                             );
                 }
 
@@ -4461,6 +4505,11 @@ public sealed class CardService(
                 && !alreadyRequeuedInDone
             )
             {
+                var bulkEditDueTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                    dbContext,
+                    board,
+                    cancellationToken
+                );
                 card.NextRequeueAt = CardRecurrenceHelper.CalculateNextRequeueAt(
                     card.RecurrenceFrequency,
                     card.RecurrenceIntervalDays,
@@ -4470,7 +4519,8 @@ public sealed class CardService(
                     card.RecurrenceDayOfMonth,
                     now,
                     card.DueDate,
-                    CardRecurrenceMode.FixedSchedule
+                    CardRecurrenceMode.FixedSchedule,
+                    bulkEditDueTimeZone
                 );
             }
 
@@ -4495,7 +4545,18 @@ public sealed class CardService(
                 card.CompletedAt =
                     targetColumn.Stage == ColumnStage.Done ? (card.CompletedAt ?? now) : null;
 
-                ApplyCardMoveRecurrenceState(card, sourceColumn.Stage, targetColumn.Stage, now);
+                var bulkEditMoveTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                    dbContext,
+                    board,
+                    cancellationToken
+                );
+                ApplyCardMoveRecurrenceState(
+                    card,
+                    sourceColumn.Stage,
+                    targetColumn.Stage,
+                    now,
+                    bulkEditMoveTimeZone
+                );
 
                 var enteredDone =
                     sourceColumn.Stage != ColumnStage.Done
@@ -4711,9 +4772,26 @@ public sealed class CardService(
             .OrderBy(c => c.NextRequeueAt)
             .ToListAsync(cancellationToken);
 
+        var ownerIds = dueCards
+            .Where(c => string.IsNullOrWhiteSpace(c.Board.TimeZoneId))
+            .Select(c => c.Board.OwnerId)
+            .Distinct()
+            .ToList();
+        var ownerTimeZones =
+            ownerIds.Count == 0
+                ? new Dictionary<Guid, string?>()
+                : await dbContext
+                    .UserNotificationPreferences.AsNoTracking()
+                    .Where(p => ownerIds.Contains(p.UserId))
+                    .ToDictionaryAsync(p => p.UserId, p => p.TimeZoneId, cancellationToken);
+
         var requeuedCount = 0;
         foreach (var card in dueCards)
         {
+            var boardTimeZone = CardRecurrenceHelper.ResolveTimeZone(
+                card.Board.TimeZoneId,
+                ownerTimeZones.GetValueOrDefault(card.Board.OwnerId)
+            );
             if (card.Column.Stage == ColumnStage.Done)
             {
                 var targetColumn = ResolveRequeueTargetColumn(
@@ -4734,7 +4812,8 @@ public sealed class CardService(
                                 card.RecurrenceDaysOfWeek,
                                 card.RecurrenceDayOfMonth,
                                 card.NextRequeueAt ?? now,
-                                now
+                                now,
+                                boardTimeZone
                             )
                             : null;
                     await dbContext.SaveChangesAsync(cancellationToken);
@@ -4748,7 +4827,8 @@ public sealed class CardService(
                     now,
                     resetDueFixedToNextSlot: true,
                     isAutomatic: true,
-                    cancellationToken
+                    cancellationToken,
+                    boardTimeZone
                 );
                 requeuedCount++;
             }
@@ -4764,7 +4844,8 @@ public sealed class CardService(
                             card.RecurrenceDaysOfWeek,
                             card.RecurrenceDayOfMonth,
                             card.NextRequeueAt ?? now,
-                            now
+                            now,
+                            boardTimeZone
                         )
                         : null;
                 await dbContext.SaveChangesAsync(cancellationToken);
@@ -4781,9 +4862,17 @@ public sealed class CardService(
         DateTimeOffset now,
         bool resetDueFixedToNextSlot,
         bool isAutomatic,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        TimeZoneInfo? boardTimeZoneOverride = null
     )
     {
+        var boardTimeZone =
+            boardTimeZoneOverride
+            ?? await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                card.Board,
+                cancellationToken
+            );
         var sourceColumn = card.Column;
         var position = await KanbanAccessHelper.NextCardPositionInColumnAsync(
             dbContext,
@@ -4816,7 +4905,8 @@ public sealed class CardService(
                         card.RecurrenceDaysOfWeek,
                         card.RecurrenceDayOfMonth,
                         card.NextRequeueAt ?? card.DueDate ?? now,
-                        now
+                        now,
+                        boardTimeZone
                     )
                     : card.NextRequeueAt;
         }
@@ -4833,9 +4923,10 @@ public sealed class CardService(
                     card.RecurrenceDayOfMonth,
                     now,
                     card.RecurrenceMode,
-                    card.DueDate
+                    card.DueDate,
+                    boardTimeZone
                 )
-                : CardRecurrenceHelper.CalculateRequeuedDueDate(now);
+                : CardRecurrenceHelper.CalculateRequeuedDueDate(now, boardTimeZone);
 
         var newCard = new Card
         {
@@ -5086,7 +5177,8 @@ public sealed class CardService(
         Card card,
         ColumnStage fromStage,
         ColumnStage toStage,
-        DateTimeOffset now
+        DateTimeOffset now,
+        TimeZoneInfo timeZone
     )
     {
         if (
@@ -5111,7 +5203,8 @@ public sealed class CardService(
                     card.RecurrenceDayOfMonth,
                     now,
                     explicitAnchor: null,
-                    mode: CardRecurrenceMode.AfterCompletion
+                    mode: CardRecurrenceMode.AfterCompletion,
+                    timeZone: timeZone
                 );
             }
             else if (!card.NextRequeueAt.HasValue || card.NextRequeueAt.Value <= now)
@@ -5124,7 +5217,8 @@ public sealed class CardService(
                     card.RecurrenceDaysOfWeek,
                     card.RecurrenceDayOfMonth,
                     card.NextRequeueAt ?? card.DueDate ?? now,
-                    now
+                    now,
+                    timeZone
                 );
             }
         }
@@ -5145,7 +5239,8 @@ public sealed class CardService(
                     card.RecurrenceDayOfMonth,
                     now,
                     card.DueDate,
-                    CardRecurrenceMode.FixedSchedule
+                    CardRecurrenceMode.FixedSchedule,
+                    timeZone
                 );
             }
         }

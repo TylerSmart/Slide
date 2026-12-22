@@ -305,6 +305,23 @@
             class="grow-field compact-mat-field"
             subscriptSizing="dynamic"
           >
+            <mat-label>Project time zone</mat-label>
+            <mat-select formControlName="timeZoneId" data-testid="board-timezone-select">
+              <mat-option value="">Use owner default (UTC fallback)</mat-option>
+              @for (tz of timeZoneOptions; track tz) {
+                <mat-option [value]="tz">{{ tz }}</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Scheduled recurring cards requeue at 12:00 AM in this time zone.</mat-hint>
+          </mat-form-field>
+        </div>
+
+        <div class="column-limit-row">
+          <mat-form-field
+            appearance="outline"
+            class="grow-field compact-mat-field"
+            subscriptSizing="dynamic"
+          >
             <mat-label>Backlog &amp; Done initial card limit</mat-label>
             <mat-select
               [value]="currentInitialColumnLimit()"

@@ -20,6 +20,7 @@ import { apiErrorMessage } from '../../../core/api/api-error';
 import type { BoardDetailDto, BoardFolderDto } from '../../../core/models/board.models';
 import type { BoardTemplateDto } from '../../../core/models/template.models';
 import { TemplateService } from '../../../core/services/template/template.service';
+import { detectBrowserTimeZone } from '../../../core/utils/timezone';
 
 export interface BoardTemplatePickerDialogData {
   readonly folders?: readonly BoardFolderDto[];
@@ -155,6 +156,7 @@ export class BoardTemplatePickerDialogComponent implements OnInit {
         title: raw.title.trim(),
         keyPrefix: raw.keyPrefix.trim() || null,
         folderId: raw.folderId || null,
+        timeZoneId: detectBrowserTimeZone(),
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

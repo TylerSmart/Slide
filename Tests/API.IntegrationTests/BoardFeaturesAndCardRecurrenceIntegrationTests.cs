@@ -935,6 +935,78 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.IsNull(historyCard.NextRequeueAt);
     }
 
+    [TestMethod]
+    public async Task BoardTimeZone_SchedulesRequeueAtLocalStartOfDay_AndRecomputesWhenChanged()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "tz-owner@example.com", "tzowner");
+
+        // Reject invalid timezone IDs on create
+        var badResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Bad TZ", KeyPrefix: "BTZ", TimeZoneId: "Mars/Olympus_Mons")
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badResp.StatusCode);
+
+        // Create board with explicit America/Denver timezone
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Denver Chores", KeyPrefix: "DEN", TimeZoneId: "America/Denver")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        Assert.AreEqual("America/Denver", board.TimeZoneId);
+
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var targetDue = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+
+        var cardResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Take out bins",
+                DueDate: targetDue,
+                RecurrenceFrequency: CardRecurrenceFrequency.Weekly,
+                RecurrenceIntervalDays: 7,
+                RecurrenceIntervalUnit: RecurrenceIntervalUnit.Weeks,
+                RecurrenceIntervalValue: 1,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: false
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, cardResp.StatusCode);
+        var card = await cardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card?.NextRequeueAt);
+
+        var denverTz = TimeZoneInfo.FindSystemTimeZoneById("America/Denver");
+        var denverLocal = TimeZoneInfo.ConvertTime(card.NextRequeueAt.Value, denverTz);
+        Assert.AreEqual(TimeSpan.Zero, denverLocal.TimeOfDay);
+        var expectedLocalDate = DateOnly.FromDateTime(denverLocal.DateTime);
+
+        // Switch project timezone to America/New_York -> pending NextRequeueAt shifts to NY 00:00
+        var updateBoardResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}",
+            new UpdateBoardRequest(
+                "Denver Chores",
+                KeyPrefix: "DEN",
+                TimeZoneId: "America/New_York"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateBoardResp.StatusCode);
+        var updatedBoard = await updateBoardResp.Content.ReadFromJsonAsync<BoardSummaryDto>();
+        Assert.IsNotNull(updatedBoard);
+        Assert.AreEqual("America/New_York", updatedBoard.TimeZoneId);
+
+        var refreshedCard = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{card.Id}"
+        );
+        Assert.IsNotNull(refreshedCard?.NextRequeueAt);
+        var nyTz = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        var nyLocal = TimeZoneInfo.ConvertTime(refreshedCard.NextRequeueAt.Value, nyTz);
+        Assert.AreEqual(expectedLocalDate, DateOnly.FromDateTime(nyLocal.DateTime));
+        Assert.AreEqual(TimeSpan.Zero, nyLocal.TimeOfDay);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

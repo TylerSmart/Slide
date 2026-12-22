@@ -4,6 +4,7 @@ import { of } from 'rxjs';
 import { BoardBackgroundTypes, CardDensities } from '../../../core/models/board.models';
 import { BoardTemplateDto } from '../../../core/models/template.models';
 import { TemplateService } from '../../../core/services/template/template.service';
+import { detectBrowserTimeZone } from '../../../core/utils/timezone';
 import { BoardTemplatePickerDialogComponent } from './board-template-picker-dialog.component';
 
 describe('BoardTemplatePickerDialogComponent', () => {
@@ -81,6 +82,7 @@ describe('BoardTemplatePickerDialogComponent', () => {
       title: 'Q1 Sprint',
       keyPrefix: 'Q1SP',
       folderId: null,
+      timeZoneId: detectBrowserTimeZone(),
     });
     expect(mockDialogRef.close).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-new' }));
   });

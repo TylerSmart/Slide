@@ -342,6 +342,13 @@ public sealed class BoardService(
             trimmedTitle
         );
 
+        var timeZoneId = await KanbanAccessHelper.ResolveInitialBoardTimeZoneIdAsync(
+            dbContext,
+            userId,
+            request.TimeZoneId,
+            cancellationToken
+        );
+
         var board = new Board
         {
             Id = Guid.NewGuid(),
@@ -357,6 +364,7 @@ public sealed class BoardService(
             BackgroundValue = NormalizeOptional(request.BackgroundValue),
             DefaultCardDensity = request.DefaultCardDensity,
             FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(request.FeatureSettings),
+            TimeZoneId = timeZoneId,
             OwnerId = userId,
         };
 
@@ -531,6 +539,49 @@ public sealed class BoardService(
             board.FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(
                 request.FeatureSettings
             );
+        }
+
+        if (request.TimeZoneId is not null)
+        {
+            var oldTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                board,
+                cancellationToken
+            );
+            var nextTimeZoneId = KanbanAccessHelper.ValidateOptionalTimeZoneId(request.TimeZoneId);
+            if (!string.Equals(board.TimeZoneId, nextTimeZoneId, StringComparison.Ordinal))
+            {
+                board.TimeZoneId = nextTimeZoneId;
+                var newTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                    dbContext,
+                    board,
+                    cancellationToken
+                );
+                if (!Equals(oldTimeZone, newTimeZone))
+                {
+                    var scheduledCards = await dbContext
+                        .Cards.Where(c =>
+                            c.BoardId == boardId
+                            && !c.IsArchived
+                            && c.RecurrenceFrequency != CardRecurrenceFrequency.None
+                            && !c.RecurrenceRequeueImmediately
+                            && c.NextRequeueAt != null
+                        )
+                        .ToListAsync(cancellationToken);
+                    foreach (var scheduledCard in scheduledCards)
+                    {
+                        var localDate = DateOnly.FromDateTime(
+                            TimeZoneInfo
+                                .ConvertTime(scheduledCard.NextRequeueAt!.Value, oldTimeZone)
+                                .DateTime
+                        );
+                        scheduledCard.NextRequeueAt = CardRecurrenceHelper.ToStartOfDayUtc(
+                            localDate,
+                            newTimeZone
+                        );
+                    }
+                }
+            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -1978,7 +2029,8 @@ public sealed class BoardService(
                     c.Column.Title,
                     c.DueDate!.Value
                 ))
-                .ToList()
+                .ToList(),
+            board.TimeZoneId
         );
     }
 

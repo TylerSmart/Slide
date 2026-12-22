@@ -65,6 +65,7 @@ export interface CreateBoardFromTemplateRequest {
   readonly title: string;
   readonly keyPrefix?: string | null;
   readonly folderId?: string | null;
+  readonly timeZoneId?: string | null;
 }
 
 export interface CardTemplateChecklistDef {

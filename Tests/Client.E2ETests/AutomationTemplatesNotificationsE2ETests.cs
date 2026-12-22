@@ -420,6 +420,38 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
         );
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ProjectSettings_TimeZoneSelector_PersistsAcrossReopenAndFitsMobile()
+    {
+        await RegisterAndLoginAsync();
+
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var dialog = Page.Locator("app-board-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.Locator("input[formcontrolname='title']").FillAsync("Denver Household");
+        await dialog.Locator("input[formcontrolname='keyPrefix']").FillAsync("DENV");
+        await dialog.GetByTestId("board-timezone-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "America/Denver" }).ClickAsync();
+        await dialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(dialog).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        await Page.GetByTestId("board-settings-btn").ClickAsync();
+        await Expect(dialog).ToBeVisibleAsync();
+        await Expect(dialog.GetByTestId("board-timezone-select"))
+            .ToContainTextAsync("America/Denver");
+        await Page.SetViewportSizeAsync(360, 740);
+        var overflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            overflow,
+            $"Project settings dialog overflowed at 360px width: {overflow}px."
+        );
+    }
+
     private async Task CreateBoardAsync(string title, string keyPrefix)
     {
         await Page.GetByTestId("new-board-btn").ClickAsync();

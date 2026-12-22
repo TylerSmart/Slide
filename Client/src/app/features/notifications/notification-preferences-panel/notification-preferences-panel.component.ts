@@ -27,6 +27,7 @@ import {
   UserNotificationPreferenceDto,
 } from '../../../core/models/notification.models';
 import { NotificationService } from '../../../core/services/notification/notification.service';
+import { buildTimeZoneOptions, detectBrowserTimeZone } from '../../../core/utils/timezone';
 
 const MAX_REMINDER_TIMES = 12;
 const DEFAULT_REMINDER_TIME = '08:00';
@@ -72,27 +73,8 @@ export class NotificationPreferencesPanelComponent implements OnInit {
   protected readonly reminderTimes = signal<string[]>([DEFAULT_REMINDER_TIME]);
   protected readonly draftReminderTime = signal<string>('20:00');
   protected readonly utcHours = Array.from({ length: 24 }, (_, idx) => idx);
-  private readonly detectedTimeZone =
-    typeof Intl !== 'undefined' && Intl.DateTimeFormat().resolvedOptions().timeZone
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : 'UTC';
-  protected readonly timeZoneOptions = signal<string[]>(
-    Array.from(
-      new Set([
-        this.detectedTimeZone,
-        'UTC',
-        'America/New_York',
-        'America/Chicago',
-        'America/Denver',
-        'America/Los_Angeles',
-        'America/Phoenix',
-        'Europe/London',
-        'Europe/Berlin',
-        'Asia/Tokyo',
-        'Australia/Sydney',
-      ]),
-    ),
-  );
+  private readonly detectedTimeZone = detectBrowserTimeZone();
+  protected readonly timeZoneOptions = signal<string[]>(buildTimeZoneOptions());
 
   protected readonly canAddDraftReminderTime = computed(() => {
     const normalized = this.normalizeTimeValue(this.draftReminderTime());

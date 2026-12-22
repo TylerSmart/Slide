@@ -26,6 +26,8 @@ public sealed class Board : IAuditable
 
     public string? FeatureSettingsJson { get; set; }
 
+    public string? TimeZoneId { get; set; }
+
     public Guid OwnerId { get; set; }
 
     public bool IsArchived { get; set; }

@@ -69,7 +69,8 @@ public sealed record CreateBoardFromTemplateRequest(
     [Required, MaxLength(80)] string TemplateKey,
     [Required, MaxLength(160)] string Title,
     [MaxLength(10)] string? KeyPrefix = null,
-    Guid? FolderId = null
+    Guid? FolderId = null,
+    [MaxLength(100)] string? TimeZoneId = null
 );
 
 public sealed record CardTemplateChecklistDef(

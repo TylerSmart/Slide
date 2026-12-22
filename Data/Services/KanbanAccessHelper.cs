@@ -23,6 +23,78 @@ internal static partial class KanbanAccessHelper
     [GeneratedRegex("(?<![A-Za-z0-9_])@([A-Za-z0-9_.-]{2,50})", RegexOptions.CultureInvariant)]
     private static partial Regex MyMentionRegex();
 
+    public static string? ValidateOptionalTimeZoneId(string? rawTimeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(rawTimeZoneId))
+        {
+            return null;
+        }
+
+        var candidate = rawTimeZoneId.Trim();
+        if (!TimeZoneInfo.TryFindSystemTimeZoneById(candidate, out _))
+        {
+            throw new DomainValidationException(
+                $"Time zone '{candidate}' is not recognized.",
+                "Invalid time zone"
+            );
+        }
+
+        return candidate;
+    }
+
+    public static async Task<string?> ResolveInitialBoardTimeZoneIdAsync(
+        AppDbContext dbContext,
+        Guid userId,
+        string? requestedTimeZoneId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var explicitTz = ValidateOptionalTimeZoneId(requestedTimeZoneId);
+        if (explicitTz is not null)
+        {
+            return explicitTz;
+        }
+
+        var ownerTz = await dbContext
+            .UserNotificationPreferences.AsNoTracking()
+            .Where(p => p.UserId == userId)
+            .Select(p => p.TimeZoneId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (
+            !string.IsNullOrWhiteSpace(ownerTz)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(ownerTz.Trim(), out _)
+        )
+        {
+            return ownerTz.Trim();
+        }
+
+        return null;
+    }
+
+    public static async Task<TimeZoneInfo> ResolveBoardTimeZoneAsync(
+        AppDbContext dbContext,
+        Board board,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (
+            !string.IsNullOrWhiteSpace(board.TimeZoneId)
+            && TimeZoneInfo.TryFindSystemTimeZoneById(board.TimeZoneId.Trim(), out var boardTz)
+        )
+        {
+            return boardTz;
+        }
+
+        var ownerTz = await dbContext
+            .UserNotificationPreferences.AsNoTracking()
+            .Where(p => p.UserId == board.OwnerId)
+            .Select(p => p.TimeZoneId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return CardRecurrenceHelper.ResolveTimeZone(board.TimeZoneId, ownerTz);
+    }
+
     public static async Task<(Board Board, BoardMember Membership)> RequireBoardAccessAsync(
         AppDbContext dbContext,
         Guid userId,
@@ -1097,7 +1169,8 @@ internal static partial class KanbanAccessHelper
             projectBoards,
             featureSettings,
             columnCardCounts,
-            hiddenDoneColumnCardCounts.Count > 0 ? hiddenDoneColumnCardCounts : null
+            hiddenDoneColumnCardCounts.Count > 0 ? hiddenDoneColumnCardCounts : null,
+            board.TimeZoneId
         );
     }
 

@@ -52,23 +52,23 @@ public sealed class CardRecurrenceHelperTests
             CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.None, 7, start)
         );
         Assert.AreEqual(
-            start.AddDays(1),
+            new DateTimeOffset(2026, 1, 16, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Daily, 7, start)
         );
         Assert.AreEqual(
-            start.AddDays(7),
+            new DateTimeOffset(2026, 1, 22, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Weekly, 7, start)
         );
         Assert.AreEqual(
-            start.AddDays(14),
+            new DateTimeOffset(2026, 1, 29, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Biweekly, 7, start)
         );
         Assert.AreEqual(
-            start.AddMonths(1),
+            new DateTimeOffset(2026, 2, 15, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(CardRecurrenceFrequency.Monthly, 7, start)
         );
         Assert.AreEqual(
-            start.AddDays(5),
+            new DateTimeOffset(2026, 1, 20, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(
                 CardRecurrenceFrequency.CustomDays,
                 5,
@@ -76,7 +76,7 @@ public sealed class CardRecurrenceHelperTests
             )
         );
         Assert.AreEqual(
-            start.AddDays(1),
+            new DateTimeOffset(2026, 1, 16, 0, 0, 0, TimeSpan.Zero),
             CardRecurrenceHelper.CalculateNextRequeueAt(
                 CardRecurrenceFrequency.CustomDays,
                 0,
@@ -98,11 +98,76 @@ public sealed class CardRecurrenceHelperTests
             now
         );
 
-        // Jan 1 + 7 = Jan 8, +7 = Jan 15, +7 = Jan 22 (> Jan 20)
-        Assert.AreEqual(new DateTimeOffset(2026, 1, 22, 8, 0, 0, TimeSpan.Zero), next);
+        // Jan 1 + 7 = Jan 8, +7 = Jan 15, +7 = Jan 22 (> Jan 20) at start of day UTC
+        Assert.AreEqual(new DateTimeOffset(2026, 1, 22, 0, 0, 0, TimeSpan.Zero), next);
         Assert.IsNull(
             CardRecurrenceHelper.AdvanceSchedulePast(CardRecurrenceFrequency.None, 7, anchor, now)
         );
+    }
+
+    [TestMethod]
+    public void CalculateNextRequeueAt_UsesBoardTimeZoneStartOfDay_RespectingDstAndPositiveOffsets()
+    {
+        var denver = CardRecurrenceHelper.ResolveTimeZone("America/Denver");
+        var tokyo = CardRecurrenceHelper.ResolveTimeZone("Asia/Tokyo");
+
+        // Dec 22, 2026 1:00 PM MST (UTC-7) = 2026-12-22T20:00:00Z -> next week Dec 29 00:00 MST = 07:00Z
+        var winterNow = new DateTimeOffset(2026, 12, 22, 20, 0, 0, TimeSpan.Zero);
+        var winterDue = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        var nextWinter = CardRecurrenceHelper.CalculateNextRequeueAt(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            0,
+            null,
+            winterNow,
+            winterDue,
+            CardRecurrenceMode.FixedSchedule,
+            denver
+        );
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 29, 7, 0, 0, TimeSpan.Zero), nextWinter);
+
+        // July 22, 2026 1:00 PM MDT (UTC-6) = 2026-07-22T19:00:00Z -> next week July 29 00:00 MDT = 06:00Z
+        var summerNow = new DateTimeOffset(2026, 7, 22, 19, 0, 0, TimeSpan.Zero);
+        var summerDue = new DateTimeOffset(2026, 7, 22, 12, 0, 0, TimeSpan.Zero);
+        var nextSummer = CardRecurrenceHelper.CalculateNextRequeueAt(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            0,
+            null,
+            summerNow,
+            summerDue,
+            CardRecurrenceMode.FixedSchedule,
+            denver
+        );
+        Assert.AreEqual(new DateTimeOffset(2026, 7, 29, 6, 0, 0, TimeSpan.Zero), nextSummer);
+
+        // Positive offset: Asia/Tokyo (UTC+9). 2026-12-22T16:00:00Z = 2026-12-23 01:00 JST.
+        // Daily AfterCompletion -> 2026-12-24 00:00 JST = 2026-12-23T15:00:00Z,
+        // and immediate due date must be 2026-12-24T12:00:00Z (NOT Dec 23!).
+        var tokyoLateUtc = new DateTimeOffset(2026, 12, 22, 16, 0, 0, TimeSpan.Zero);
+        var nextTokyo = CardRecurrenceHelper.CalculateNextRequeueAt(
+            CardRecurrenceFrequency.Daily,
+            1,
+            tokyoLateUtc,
+            tokyo
+        );
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 23, 15, 0, 0, TimeSpan.Zero), nextTokyo);
+
+        var nextTokyoDue = CardRecurrenceHelper.CalculateAdvanceDueDate(
+            CardRecurrenceFrequency.Daily,
+            1,
+            tokyoLateUtc,
+            tokyo
+        );
+        Assert.AreEqual(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero), nextTokyoDue);
+
+        // Fallback order check
+        Assert.AreEqual(tokyo, CardRecurrenceHelper.ResolveTimeZone("Invalid/Zone", "Asia/Tokyo"));
+        Assert.AreEqual(TimeZoneInfo.Utc, CardRecurrenceHelper.ResolveTimeZone(null, "Bad/Zone"));
     }
 
     [TestMethod]
