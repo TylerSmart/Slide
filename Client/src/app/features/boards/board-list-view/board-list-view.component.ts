@@ -18,6 +18,7 @@ import { MatDatepickerModule } from '@angular/material/datepicker';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
@@ -27,6 +28,8 @@ import {
   BoardColumnDto,
   BoardCustomFieldDto,
   BoardDetailDto,
+  BoardLabelDto,
+  BoardSwimlaneDto,
   CardPriorities,
   CardPriority,
   CardRecurrenceFrequencies,
@@ -51,21 +54,23 @@ import {
   getColumnAgeSeverity,
   hasColumnAge,
 } from '../../../core/utils/column-age';
+import {
+  LIST_COLUMN_GROUP_LABELS,
+  LIST_SORT_FIELDS,
+  ListColumnDefinition,
+  ListColumnGroup,
+  ListSortField,
+  defaultListSortAscending,
+  getAvailableListColumns,
+  resolveDisplayedListColumns,
+} from '../../../core/utils/list-columns';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 
-export type ListSortField =
-  'cardKey' | 'title' | 'column' | 'inColumn' | 'priority' | 'dueDate' | 'storyPoints' | 'tracked';
+export type { ListSortField };
+export { LIST_SORT_FIELDS, defaultListSortAscending };
 
-const VALID_SORT_FIELDS = new Set<ListSortField>([
-  'cardKey',
-  'title',
-  'column',
-  'inColumn',
-  'priority',
-  'dueDate',
-  'storyPoints',
-  'tracked',
-]);
+const VALID_SORT_FIELDS = new Set<ListSortField>(LIST_SORT_FIELDS);
+const COLUMN_GROUPS_ORDER: readonly ListColumnGroup[] = ['core', 'schedule', 'activity', 'custom'];
 
 const PRIORITY_META: Record<CardPriority, { label: string; color: string; icon: string }> = {
   0: { label: 'None', color: '#94a3b8', icon: 'remove' },
@@ -75,8 +80,25 @@ const PRIORITY_META: Record<CardPriority, { label: string; color: string; icon: 
   4: { label: 'Urgent', color: '#dc2626', icon: 'keyboard_double_arrow_up' },
 };
 
-export function defaultListSortAscending(field: ListSortField): boolean {
-  return field !== 'priority' && field !== 'tracked' && field !== 'inColumn';
+function compareNullableTime(
+  aIso: string | null | undefined,
+  bIso: string | null | undefined,
+  asc: number,
+): number {
+  const aMs = aIso ? Date.parse(aIso) : Number.NaN;
+  const bMs = bIso ? Date.parse(bIso) : Number.NaN;
+  const aMissing = Number.isNaN(aMs);
+  const bMissing = Number.isNaN(bMs);
+  if (aMissing && bMissing) {
+    return 0;
+  }
+  if (aMissing) {
+    return 1;
+  }
+  if (bMissing) {
+    return -1;
+  }
+  return asc * (aMs - bMs);
 }
 
 @Component({
@@ -90,6 +112,7 @@ export function defaultListSortAscending(field: ListSortField): boolean {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatMenuModule,
     MatSelectModule,
     MatSortModule,
     MatTableModule,
@@ -107,6 +130,7 @@ export class BoardListViewComponent {
   readonly pageSize = input<number>(20);
 
   readonly openCard = output<string>();
+  readonly toggleFlag = output<CardSummaryDto>();
   readonly toggleCardSelection = output<{ cardId: string; shiftKey: boolean }>();
   readonly selectCards = output<ReadonlySet<string>>();
   readonly inlineMoveColumn = output<{ card: CardSummaryDto; columnId: string }>();
@@ -117,6 +141,7 @@ export class BoardListViewComponent {
 
   readonly sortField = model<ListSortField>('column');
   readonly sortAscending = model<boolean>(true);
+  readonly visibleColumns = model<readonly string[] | null>(null);
 
   protected readonly visibleLimit = signal<number>(20);
 
@@ -150,6 +175,22 @@ export class BoardListViewComponent {
     return map;
   });
 
+  protected readonly labelLookup = computed(() => {
+    const map = new Map<string, BoardLabelDto>();
+    for (const lbl of this.board().labels) {
+      map.set(lbl.id, lbl);
+    }
+    return map;
+  });
+
+  protected readonly swimlaneLookup = computed(() => {
+    const map = new Map<string, BoardSwimlaneDto>();
+    for (const lane of this.board().swimlanes) {
+      map.set(lane.id, lane);
+    }
+    return map;
+  });
+
   protected readonly columnOrderMap = computed(() => {
     const map = new Map<string, { title: string; stage: ColumnStage; index: number }>();
     this.orderedColumns().forEach((col, idx) =>
@@ -160,40 +201,47 @@ export class BoardListViewComponent {
 
   protected readonly features = computed(() => resolveBoardFeatures(this.board()));
 
-  protected readonly displayedColumns = computed<string[]>(() => {
-    const f = this.features();
-    const cols = ['select', 'cardKey', 'title', 'column'];
-    if (f.columnAge) {
-      cols.push('inColumn');
-    }
-    if (f.recurrence) {
-      cols.push('recurrence');
-    }
-    if (f.priority) {
-      cols.push('priority');
-    }
-    if (f.dates || (f.recurrence && this.cards().some((c) => Boolean(c.dueDate)))) {
-      cols.push('dueDate');
-    }
-    if (f.storyPoints) {
-      cols.push('storyPoints');
-    }
-    if (f.assignees) {
-      cols.push('assignees');
-    }
-    if (f.timeTracking) {
-      cols.push('tracked');
-    }
-    for (const field of this.board().customFields) {
-      cols.push(`cf_${field.id}`);
-    }
-    return cols;
+  protected readonly availableColumns = computed<readonly ListColumnDefinition[]>(() =>
+    getAvailableListColumns(this.board(), this.cards()),
+  );
+
+  protected readonly groupedAvailableColumns = computed<
+    readonly {
+      readonly group: ListColumnGroup;
+      readonly label: string;
+      readonly columns: readonly ListColumnDefinition[];
+    }[]
+  >(() => {
+    const avail = this.availableColumns();
+    return COLUMN_GROUPS_ORDER.map((group) => ({
+      group,
+      label: LIST_COLUMN_GROUP_LABELS[group],
+      columns: avail.filter((c) => c.group === group),
+    })).filter((section) => section.columns.length > 0);
   });
+
+  protected readonly displayedColumns = computed<string[]>(() =>
+    resolveDisplayedListColumns(this.availableColumns(), this.visibleColumns()),
+  );
+
+  protected readonly displayedColumnSet = computed<ReadonlySet<string>>(
+    () => new Set(this.displayedColumns()),
+  );
+
+  protected readonly visibleToggleableCount = computed<number>(() => {
+    const active = this.displayedColumnSet();
+    return this.availableColumns().filter((c) => active.has(c.id)).length;
+  });
+
+  protected readonly hasCustomColumnSelection = computed<boolean>(
+    () => this.visibleColumns() !== null,
+  );
 
   protected readonly sortedCards = computed(() => {
     const field = this.sortField();
     const asc = this.sortAscending() ? 1 : -1;
     const colMap = this.columnOrderMap();
+    const laneMap = this.swimlaneLookup();
 
     return [...this.cards()].sort((a, b) => {
       switch (field) {
@@ -209,19 +257,86 @@ export class BoardListViewComponent {
           }
           return compareOrdinal(a.position, b.position);
         }
+        case 'stage': {
+          const stageA = colMap.get(a.columnId)?.stage ?? 99;
+          const stageB = colMap.get(b.columnId)?.stage ?? 99;
+          if (stageA !== stageB) {
+            return asc * (stageA - stageB);
+          }
+          return a.cardNumber - b.cardNumber;
+        }
+        case 'workType':
+          return asc * (a.workItemTypeName ?? '').localeCompare(b.workItemTypeName ?? '');
+        case 'resolution':
+          return asc * (a.resolution ?? '').localeCompare(b.resolution ?? '');
+        case 'blocked': {
+          const blockedDiff = (a.isBlocked ? 1 : 0) - (b.isBlocked ? 1 : 0);
+          if (blockedDiff !== 0) {
+            return asc * blockedDiff;
+          }
+          return asc * (a.activeBlockerCount - b.activeBlockerCount);
+        }
+        case 'flagged': {
+          const flaggedDiff = (a.isFlagged ? 1 : 0) - (b.isFlagged ? 1 : 0);
+          if (flaggedDiff !== 0) {
+            return asc * flaggedDiff;
+          }
+          return compareNullableTime(a.flaggedAt, b.flaggedAt, asc);
+        }
+        case 'parent':
+          return asc * (a.parentCardKey ?? '').localeCompare(b.parentCardKey ?? '');
+        case 'swimlane': {
+          const nameA = a.swimlaneId ? (laneMap.get(a.swimlaneId)?.title ?? '') : '';
+          const nameB = b.swimlaneId ? (laneMap.get(b.swimlaneId)?.title ?? '') : '';
+          return asc * nameA.localeCompare(nameB);
+        }
         case 'inColumn':
           return asc * (getColumnAgeMs(a) - getColumnAgeMs(b));
+        case 'recurrence': {
+          const freqA = a.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+          const freqB = b.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+          if (freqA !== freqB) {
+            return asc * (freqA - freqB);
+          }
+          return compareNullableTime(a.nextRequeueAt, b.nextRequeueAt, asc);
+        }
         case 'priority':
           return asc * (a.priority - b.priority);
-        case 'dueDate': {
-          const timeA = a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
-          const timeB = b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
-          return asc * (timeA - timeB);
-        }
+        case 'startDate':
+          return compareNullableTime(a.startDate, b.startDate, asc);
+        case 'dueDate':
+          return compareNullableTime(a.dueDate, b.dueDate, asc);
+        case 'completedAt':
+          return compareNullableTime(a.completedAt, b.completedAt, asc);
         case 'storyPoints':
           return asc * ((a.storyPoints ?? -1) - (b.storyPoints ?? -1));
+        case 'assignees': {
+          const firstA = a.assignees[0]?.username ?? '';
+          const firstB = b.assignees[0]?.username ?? '';
+          return asc * firstA.localeCompare(firstB);
+        }
+        case 'checklist': {
+          const ratioA =
+            a.checklistItemCount > 0 ? a.completedChecklistItemCount / a.checklistItemCount : -1;
+          const ratioB =
+            b.checklistItemCount > 0 ? b.completedChecklistItemCount / b.checklistItemCount : -1;
+          if (ratioA !== ratioB) {
+            return asc * (ratioA - ratioB);
+          }
+          return asc * (a.checklistItemCount - b.checklistItemCount);
+        }
+        case 'comments':
+          return asc * (a.commentCount - b.commentCount);
+        case 'attachments':
+          return asc * (a.attachmentCount - b.attachmentCount);
+        case 'links':
+          return asc * (a.linkCount - b.linkCount);
         case 'tracked':
           return asc * (a.totalTrackedSeconds - b.totalTrackedSeconds);
+        case 'createdAt':
+          return compareNullableTime(a.createdAt, b.createdAt, asc);
+        case 'modifiedAt':
+          return compareNullableTime(a.modifiedAt, b.modifiedAt, asc);
         default:
           return 0;
       }
@@ -313,6 +428,41 @@ export class BoardListViewComponent {
   }
 
   protected readonly trackByCardId = (_index: number, card: CardSummaryDto): string => card.id;
+
+  protected isColumnVisible(columnId: string): boolean {
+    return this.displayedColumnSet().has(columnId);
+  }
+
+  protected toggleColumn(columnId: string, checked: boolean): void {
+    const avail = this.availableColumns();
+    const target = avail.find((c) => c.id === columnId);
+    if (!target || target.required) {
+      return;
+    }
+
+    const currentActive = this.displayedColumnSet();
+    const next = new Set<string>();
+    for (const col of avail) {
+      if (col.required || currentActive.has(col.id)) {
+        next.add(col.id);
+      }
+    }
+    if (checked) {
+      next.add(columnId);
+    } else {
+      next.delete(columnId);
+    }
+    const ordered = avail.filter((c) => next.has(c.id)).map((c) => c.id);
+    this.visibleColumns.set(ordered);
+  }
+
+  protected showAllColumns(): void {
+    this.visibleColumns.set(this.availableColumns().map((c) => c.id));
+  }
+
+  protected resetColumns(): void {
+    this.visibleColumns.set(null);
+  }
 
   protected onMatSortChange(sort: Sort): void {
     const active = sort.active as ListSortField;
@@ -452,6 +602,62 @@ export class BoardListViewComponent {
 
   protected columnTitle(columnId: string): string {
     return this.board().columns.find((c) => c.id === columnId)?.title ?? 'Unknown';
+  }
+
+  protected cardStage(card: CardSummaryDto): ColumnStage | null {
+    return this.columnOrderMap().get(card.columnId)?.stage ?? null;
+  }
+
+  protected stageLabel(stage: ColumnStage | null): string {
+    switch (stage) {
+      case ColumnStages.Backlog:
+        return 'Backlog';
+      case ColumnStages.Active:
+        return 'Active';
+      case ColumnStages.Done:
+        return 'Done';
+      default:
+        return '—';
+    }
+  }
+
+  protected stageClass(stage: ColumnStage | null): string {
+    switch (stage) {
+      case ColumnStages.Backlog:
+        return 'stage-backlog';
+      case ColumnStages.Active:
+        return 'stage-active';
+      case ColumnStages.Done:
+        return 'stage-done';
+      default:
+        return '';
+    }
+  }
+
+  protected cardLabels(card: CardSummaryDto): readonly BoardLabelDto[] {
+    const map = this.labelLookup();
+    const labels: BoardLabelDto[] = [];
+    for (const id of card.labelIds) {
+      const lbl = map.get(id);
+      if (lbl) {
+        labels.push(lbl);
+      }
+    }
+    return labels;
+  }
+
+  protected swimlaneName(swimlaneId: string | null): string | null {
+    if (!swimlaneId) {
+      return null;
+    }
+    return this.swimlaneLookup().get(swimlaneId)?.title ?? null;
+  }
+
+  protected swimlaneColor(swimlaneId: string | null): string | null {
+    if (!swimlaneId) {
+      return null;
+    }
+    return this.swimlaneLookup().get(swimlaneId)?.color ?? null;
   }
 
   protected allowedColumnsForCard(card: CardSummaryDto): readonly BoardColumnDto[] {

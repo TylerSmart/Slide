@@ -1,3 +1,4 @@
+import type { BoardFilterGroup } from '../utils/board-filter';
 import type {
   BoardCardSortDirection,
   BoardCardSortField,
@@ -70,7 +71,10 @@ export interface BoardFilterPreset {
   readonly workTypeId?: string | null;
   readonly parentCardId?: string | null;
   readonly dueState?: 'all' | 'overdue' | 'dueToday' | 'dueSoon' | 'unscheduled';
-  readonly groupBy?: 'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
+  readonly groupBy?:
+    'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label' | 'flagged';
   readonly boardSortField?: BoardCardSortField;
   readonly boardSortDirection?: BoardCardSortDirection;
+  readonly filterGroup?: BoardFilterGroup | null;
+  readonly listColumns?: readonly string[] | null;
 }

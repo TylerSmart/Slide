@@ -20,6 +20,7 @@ import {
   CreateChecklistRequest,
   CreateCommentRequest,
   MoveCardRequest,
+  SetCardFlagRequest,
   UpdateCardRequest,
   UpdateChecklistItemRequest,
   UpdateChecklistRequest,
@@ -100,6 +101,17 @@ export class CardService {
 
   requeueCard(boardId: string, cardId: string): Observable<CardDetailDto> {
     return this.http.post<CardDetailDto>(apiUrl(`/boards/${boardId}/cards/${cardId}/requeue`), {});
+  }
+
+  setCardFlag(
+    boardId: string,
+    cardId: string,
+    request: SetCardFlagRequest,
+  ): Observable<CardDetailDto> {
+    return this.http.post<CardDetailDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/flag`),
+      request,
+    );
   }
 
   archiveCard(boardId: string, cardId: string): Observable<CardSummaryDto> {

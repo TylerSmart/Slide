@@ -91,6 +91,14 @@ public interface ICardService
         CancellationToken cancellationToken = default
     );
 
+    Task<CardDetailDto> SetCardFlagAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        SetCardFlagRequest request,
+        CancellationToken cancellationToken = default
+    );
+
     Task<CardSummaryDto> RestoreCardAsync(
         Guid userId,
         Guid boardId,

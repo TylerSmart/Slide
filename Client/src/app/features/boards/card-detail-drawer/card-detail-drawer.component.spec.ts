@@ -992,4 +992,100 @@ describe('CardDetailDrawerComponent', () => {
     expect(viewMetaText).toContain('Every 2 weeks on Tue');
     expect(viewMetaText).toContain(`Next due ${formatRecurrenceDateShort(new Date(2027, 0, 12))}`);
   });
+
+  it('renders flag banner and maps Flagged/Unflagged activity visuals', () => {
+    const flaggedCard: CardDetailDto = {
+      ...mockCard,
+      isFlagged: true,
+      flagNote: 'Blocked by vendor outage',
+      activities: [
+        {
+          id: 'act-flag',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'maya.chen',
+          eventType: CardActivityTypes.Flagged,
+          fromColumnId: null,
+          toColumnId: null,
+          fromStage: null,
+          toStage: null,
+          summary: 'Flagged SLD-1: Blocked by vendor outage',
+          occurredAt: '2026-12-20T12:00:00Z',
+        },
+        {
+          id: 'act-unflag',
+          boardId: 'b-1',
+          cardId: 'card-1',
+          actorUserId: 'u-1',
+          actorUsername: 'maya.chen',
+          eventType: CardActivityTypes.Unflagged,
+          fromColumnId: null,
+          toColumnId: null,
+          fromStage: null,
+          toStage: null,
+          summary: 'Removed flag from SLD-1',
+          occurredAt: '2026-12-20T11:00:00Z',
+        },
+      ],
+    };
+
+    fixture.componentRef.setInput('card', flaggedCard);
+    fixture.detectChanges();
+
+    const banner = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-flag-banner"]',
+    ) as HTMLElement;
+    expect(banner).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-flag-note"]')?.textContent,
+    ).toContain('Blocked by vendor outage');
+    expect(fixture.nativeElement.querySelector('[data-testid="drawer-unflag-btn"]')).toBeTruthy();
+
+    expect(component['activityVisual'](CardActivityTypes.Flagged)).toEqual({
+      icon: 'flag',
+      label: 'Flagged',
+      tone: 'warning',
+    });
+    expect(component['activityVisual'](CardActivityTypes.Unflagged)).toEqual({
+      icon: 'outlined_flag',
+      label: 'Unflagged',
+      tone: 'neutral',
+    });
+  });
+
+  it('exposes Add Flag / Remove Flag and Copy Permalink inside the mobile overflow menu', async () => {
+    const moreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-more-actions-btn"]',
+    ) as HTMLButtonElement;
+    expect(moreBtn).toBeTruthy();
+
+    moreBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const flagMenuItem = document.querySelector(
+      '[data-testid="drawer-menu-flag-btn"]',
+    ) as HTMLButtonElement;
+    const copyMenuItem = document.querySelector(
+      '[data-testid="drawer-menu-copy-link-btn"]',
+    ) as HTMLButtonElement;
+    expect(flagMenuItem).toBeTruthy();
+    expect(flagMenuItem.textContent).toContain('Add Flag...');
+    expect(copyMenuItem).toBeTruthy();
+    expect(copyMenuItem.textContent).toContain('Copy Permalink');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+
+    fixture.componentRef.setInput('card', { ...mockCard, isFlagged: true, flagNote: 'Wait' });
+    fixture.detectChanges();
+    moreBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(document.querySelector('[data-testid="drawer-menu-flag-btn"]')?.textContent).toContain(
+      'Remove Flag...',
+    );
+  });
 });

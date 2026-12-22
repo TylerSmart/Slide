@@ -133,7 +133,12 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
 
         var spawnedCard = Page.GetByTestId("kanban-card").Filter(new() { HasText = "Ops Sync " });
         await Expect(spawnedCard).ToBeVisibleAsync();
-        await Expect(spawnedCard.Locator(".priority-dot[title='Urgent']")).ToBeVisibleAsync();
+        await Expect(
+                spawnedCard
+                    .GetByTestId("card-priority-chip")
+                    .Filter(new() { HasText = "keyboard_double_arrow_up" })
+            )
+            .ToBeVisibleAsync();
 
         // Verify automation rule execution counter incremented
         await Page.GetByTestId("board-automations-btn").ClickAsync();

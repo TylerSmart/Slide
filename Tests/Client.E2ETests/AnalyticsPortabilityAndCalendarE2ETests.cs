@@ -52,11 +52,15 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
             new() { HasText = "Done" }
         ).First;
         await Expect(doneOption).ToBeVisibleAsync();
+        await doneOption.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        var resolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(resolutionDialog).ToBeVisibleAsync();
         await Page.RunAndWaitForResponseAsync(
-            () => doneOption.ClickAsync(),
+            () => resolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync(),
             resp => resp.Url.Contains("/move", StringComparison.OrdinalIgnoreCase) && resp.Ok
         );
-        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        await Expect(resolutionDialog).Not.ToBeVisibleAsync();
         await Expect(completedRow.GetByTestId("list-col-select")).ToContainTextAsync("Done");
 
         // Switch to Analytics View and assert charts + KPI cards render

@@ -231,6 +231,10 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
         await Page.Locator("button[role='menuitem']", new() { HasText = "Move to Column..." })
             .ClickAsync();
         await Page.Locator("button[role='menuitem']", new() { HasText = "Done" }).ClickAsync();
+        var resolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(resolutionDialog).ToBeVisibleAsync();
+        await resolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync();
+        await Expect(resolutionDialog).Not.ToBeVisibleAsync();
 
         await Expect(dependentCard.GetByTestId("card-blocked-badge")).ToHaveCountAsync(0);
     }
@@ -250,7 +254,7 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
     private async Task QuickAddCardAsync(ILocator column, string title)
     {
         await column.GetByTestId("quick-add-trigger").ClickAsync();
-        var dialog = Page.GetByTestId("create-card-dialog");
+        var dialog = column.Page.GetByTestId("create-card-dialog");
         await Expect(dialog).ToBeVisibleAsync();
         await dialog.GetByTestId("create-card-title-input").FillAsync(title);
         await dialog.GetByTestId("create-card-submit-btn").ClickAsync();

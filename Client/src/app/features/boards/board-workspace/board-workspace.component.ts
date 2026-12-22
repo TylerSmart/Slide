@@ -32,7 +32,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
-import { EMPTY, debounceTime, fromEvent, switchMap } from 'rxjs';
+import { EMPTY, debounceTime, fromEvent, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   fromIsoDateString,
@@ -107,6 +107,26 @@ import {
   getColumnAgeSeverity,
   hasColumnAge,
 } from '../../../core/utils/column-age';
+import {
+  BoardFilterGroup,
+  FilterEvaluationContext,
+  countActiveFilterRules,
+  createEmptyFilterGroup,
+  createFilterEvaluationContext,
+  decodeFilterGroupParam,
+  encodeFilterGroupParam,
+  evaluateFilterGroup,
+  formatFilterConditionChip,
+  getFilterFieldDefinitions,
+  hasActiveFilterGroup,
+  normalizeSavedFilterGroup,
+  pruneFilterGroup,
+} from '../../../core/utils/board-filter';
+import {
+  LIST_SORT_FIELDS,
+  readStoredListColumns,
+  writeStoredListColumns,
+} from '../../../core/utils/list-columns';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { parseBooleanFlagParam } from '../../../core/utils/query-param-state';
 import {
@@ -141,6 +161,7 @@ import {
   TreeCreateItemEvent,
   TreeReparentEvent,
 } from '../board-hierarchy-view/board-hierarchy-view.component';
+import { BoardFilterBuilderComponent } from '../board-filter-builder/board-filter-builder.component';
 import {
   BoardListViewComponent,
   ListSortField,
@@ -151,6 +172,11 @@ import {
   BoardPortabilityDialogResult,
 } from '../board-portability-dialog/board-portability-dialog.component';
 import { BoardShareDialogComponent } from '../board-share-dialog/board-share-dialog.component';
+import {
+  CardFlagDialogComponent,
+  CardFlagDialogData,
+  CardFlagDialogResult,
+} from '../card-flag-dialog/card-flag-dialog.component';
 import {
   CardResolutionDialogComponent,
   CardResolutionDialogData,
@@ -174,7 +200,7 @@ import { SwimlaneDialogComponent } from '../swimlane-dialog/swimlane-dialog.comp
 import { WorkItemTypesDialogComponent } from '../work-item-types-dialog/work-item-types-dialog.component';
 
 export type GroupByMode =
-  'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label';
+  'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label' | 'flagged';
 export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics' | 'tree';
 export type DueFilterState = 'all' | 'overdue' | 'dueToday' | 'dueSoon' | 'unscheduled';
 
@@ -187,6 +213,7 @@ const GROUP_BY_MODES: readonly GroupByMode[] = [
   'priority',
   'assignee',
   'label',
+  'flagged',
 ];
 const DUE_FILTER_STATES: readonly DueFilterState[] = [
   'all',
@@ -194,16 +221,6 @@ const DUE_FILTER_STATES: readonly DueFilterState[] = [
   'dueToday',
   'dueSoon',
   'unscheduled',
-];
-const LIST_SORT_FIELDS: readonly ListSortField[] = [
-  'cardKey',
-  'title',
-  'column',
-  'inColumn',
-  'priority',
-  'dueDate',
-  'storyPoints',
-  'tracked',
 ];
 const CALENDAR_MODES: readonly CalendarMode[] = ['month', 'week'];
 const ANALYTICS_WINDOWS: readonly number[] = [7, 30, 90];
@@ -319,6 +336,7 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     MatTabsModule,
     MatTooltipModule,
     CardDetailDrawerComponent,
+    BoardFilterBuilderComponent,
     BoardHierarchyViewComponent,
     BoardListViewComponent,
     BoardCalendarViewComponent,
@@ -390,6 +408,9 @@ export class BoardWorkspaceComponent implements OnInit {
   protected readonly filterWorkTypeId = signal<string | null>(null);
   protected readonly filterParentCardId = signal<string | null>(null);
   protected readonly filterDueState = signal<DueFilterState>('all');
+  protected readonly showFilterBuilder = signal(false);
+  protected readonly filterGroup = signal<BoardFilterGroup>(createEmptyFilterGroup('and'));
+  protected readonly listVisibleColumns = signal<readonly string[] | null>(null);
   protected readonly showSaveViewComposer = signal(false);
   protected readonly newSavedViewName = signal('');
   protected readonly newSavedViewShared = signal(false);
@@ -686,6 +707,8 @@ export class BoardWorkspaceComponent implements OnInit {
     readonly workTypeFilterId: string | null;
     readonly dueState: DueFilterState;
     readonly doneColIds: Set<string>;
+    readonly filterGroup: BoardFilterGroup;
+    readonly filterEvalContext: FilterEvaluationContext;
     readonly nowMs: number;
     readonly sevenDaysMs: number;
   } {
@@ -700,6 +723,8 @@ export class BoardWorkspaceComponent implements OnInit {
       doneColIds: new Set(
         current.columns.filter((c) => c.stage === ColumnStages.Done).map((c) => c.id),
       ),
+      filterGroup: this.filterGroup(),
+      filterEvalContext: createFilterEvaluationContext(current, nowMs),
       nowMs,
       sevenDaysMs: nowMs + 7 * 86_400_000,
     };
@@ -715,6 +740,8 @@ export class BoardWorkspaceComponent implements OnInit {
       readonly workTypeFilterId: string | null;
       readonly dueState: DueFilterState;
       readonly doneColIds: Set<string>;
+      readonly filterGroup: BoardFilterGroup;
+      readonly filterEvalContext: FilterEvaluationContext;
       readonly nowMs: number;
       readonly sevenDaysMs: number;
     },
@@ -728,6 +755,7 @@ export class BoardWorkspaceComponent implements OnInit {
       !c.cardKey.toLowerCase().includes(criteria.query) &&
       !(c.parentCardKey?.toLowerCase().includes(criteria.query) ?? false) &&
       !(c.parentCardTitle?.toLowerCase().includes(criteria.query) ?? false) &&
+      !(c.flagNote?.toLowerCase().includes(criteria.query) ?? false) &&
       !c.assignees.some((a) => a.username.toLowerCase().includes(criteria.query))
     ) {
       return false;
@@ -770,8 +798,74 @@ export class BoardWorkspaceComponent implements OnInit {
         return false;
       }
     }
+    if (!evaluateFilterGroup(c, criteria.filterGroup, criteria.filterEvalContext)) {
+      return false;
+    }
     return true;
   }
+
+  protected readonly activeBuilderRuleCount = computed(() =>
+    countActiveFilterRules(this.filterGroup()),
+  );
+
+  protected readonly activeConditionChips = computed<
+    readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly kind: 'builder' | 'priority' | 'label' | 'epic';
+    }[]
+  >(() => {
+    const current = this.board();
+    const chips: {
+      readonly id: string;
+      readonly label: string;
+      readonly kind: 'builder' | 'priority' | 'label' | 'epic';
+    }[] = [];
+
+    const prio = this.filterPriority();
+    if (prio !== null) {
+      chips.push({
+        id: 'legacy-priority',
+        label: `Priority is ${PRIORITY_LABELS[prio]}`,
+        kind: 'priority',
+      });
+    }
+    const labelId = this.filterLabelId();
+    if (labelId && current) {
+      const lbl = current.labels.find((l) => l.id === labelId);
+      if (lbl) {
+        chips.push({ id: 'legacy-label', label: `Label: ${lbl.name}`, kind: 'label' });
+      }
+    }
+    const epicId = this.filterParentCardId();
+    if (epicId && current) {
+      const epic = current.cards.find((c) => c.id === epicId);
+      if (epic) {
+        chips.push({ id: 'legacy-epic', label: `Epic: ${epic.cardKey}`, kind: 'epic' });
+      }
+    }
+
+    if (current) {
+      const fields = getFilterFieldDefinitions(current);
+      const group = this.filterGroup();
+      for (const cond of group.conditions) {
+        const isActive =
+          cond.kind === 'rule'
+            ? countActiveFilterRules({ ...group, conditions: [cond] }) > 0
+            : hasActiveFilterGroup(cond);
+        if (!isActive) {
+          continue;
+        }
+        chips.push({
+          id: cond.id,
+          label: formatFilterConditionChip(cond, fields),
+          kind: 'builder',
+        });
+      }
+    }
+
+    return chips;
+  });
 
   protected readonly hasActiveFilters = computed(
     () =>
@@ -781,7 +875,8 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterAssigneeId() !== null ||
       this.filterWorkTypeId() !== null ||
       this.filterParentCardId() !== null ||
-      this.filterDueState() !== 'all',
+      this.filterDueState() !== 'all' ||
+      hasActiveFilterGroup(this.filterGroup()),
   );
 
   protected readonly activeFilterCount = computed(() => {
@@ -793,6 +888,7 @@ export class BoardWorkspaceComponent implements OnInit {
     if (this.filterWorkTypeId() !== null) count++;
     if (this.filterParentCardId() !== null) count++;
     if (this.filterDueState() !== 'all') count++;
+    count += countActiveFilterRules(this.filterGroup());
     if (this.groupBy() !== 'none') count++;
     return count;
   });
@@ -900,6 +996,29 @@ export class BoardWorkspaceComponent implements OnInit {
           color: '#64748b',
           swimlaneId: null,
           dynamicValue: null,
+          isCustom: false,
+        },
+      ];
+    }
+
+    if (mode === 'flagged') {
+      return [
+        {
+          id: 'flagged-yes',
+          title: 'Flagged',
+          color: '#d97706',
+          icon: 'flag',
+          swimlaneId: null,
+          dynamicValue: 'flagged',
+          isCustom: false,
+        },
+        {
+          id: 'flagged-no',
+          title: 'Not Flagged',
+          color: '#64748b',
+          icon: 'outlined_flag',
+          swimlaneId: null,
+          dynamicValue: 'unflagged',
           isCustom: false,
         },
       ];
@@ -1238,7 +1357,7 @@ export class BoardWorkspaceComponent implements OnInit {
         if (!silent && this.showArchivePanel()) {
           this.loadArchivedCards(boardId);
         }
-        if (cardKeyToOpen) {
+        if (cardKeyToOpen && cardKeyToOpen === this.loadedCardKey) {
           this.loadCardByKey(boardId, cardKeyToOpen);
         }
       },
@@ -1713,6 +1832,9 @@ export class BoardWorkspaceComponent implements OnInit {
       return row.dynamicValue
         ? card.labelIds.includes(String(row.dynamicValue))
         : card.labelIds.length === 0;
+    }
+    if (mode === 'flagged') {
+      return row.dynamicValue === 'flagged' ? Boolean(card.isFlagged) : !card.isFlagged;
     }
     return true;
   }
@@ -2634,6 +2756,44 @@ export class BoardWorkspaceComponent implements OnInit {
     this.filterWorkTypeId.set(null);
     this.filterParentCardId.set(null);
     this.filterDueState.set('all');
+    this.filterGroup.set(createEmptyFilterGroup('and'));
+  }
+
+  protected clearBuilderFilters(): void {
+    this.filterGroup.set(createEmptyFilterGroup('and'));
+    this.filterPriority.set(null);
+    this.filterLabelId.set(null);
+    this.filterParentCardId.set(null);
+  }
+
+  protected removeActiveFilterChip(chip: {
+    readonly id: string;
+    readonly kind: 'builder' | 'priority' | 'label' | 'epic';
+  }): void {
+    if (chip.kind === 'priority') {
+      this.filterPriority.set(null);
+      return;
+    }
+    if (chip.kind === 'label') {
+      this.filterLabelId.set(null);
+      return;
+    }
+    if (chip.kind === 'epic') {
+      this.filterParentCardId.set(null);
+      return;
+    }
+    this.filterGroup.update((root) => ({
+      ...root,
+      conditions: root.conditions.filter((cond) => cond.id !== chip.id),
+    }));
+  }
+
+  protected onListVisibleColumnsChange(columns: readonly string[] | null): void {
+    this.listVisibleColumns.set(columns);
+    const boardId = this.board()?.id ?? this.loadedBoardId;
+    if (boardId) {
+      writeStoredListColumns(boardId, columns);
+    }
   }
 
   protected applySavedView(view: SavedBoardViewDto, skipReload = false): void {
@@ -2655,6 +2815,13 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterWorkTypeId.set(preset.workTypeId ?? null);
       this.filterParentCardId.set(preset.parentCardId ?? null);
       this.filterDueState.set(preset.dueState ?? 'all');
+      this.filterGroup.set(normalizeSavedFilterGroup(preset.filterGroup));
+      if (Array.isArray(preset.listColumns)) {
+        const nextCols = preset.listColumns.filter(
+          (col): col is string => typeof col === 'string' && col.length > 0,
+        );
+        this.onListVisibleColumnsChange(nextCols.length > 0 ? nextCols : null);
+      }
       if (preset.groupBy) {
         this.hasExplicitGroupParam = true;
         this.groupBy.set(preset.groupBy);
@@ -2742,6 +2909,8 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    const prunedGroup = pruneFilterGroup(this.filterGroup());
+    const customListCols = this.listVisibleColumns();
     const preset: BoardFilterPreset = {
       searchQuery: this.searchQuery().trim() || undefined,
       priority: this.filterPriority(),
@@ -2753,6 +2922,8 @@ export class BoardWorkspaceComponent implements OnInit {
       groupBy: this.groupBy(),
       boardSortField: this.boardSortField(),
       boardSortDirection: this.boardSortDirection(),
+      filterGroup: prunedGroup.conditions.length > 0 ? prunedGroup : null,
+      listColumns: customListCols && customListCols.length > 0 ? [...customListCols] : null,
     };
 
     this.savedViewBusy.set(true);
@@ -3490,7 +3661,10 @@ export class BoardWorkspaceComponent implements OnInit {
           : null;
     const undoAfterId = prevIdx >= 0 ? (prevSiblings[prevIdx]?.id ?? null) : null;
 
-    const executeDrop = (resolutionResult?: CardResolutionDialogResult) =>
+    const executeDrop = (
+      resolutionResult?: CardResolutionDialogResult,
+      flagChange?: { readonly isFlagged: boolean; readonly noteMarkdown: string | null },
+    ) =>
       this.performCardDropMove(
         current,
         card,
@@ -3505,22 +3679,48 @@ export class BoardWorkspaceComponent implements OnInit {
         undoBeforeId,
         undoAfterId,
         resolutionResult,
+        flagChange,
       );
 
-    if (this.shouldPromptForResolution(current, prevColId, targetStatusId)) {
-      const targetStageCol = current.columns.find((c) => c.id === targetStatusId);
-      this.openCardResolutionDialog(current, targetStageCol?.title ?? targetBoardCol.title, {
-        card,
-      }).subscribe((res) => {
-        if (!res) {
+    const proceedAfterFlag = (flagChange?: {
+      readonly isFlagged: boolean;
+      readonly noteMarkdown: string | null;
+    }) => {
+      if (this.shouldPromptForResolution(current, prevColId, targetStatusId)) {
+        const targetStageCol = current.columns.find((c) => c.id === targetStatusId);
+        this.openCardResolutionDialog(current, targetStageCol?.title ?? targetBoardCol.title, {
+          card,
+        }).subscribe((res) => {
+          if (!res) {
+            return;
+          }
+          executeDrop(res, flagChange);
+        });
+        return;
+      }
+
+      executeDrop(undefined, flagChange);
+    };
+
+    const targetIsFlagged =
+      mode === 'flagged' &&
+      (target.dynamicValue === 'flagged' || target.dynamicValue === 'unflagged')
+        ? target.dynamicValue === 'flagged'
+        : null;
+    if (targetIsFlagged !== null && Boolean(card.isFlagged) !== targetIsFlagged) {
+      this.openCardFlagDialog(card, targetIsFlagged).subscribe((flagRes) => {
+        if (flagRes === undefined) {
           return;
         }
-        executeDrop(res);
+        proceedAfterFlag({
+          isFlagged: targetIsFlagged,
+          noteMarkdown: flagRes.noteMarkdown,
+        });
       });
       return;
     }
 
-    executeDrop();
+    proceedAfterFlag();
   }
 
   private performCardDropMove(
@@ -3537,9 +3737,10 @@ export class BoardWorkspaceComponent implements OnInit {
     undoBeforeId: string | null,
     undoAfterId: string | null,
     resolutionResult?: CardResolutionDialogResult,
+    flagChange?: { readonly isFlagged: boolean; readonly noteMarkdown: string | null },
   ): void {
     const mode = this.groupBy();
-    if (prevColId !== targetStatusId || prevLaneId !== targetSwimlaneId) {
+    if (prevColId !== targetStatusId || prevLaneId !== targetSwimlaneId || flagChange) {
       this.board.update((b) => {
         if (!b) {
           return b;
@@ -3563,6 +3764,12 @@ export class BoardWorkspaceComponent implements OnInit {
                   columnEnteredAt:
                     prevColId !== targetStatusId ? new Date().toISOString() : c.columnEnteredAt,
                   resolution: resolutionResult ? resolutionResult.resolution : c.resolution,
+                  ...(flagChange
+                    ? {
+                        isFlagged: flagChange.isFlagged,
+                        flagNote: flagChange.isFlagged ? flagChange.noteMarkdown : null,
+                      }
+                    : {}),
                 }
               : c,
           ),
@@ -3603,7 +3810,13 @@ export class BoardWorkspaceComponent implements OnInit {
         typeof target.dynamicValue === 'string' &&
         card.workItemTypeId !== target.dynamicValue);
 
-    const operation$ = needsDynamicUpdate
+    const needsMove =
+      prevColId !== targetStatusId ||
+      prevLaneId !== targetSwimlaneId ||
+      Boolean(resolutionResult) ||
+      (this.boardSortField() === 'manual' && (beforeCardId !== null || afterCardId !== null));
+
+    const baseOp$ = needsDynamicUpdate
       ? this.cardService.getCard(current.id, card.id).pipe(
           switchMap((detail) =>
             this.cardService.updateCard(current.id, card.id, {
@@ -3644,6 +3857,15 @@ export class BoardWorkspaceComponent implements OnInit {
         )
       : move$;
 
+    const operation$ = flagChange
+      ? this.cardService
+          .setCardFlag(current.id, card.id, {
+            isFlagged: flagChange.isFlagged,
+            noteMarkdown: flagChange.noteMarkdown,
+          })
+          .pipe(switchMap((updated) => (needsMove ? baseOp$ : of(updated))))
+      : baseOp$;
+
     operation$.subscribe({
       next: () => {
         this.loadBoard(current.id, this.loadedCardKey, true);
@@ -3663,6 +3885,12 @@ export class BoardWorkspaceComponent implements OnInit {
               })
               .subscribe(() => this.loadBoard(current.id, this.loadedCardKey, true));
           });
+        } else if (flagChange) {
+          this.snackBar.open(
+            flagChange.isFlagged ? `Flagged ${card.cardKey}` : `Removed flag from ${card.cardKey}`,
+            'Close',
+            { duration: 2500 },
+          );
         }
       },
       error: (err) => {
@@ -3805,6 +4033,65 @@ export class BoardWorkspaceComponent implements OnInit {
         },
       })
       .afterClosed();
+  }
+
+  protected cardFlaggedTooltip(card: CardSummaryDto): string {
+    return card.flagNote ? `Flagged: ${card.flagNote}` : 'Flagged';
+  }
+
+  private openCardFlagDialog(card: CardSummaryDto, targetIsFlagged: boolean) {
+    return this.dialog
+      .open<CardFlagDialogComponent, CardFlagDialogData, CardFlagDialogResult | undefined>(
+        CardFlagDialogComponent,
+        {
+          width: '460px',
+          maxWidth: '94vw',
+          data: {
+            mode: targetIsFlagged ? 'flag' : 'unflag',
+            cardKey: card.cardKey,
+            cardTitle: card.title,
+            existingFlagNote: card.flagNote ?? null,
+          },
+        },
+      )
+      .afterClosed();
+  }
+
+  protected toggleCardFlagFromBoard(card: CardSummaryDto): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    const nextIsFlagged = !card.isFlagged;
+    this.openCardFlagDialog(card, nextIsFlagged).subscribe((result) => {
+      if (result === undefined) {
+        return;
+      }
+
+      this.cardService
+        .setCardFlag(current.id, card.id, {
+          isFlagged: nextIsFlagged,
+          noteMarkdown: result.noteMarkdown,
+        })
+        .subscribe({
+          next: (updated) => {
+            if (this.activeCard()?.id === updated.id) {
+              this.activeCard.set(updated);
+            }
+            this.loadBoard(current.id, this.loadedCardKey, true);
+            this.snackBar.open(
+              nextIsFlagged ? `Flagged ${card.cardKey}` : `Removed flag from ${card.cardKey}`,
+              'Close',
+              { duration: 2500 },
+            );
+          },
+          error: (err) =>
+            this.snackBar.open(apiErrorMessage(err, 'Unable to update card flag.'), 'Close', {
+              duration: 4000,
+            }),
+        });
+    });
   }
 
   protected requeueCardFromBoard(card: CardSummaryDto): void {
@@ -4137,10 +4424,23 @@ export class BoardWorkspaceComponent implements OnInit {
       this.hasExplicitViewParam = Boolean(qMap?.has('view'));
       this.hasAnyExplicitViewOrFilterParam = Boolean(
         qMap &&
-        ['view', 'group', 'q', 'priority', 'label', 'assignee', 'type', 'epic', 'due', 'sort'].some(
-          (key) => qMap.has(key),
-        ),
+        [
+          'view',
+          'group',
+          'q',
+          'priority',
+          'label',
+          'assignee',
+          'type',
+          'epic',
+          'due',
+          'sort',
+          'f',
+        ].some((key) => qMap.has(key)),
       );
+      if (boardId && boardId !== this.loadedBoardId) {
+        this.listVisibleColumns.set(readStoredListColumns(boardId));
+      }
       const view = readEnumParam(qMap, 'view', VIEW_MODES, 'board');
       this.viewMode.set(view);
       this.activeSubBoardId.set(qMap?.get('board') || null);
@@ -4163,6 +4463,7 @@ export class BoardWorkspaceComponent implements OnInit {
       this.filterAssigneeId.set(qMap?.get('assignee') || null);
       this.filterParentCardId.set(qMap?.get('epic') || null);
       this.filterDueState.set(readEnumParam(qMap, 'due', DUE_FILTER_STATES, 'all'));
+      this.filterGroup.set(decodeFilterGroupParam(qMap?.get('f')));
 
       const rawGroup = qMap?.get('group');
       if (rawGroup && (GROUP_BY_MODES as readonly string[]).includes(rawGroup)) {
@@ -4303,6 +4604,10 @@ export class BoardWorkspaceComponent implements OnInit {
     const due = this.filterDueState();
     if (due !== 'all') {
       params['due'] = due;
+    }
+    const encodedFilter = encodeFilterGroupParam(this.filterGroup());
+    if (encodedFilter) {
+      params['f'] = encodedFilter;
     }
 
     const group = this.groupBy();

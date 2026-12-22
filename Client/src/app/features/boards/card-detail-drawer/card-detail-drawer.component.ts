@@ -21,6 +21,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
@@ -90,6 +91,11 @@ import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
 import {
+  CardFlagDialogComponent,
+  CardFlagDialogData,
+  CardFlagDialogResult,
+} from '../card-flag-dialog/card-flag-dialog.component';
+import {
   CardResolutionDialogComponent,
   CardResolutionDialogData,
   CardResolutionDialogResult,
@@ -152,6 +158,7 @@ interface CustomFieldDraft {
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatMenuModule,
     MatProgressBarModule,
     MatRippleModule,
     MatSelectModule,
@@ -842,6 +849,10 @@ export class CardDetailDrawerComponent {
         return { icon: 'repeat', label: 'Recurring', tone: 'tertiary' };
       case CardActivityTypes.Requeued:
         return { icon: 'autorenew', label: 'Requeued', tone: 'primary' };
+      case CardActivityTypes.Flagged:
+        return { icon: 'flag', label: 'Flagged', tone: 'warning' };
+      case CardActivityTypes.Unflagged:
+        return { icon: 'outlined_flag', label: 'Unflagged', tone: 'neutral' };
       default:
         return { icon: 'history', label: 'Activity', tone: 'neutral' };
     }
@@ -1123,6 +1134,58 @@ export class CardDetailDrawerComponent {
         this.saving.set(false);
         this.errorMessage.set(apiErrorMessage(err, 'Unable to update card.'));
       },
+    });
+  }
+
+  protected toggleFlag(): void {
+    const current = this.card();
+    if (!this.canEdit() || this.busySubAction()) {
+      return;
+    }
+
+    const nextIsFlagged = !current.isFlagged;
+    const ref = this.dialog.open<
+      CardFlagDialogComponent,
+      CardFlagDialogData,
+      CardFlagDialogResult | undefined
+    >(CardFlagDialogComponent, {
+      width: '460px',
+      maxWidth: '94vw',
+      data: {
+        mode: nextIsFlagged ? 'flag' : 'unflag',
+        cardKey: current.cardKey,
+        cardTitle: current.title,
+        existingFlagNote: current.flagNote ?? null,
+      },
+    });
+
+    ref.afterClosed().subscribe((result) => {
+      if (result === undefined) {
+        return;
+      }
+
+      this.busySubAction.set(true);
+      this.errorMessage.set(null);
+      this.cardService
+        .setCardFlag(this.board().id, current.id, {
+          isFlagged: nextIsFlagged,
+          noteMarkdown: result.noteMarkdown,
+        })
+        .subscribe({
+          next: (updated) => {
+            this.busySubAction.set(false);
+            this.cardUpdated.emit(updated);
+            this.snackBar.open(
+              nextIsFlagged ? `Flagged ${current.cardKey}` : `Removed flag from ${current.cardKey}`,
+              'Close',
+              { duration: 2500 },
+            );
+          },
+          error: (err) => {
+            this.busySubAction.set(false);
+            this.errorMessage.set(apiErrorMessage(err, 'Unable to update card flag.'));
+          },
+        });
     });
   }
 

@@ -28,18 +28,145 @@
   }
 
   <header class="drawer-header">
-    <div class="drawer-key-row">
-      @if (features().workItemTypes && activeWorkType(); as wit) {
-        <span
-          class="drawer-type-pill"
-          [style.--wit-color]="wit.color"
-          data-testid="drawer-type-badge"
+    <div class="drawer-header-top">
+      <div class="drawer-identity-group">
+        @if (features().workItemTypes && activeWorkType(); as wit) {
+          <span
+            class="drawer-type-pill"
+            [style.--wit-color]="wit.color"
+            data-testid="drawer-type-badge"
+          >
+            <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
+            <span>{{ wit.name }}</span>
+          </span>
+        }
+        <span class="card-key-pill">{{ card().cardKey }}</span>
+      </div>
+
+      <div class="drawer-header-actions">
+        @if (canEdit() && (!card().isArchived || card().isFlagged)) {
+          <button
+            mat-icon-button
+            type="button"
+            class="compact-icon-btn desktop-only-action"
+            [class.is-flagged-action]="card().isFlagged"
+            [disabled]="busySubAction()"
+            (click)="toggleFlag()"
+            [attr.aria-label]="card().isFlagged ? 'Remove flag' : 'Add flag'"
+            [matTooltip]="card().isFlagged ? 'Remove flag' : 'Add flag'"
+            data-testid="drawer-flag-btn"
+          >
+            <mat-icon>{{ card().isFlagged ? 'flag' : 'outlined_flag' }}</mat-icon>
+          </button>
+        }
+        @if (canEdit()) {
+          <button
+            mat-icon-button
+            type="button"
+            class="compact-icon-btn"
+            (click)="toggleEditMode()"
+            [attr.aria-label]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
+            [matTooltip]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
+            data-testid="toggle-card-edit-mode-btn"
+          >
+            <mat-icon>{{ isEditMode() ? 'visibility' : 'edit' }}</mat-icon>
+          </button>
+        }
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn desktop-only-action"
+          (click)="copyPermalink()"
+          aria-label="Copy card permalink"
+          matTooltip="Copy permalink"
         >
-          <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
-          <span>{{ wit.name }}</span>
+          <mat-icon>link</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn desktop-only-action"
+          (click)="toggleExpanded()"
+          [attr.aria-label]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
+          [matTooltip]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
+          data-testid="toggle-drawer-expand-btn"
+        >
+          <mat-icon>{{ isExpanded() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn mobile-only-action"
+          [matMenuTriggerFor]="drawerActionsMenu"
+          aria-label="More card actions"
+          matTooltip="More actions"
+          data-testid="drawer-more-actions-btn"
+        >
+          <mat-icon>more_horiz</mat-icon>
+        </button>
+        <mat-menu #drawerActionsMenu="matMenu">
+          @if (canEdit() && (!card().isArchived || card().isFlagged)) {
+            <button
+              mat-menu-item
+              type="button"
+              [disabled]="busySubAction()"
+              (click)="toggleFlag()"
+              data-testid="drawer-menu-flag-btn"
+            >
+              <mat-icon [class.is-flagged-action]="card().isFlagged">
+                {{ card().isFlagged ? 'outlined_flag' : 'flag' }}
+              </mat-icon>
+              <span>{{ card().isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
+            </button>
+          }
+          <button
+            mat-menu-item
+            type="button"
+            (click)="copyPermalink()"
+            data-testid="drawer-menu-copy-link-btn"
+          >
+            <mat-icon>link</mat-icon>
+            <span>Copy Permalink</span>
+          </button>
+        </mat-menu>
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn"
+          (click)="closed.emit()"
+          aria-label="Close card drawer"
+          data-testid="close-drawer-btn"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    </div>
+
+    <div class="drawer-meta-bar" data-testid="drawer-meta-bar">
+      @if (isEditMode()) {
+        <mat-form-field
+          appearance="outline"
+          class="column-select compact-mat-field"
+          subscriptSizing="dynamic"
+        >
+          <mat-label>Status</mat-label>
+          <mat-select
+            #statusSelect
+            [value]="card().columnId"
+            [disabled]="busySubAction()"
+            (selectionChange)="onColumnChange($event.value, statusSelect)"
+            data-testid="drawer-status-select"
+          >
+            @for (col of allowedColumns(); track col.id) {
+              <mat-option [value]="col.id">{{ col.title }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      } @else {
+        <span class="view-status-pill" data-testid="drawer-status-pill">
+          {{ currentColumnTitle() }}
         </span>
       }
-      <span class="card-key-pill">{{ card().cardKey }}</span>
       @if (features().hierarchy && card().parentCardKey) {
         <button
           mat-stroked-button
@@ -62,26 +189,6 @@
         <span class="drawer-blocked-pill" data-testid="drawer-blocked-badge">
           <mat-icon aria-hidden="true">block</mat-icon>
           <span>Blocked ({{ card().activeBlockerCount }})</span>
-        </span>
-      }
-      @if (isEditMode()) {
-        <mat-form-field appearance="outline" class="column-select" subscriptSizing="dynamic">
-          <mat-label>Status</mat-label>
-          <mat-select
-            #statusSelect
-            [value]="card().columnId"
-            [disabled]="busySubAction()"
-            (selectionChange)="onColumnChange($event.value, statusSelect)"
-            data-testid="drawer-status-select"
-          >
-            @for (col of allowedColumns(); track col.id) {
-              <mat-option [value]="col.id">{{ col.title }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-      } @else {
-        <span class="view-status-pill" data-testid="drawer-status-pill">
-          {{ currentColumnTitle() }}
         </span>
       }
       @if (card().resolution; as res) {
@@ -108,49 +215,6 @@
         </span>
       }
     </div>
-
-    <div class="drawer-header-actions">
-      @if (canEdit()) {
-        <button
-          mat-icon-button
-          type="button"
-          (click)="toggleEditMode()"
-          [attr.aria-label]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
-          [matTooltip]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
-          data-testid="toggle-card-edit-mode-btn"
-        >
-          <mat-icon>{{ isEditMode() ? 'visibility' : 'edit' }}</mat-icon>
-        </button>
-      }
-      <button
-        mat-icon-button
-        type="button"
-        (click)="copyPermalink()"
-        aria-label="Copy card permalink"
-        matTooltip="Copy permalink"
-      >
-        <mat-icon>link</mat-icon>
-      </button>
-      <button
-        mat-icon-button
-        type="button"
-        (click)="toggleExpanded()"
-        [attr.aria-label]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
-        [matTooltip]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
-        data-testid="toggle-drawer-expand-btn"
-      >
-        <mat-icon>{{ isExpanded() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
-      </button>
-      <button
-        mat-icon-button
-        type="button"
-        (click)="closed.emit()"
-        aria-label="Close card drawer"
-        data-testid="close-drawer-btn"
-      >
-        <mat-icon>close</mat-icon>
-      </button>
-    </div>
   </header>
 
   <div class="drawer-body">
@@ -164,6 +228,32 @@
         <span>This card is archived.</span>
         @if (canEdit()) {
           <button mat-button type="button" (click)="archiveOrRestore()">Restore</button>
+        }
+      </div>
+    }
+
+    @if (card().isFlagged) {
+      <div class="flag-banner" data-testid="drawer-flag-banner">
+        <mat-icon class="flag-banner-icon" aria-hidden="true">flag</mat-icon>
+        <div class="flag-banner-content">
+          <span class="flag-banner-title">Flagged</span>
+          @if (card().flagNote) {
+            <p class="flag-banner-note" data-testid="drawer-flag-note">{{ card().flagNote }}</p>
+          } @else {
+            <p class="flag-banner-note is-muted">This work item is flagged for attention.</p>
+          }
+        </div>
+        @if (canEdit()) {
+          <button
+            mat-stroked-button
+            type="button"
+            class="flag-banner-action compact-btn"
+            [disabled]="busySubAction()"
+            (click)="toggleFlag()"
+            data-testid="drawer-unflag-btn"
+          >
+            Remove Flag
+          </button>
         }
       </div>
     }

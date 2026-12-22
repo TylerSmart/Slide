@@ -73,6 +73,12 @@ public sealed class Card : IAuditable
 
     public DateTimeOffset? ArchivedAt { get; set; }
 
+    public bool IsFlagged { get; set; }
+
+    public string? FlagNote { get; set; }
+
+    public DateTimeOffset? FlaggedAt { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

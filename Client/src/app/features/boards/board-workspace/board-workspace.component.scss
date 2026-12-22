@@ -481,6 +481,67 @@
   margin-left: auto;
 }
 
+.active-filter-chips-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.65rem;
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+}
+
+.active-filter-logic-pill {
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.03em;
+  padding: 0.14rem 0.45rem;
+  border-radius: 0.35rem;
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+
+  &.is-or {
+    background: var(--mat-sys-tertiary-container);
+    color: var(--mat-sys-on-tertiary-container);
+  }
+}
+
+.active-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 40%, var(--mat-sys-outline-variant));
+  background: var(--mat-sys-primary-container);
+  color: var(--mat-sys-on-primary-container);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 550;
+  cursor: pointer;
+  max-width: 100%;
+
+  span {
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+
+  mat-icon {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+  }
+}
+
+.active-filter-strip-btn {
+  --mat-button-text-container-height: 28px;
+  --mat-button-text-horizontal-padding: 8px;
+  --mat-button-text-label-text-size: 0.74rem;
+  --mat-button-text-touch-target-display: none;
+}
+
 .archive-drawer {
   padding: 0.85rem 1rem;
   border-radius: 0.85rem;
@@ -892,7 +953,8 @@
   border: 2px solid var(--mat-sys-surface);
 }
 
-.blocked-badge {
+.blocked-badge,
+.flagged-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
@@ -908,6 +970,16 @@
     width: 12px;
     height: 12px;
   }
+}
+
+.flagged-badge {
+  background: var(--app-warning-container);
+  color: var(--app-on-warning-container);
+}
+
+.kanban-card.is-flagged {
+  background: color-mix(in srgb, var(--app-warning-container) 55%, var(--mat-sys-surface));
+  border-left: 3px solid var(--app-warning);
 }
 
 .card-labels {

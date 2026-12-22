@@ -283,6 +283,9 @@ export interface CardSummaryDto {
   readonly lastRequeuedAt?: string | null;
   readonly recurrenceResetChecklists?: boolean;
   readonly resolution?: string | null;
+  readonly isFlagged?: boolean;
+  readonly flagNote?: string | null;
+  readonly flaggedAt?: string | null;
 }
 
 export interface CardDetailDto {
@@ -342,6 +345,9 @@ export interface CardDetailDto {
   readonly lastRequeuedAt?: string | null;
   readonly recurrenceResetChecklists?: boolean;
   readonly resolution?: string | null;
+  readonly isFlagged?: boolean;
+  readonly flagNote?: string | null;
+  readonly flaggedAt?: string | null;
 }
 
 export interface CreateCardRequest {
@@ -428,6 +434,11 @@ export interface MoveCardRequest {
   readonly resolution?: string | null;
   readonly closingCommentMarkdown?: string | null;
   readonly duplicateOfCardId?: string | null;
+}
+
+export interface SetCardFlagRequest {
+  readonly isFlagged: boolean;
+  readonly noteMarkdown?: string | null;
 }
 
 export interface CreateChecklistRequest {

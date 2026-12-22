@@ -691,12 +691,19 @@
               mat-stroked-button
               type="button"
               class="toolbar-chip-btn compact-btn"
-              [matMenuTriggerFor]="filterMenu"
-              [class.active-view-btn]="hasActiveFilters()"
+              (click)="showFilterBuilder.set(!showFilterBuilder())"
+              [attr.aria-expanded]="showFilterBuilder()"
+              [class.active-view-btn]="showFilterBuilder() || hasActiveFilters()"
               data-testid="filters-menu-btn"
             >
               <mat-icon>filter_list</mat-icon>
-              <span>Filters</span>
+              <span>
+                {{
+                  activeBuilderRuleCount() > 0
+                    ? 'Filters (' + activeBuilderRuleCount() + ')'
+                    : 'Filters'
+                }}
+              </span>
             </button>
 
             @if (filterDueState() !== 'all') {
@@ -713,81 +720,6 @@
                 <mat-icon iconPositionEnd>close</mat-icon>
               </button>
             }
-
-            <mat-menu #filterMenu="matMenu">
-              @if (features().priority) {
-                <button mat-menu-item [matMenuTriggerFor]="filterPriorityMenu">
-                  <mat-icon>flag</mat-icon>
-                  <span>Priority</span>
-                </button>
-              }
-              @if (features().dates || features().recurrence) {
-                <button mat-menu-item [matMenuTriggerFor]="filterDueMenu">
-                  <mat-icon>event</mat-icon>
-                  <span>Due State</span>
-                </button>
-              }
-              @if (features().hierarchy && epicCards().length > 0) {
-                <button mat-menu-item [matMenuTriggerFor]="filterEpicMenu">
-                  <mat-icon>bolt</mat-icon>
-                  <span>Parent Epic</span>
-                </button>
-              }
-              @if (features().labels && b.labels.length > 0) {
-                <button mat-menu-item [matMenuTriggerFor]="filterLabelMenu">
-                  <mat-icon>label</mat-icon>
-                  <span>Label</span>
-                </button>
-              }
-              @if (hasActiveFilters()) {
-                <button mat-menu-item (click)="clearFilters()">
-                  <mat-icon>clear_all</mat-icon>
-                  <span>Clear All Filters</span>
-                </button>
-              }
-            </mat-menu>
-            <mat-menu #filterPriorityMenu="matMenu">
-              <button mat-menu-item (click)="filterPriority.set(null)">Any Priority</button>
-              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Urgent)">
-                Urgent
-              </button>
-              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.High)">
-                High
-              </button>
-              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Medium)">
-                Medium
-              </button>
-              <button mat-menu-item (click)="filterPriority.set(cardPriorityConstants.Low)">
-                Low
-              </button>
-            </mat-menu>
-            <mat-menu #filterDueMenu="matMenu">
-              <button mat-menu-item (click)="filterDueState.set('all')">Any Date</button>
-              <button mat-menu-item (click)="filterDueState.set('overdue')">Overdue</button>
-              <button
-                mat-menu-item
-                (click)="filterDueState.set('dueToday')"
-                data-testid="filter-due-today-option"
-              >
-                Due Today
-              </button>
-              <button mat-menu-item (click)="filterDueState.set('dueSoon')">Due Next 7 Days</button>
-              <button mat-menu-item (click)="filterDueState.set('unscheduled')">Unscheduled</button>
-            </mat-menu>
-            <mat-menu #filterEpicMenu="matMenu">
-              <button mat-menu-item (click)="filterParentCardId.set(null)">Any Epic</button>
-              @for (epic of epicCards(); track epic.id) {
-                <button mat-menu-item (click)="filterParentCardId.set(epic.id)">
-                  {{ epic.cardKey }} · {{ epic.title }}
-                </button>
-              }
-            </mat-menu>
-            <mat-menu #filterLabelMenu="matMenu">
-              <button mat-menu-item (click)="filterLabelId.set(null)">Any Label</button>
-              @for (lbl of b.labels; track lbl.id) {
-                <button mat-menu-item (click)="filterLabelId.set(lbl.id)">{{ lbl.name }}</button>
-              }
-            </mat-menu>
 
             <button
               mat-stroked-button
@@ -984,6 +916,13 @@
                 <button mat-menu-item (click)="setGroupBy('custom')">
                   <span>Custom Swimlanes</span>
                 </button>
+                <button
+                  mat-menu-item
+                  (click)="setGroupBy('flagged')"
+                  data-testid="group-by-flagged-option"
+                >
+                  <span>Flagged</span>
+                </button>
                 @if (features().priority) {
                   <button mat-menu-item (click)="setGroupBy('priority')">
                     <span>Priority</span>
@@ -1039,6 +978,55 @@
             </div>
           </div>
         </div>
+
+        @if (showFilterBuilder()) {
+          <app-board-filter-builder
+            [board]="b"
+            [(filterGroup)]="filterGroup"
+            [totalCount]="activeProjectCards().length"
+            [matchingCount]="filteredCards().length"
+            (closed)="showFilterBuilder.set(false)"
+            (clearAll)="clearBuilderFilters()"
+          ></app-board-filter-builder>
+        } @else if (activeConditionChips().length > 0) {
+          <div class="active-filter-chips-strip" data-testid="active-filter-chips-strip">
+            @if (activeConditionChips().length > 1) {
+              <span class="active-filter-logic-pill" [class.is-or]="filterGroup().logic === 'or'">
+                {{ filterGroup().logic === 'or' ? 'ANY (OR)' : 'ALL (AND)' }}
+              </span>
+            }
+            @for (chip of activeConditionChips(); track chip.id) {
+              <button
+                type="button"
+                class="active-filter-chip"
+                (click)="removeActiveFilterChip(chip)"
+                [matTooltip]="'Remove filter: ' + chip.label"
+                data-testid="active-filter-chip"
+              >
+                <span>{{ chip.label }}</span>
+                <mat-icon aria-hidden="true">close</mat-icon>
+              </button>
+            }
+            <button
+              mat-button
+              type="button"
+              class="compact-btn active-filter-strip-btn"
+              (click)="showFilterBuilder.set(true)"
+              data-testid="edit-filters-btn"
+            >
+              Edit filters
+            </button>
+            <button
+              mat-button
+              type="button"
+              class="compact-btn active-filter-strip-btn"
+              (click)="clearBuilderFilters()"
+              data-testid="clear-filter-chips-btn"
+            >
+              Clear
+            </button>
+          </div>
+        }
 
         @if (showSaveViewComposer()) {
           <section class="save-view-bar" data-testid="save-view-composer">
@@ -1363,8 +1351,11 @@
             [selectedCardIds]="selectedCardIds()"
             [(sortField)]="listSortField"
             [(sortAscending)]="listSortAscending"
+            [visibleColumns]="listVisibleColumns()"
+            (visibleColumnsChange)="onListVisibleColumnsChange($event)"
             (openCard)="openLinkedCard($event)"
             (toggleCardSelection)="toggleCardSelection($event.cardId, $event.shiftKey)"
+            (toggleFlag)="toggleCardFlagFromBoard($event)"
             (selectCards)="setSelectedCards($event)"
             (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
             (inlineUpdateCard)="onInlineCardUpdate($event)"
@@ -1567,6 +1558,7 @@
                           [class.density-compact]="density() === cardDensityConstants.Compact"
                           [class.density-detailed]="density() === cardDensityConstants.Detailed"
                           [class.is-selected]="selectedCardIds().has(card.id)"
+                          [class.is-flagged]="card.isFlagged"
                           cdkDrag
                           [cdkDragData]="card"
                           [cdkDragDisabled]="!canEdit()"
@@ -1768,6 +1760,7 @@
                               [class.density-compact]="density() === cardDensityConstants.Compact"
                               [class.density-detailed]="density() === cardDensityConstants.Detailed"
                               [class.is-selected]="selectedCardIds().has(card.id)"
+                              [class.is-flagged]="card.isFlagged"
                               cdkDrag
                               [cdkDragData]="card"
                               [cdkDragDisabled]="!canEdit()"
@@ -1906,6 +1899,14 @@
           <mat-icon>drive_file_move</mat-icon>
           <span>Move to Column...</span>
         </button>
+        <button
+          mat-menu-item
+          (click)="toggleCardFlagFromBoard(card)"
+          data-testid="card-menu-flag-btn"
+        >
+          <mat-icon>{{ card.isFlagged ? 'outlined_flag' : 'flag' }}</mat-icon>
+          <span>{{ card.isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
+        </button>
         @if (cardRecurrenceBadgeLabel(card) && cardIsInDoneStage(card)) {
           <button
             mat-menu-item
@@ -1995,6 +1996,16 @@
         >
           <mat-icon aria-hidden="true">block</mat-icon>
           <span>Blocked</span>
+        </span>
+      }
+      @if (card.isFlagged) {
+        <span
+          class="flagged-badge"
+          [matTooltip]="cardFlaggedTooltip(card)"
+          data-testid="card-flagged-badge"
+        >
+          <mat-icon aria-hidden="true">flag</mat-icon>
+          <span>Flagged</span>
         </span>
       }
     </div>

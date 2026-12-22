@@ -100,6 +100,10 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(doneOption).ToBeVisibleAsync();
         await doneOption.ClickAsync();
         await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        var resolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(resolutionDialog).ToBeVisibleAsync();
+        await resolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync();
+        await Expect(resolutionDialog).Not.ToBeVisibleAsync();
         await Expect(row.GetByTestId("list-col-select")).ToContainTextAsync("Done");
 
         // Reload page and confirm view mode + inline list edits persisted without switching back to Kanban
@@ -163,6 +167,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
         // Verify Card 1 timer was stopped automatically (Start Timer shown, completed entry present)
         await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
         await firstCol
             .GetByTestId("kanban-card")
             .Filter(new() { HasText = "Backend Engine" })
@@ -187,6 +192,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         // Schedule Card 1 for today
         var today = DateTime.Now.Date;
         var todayIso = today.ToString("yyyy-MM-dd");
+        var todayInput = $"{today.Month:D2}/{today.Day:D2}/{today.Year:D4}";
         var targetDate =
             today.DayOfWeek == DayOfWeek.Saturday ? today.AddDays(-1) : today.AddDays(1);
         var targetIso = targetDate.ToString("yyyy-MM-dd");
@@ -198,7 +204,9 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
-        await drawer.Locator("input[formcontrolname='dueDate']").FillAsync(todayIso);
+        var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
+        await dueInput.FillAsync(todayInput);
+        await dueInput.BlurAsync();
         await drawer.GetByTestId("save-card-btn").ClickAsync();
         await Expect(
                 Page.Locator("mat-snack-bar-container, .mdc-snackbar")
@@ -252,6 +260,10 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
         await bulkBar.GetByTestId("bulk-move-menu-btn").ClickAsync();
         await Page.GetByTestId("bulk-move-col-Done").ClickAsync();
+        var bulkResolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(bulkResolutionDialog).ToBeVisibleAsync();
+        await bulkResolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync();
+        await Expect(bulkResolutionDialog).Not.ToBeVisibleAsync();
 
         var doneCol = Page.GetByTestId("kanban-column").Filter(new() { HasText = "Done" });
         await Expect(doneCol.GetByTestId("kanban-card")).ToHaveCountAsync(2);
@@ -361,7 +373,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(listView).ToBeVisibleAsync();
         await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=list"));
 
-        await listView.Locator("button.sort-btn", new() { HasText = "Priority" }).ClickAsync();
+        await listView.Locator("th.col-priority .mat-sort-header-container").ClickAsync();
         await Expect(Page).ToHaveURLAsync(new Regex("[?&]sort=priority"));
 
         await Page.GetByTestId("card-filter-input").FillAsync("Alpha");
@@ -561,6 +573,388 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(betaRow.GetByTestId("list-due-input")).ToHaveValueAsync("12/29/2026");
         await Expect(alphaRow.Locator("input[type='number']")).ToHaveValueAsync("3");
         await Expect(betaRow.Locator("input[type='number']")).ToHaveValueAsync("8");
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ListView_ColumnWidthsColumnChooser_AndComposableAndOrFilters_Work()
+    {
+        await RegisterAndLoginAsync();
+
+        // Create a board with recurrence enabled so the Repeat column renders
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var boardDialog = Page.Locator("app-board-dialog");
+        await Expect(boardDialog).ToBeVisibleAsync();
+        await boardDialog.Locator("input[formcontrolname='title']").FillAsync("List Power Lab");
+        await boardDialog.Locator("input[formcontrolname='keyPrefix']").FillAsync("LPL");
+        await boardDialog.GetByTestId("feature-toggle-recurrence").Locator("input").CheckAsync();
+        await boardDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(boardDialog).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        // Create a label "Backend"
+        await Page.GetByTestId("labels-btn").ClickAsync();
+        var labelDialog = Page.Locator("app-label-manager-dialog");
+        await Expect(labelDialog).ToBeVisibleAsync();
+        await labelDialog.Locator("input[formcontrolname='name']").FillAsync("Backend");
+        await labelDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(labelDialog).ToContainTextAsync("Backend");
+        await labelDialog.Locator("button", new() { HasText = "Done" }).ClickAsync();
+        await Expect(labelDialog).Not.ToBeVisibleAsync();
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+
+        // Card 1: Urgent, recurring weekly (stays in To Do to verify Repeat column width & single-line badge)
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Weekly Sync");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Urgent" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Card 2: Low, non-recurring (moved to Done in List View)
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Completed Spec");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Low" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Card 3: High, non-recurring (stays in To Do)
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("High Priority UI");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Card 4: Low, non-recurring, labeled Backend (stays in To Do)
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Labeled Low Task");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Low" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Open Card 4 to attach "Backend" label
+        await firstCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Labeled Low Task" })
+            .Locator("a.card-title-link")
+            .ClickAsync();
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await drawer.Locator("mat-chip-option", new() { HasText = "Backend" }).ClickAsync();
+        await drawer.GetByTestId("save-card-btn").ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Saved LPL-4" })
+            )
+            .ToBeVisibleAsync();
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        // Switch to List View
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        var listView = Page.GetByTestId("board-list-view");
+        await Expect(listView).ToBeVisibleAsync();
+        var rows = listView.GetByTestId("list-view-row");
+        await Expect(rows).ToHaveCountAsync(4);
+
+        // Move Card 2 ("Completed Spec") to Done via inline status select
+        var completedRow = rows.Filter(new() { HasText = "Completed Spec" });
+        await completedRow.GetByTestId("list-col-select").ClickAsync();
+        await Page.Locator(".cdk-overlay-pane mat-option", new() { HasText = "Done" })
+            .First.ClickAsync();
+        var resolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(resolutionDialog).ToBeVisibleAsync();
+        await resolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync();
+        await Expect(resolutionDialog).Not.ToBeVisibleAsync();
+        await Expect(completedRow.GetByTestId("list-col-select")).ToContainTextAsync("Done");
+
+        // Verify Repeat column stays compact/single-line with minimum width >= 180px
+        var weeklyRow = rows.Filter(new() { HasText = "Weekly Sync" });
+        var repeatBadge = weeklyRow.GetByTestId("list-recurrence-badge");
+        await Expect(repeatBadge).ToBeVisibleAsync();
+        var badgeBox = await repeatBadge.BoundingBoxAsync();
+        var repeatCellBox = await weeklyRow.Locator("td.col-recurrence").BoundingBoxAsync();
+        Assert.IsNotNull(badgeBox);
+        Assert.IsNotNull(repeatCellBox);
+        Assert.IsLessThan(
+            44f,
+            badgeBox.Height,
+            $"Repeat badge wrapped vertically: {badgeBox.Height}px"
+        );
+        Assert.IsGreaterThanOrEqualTo(
+            180f,
+            repeatCellBox.Width,
+            $"Repeat cell too narrow: {repeatCellBox.Width}px"
+        );
+
+        // Open Column Chooser and enable Stage, Labels, Blocked, Created
+        await listView.GetByTestId("list-columns-btn").ClickAsync();
+        var colsMenu = Page.GetByTestId("list-columns-menu");
+        await Expect(colsMenu).ToBeVisibleAsync();
+        foreach (var colId in new[] { "stage", "labels", "blocked", "createdAt" })
+        {
+            await colsMenu.GetByTestId($"list-col-toggle-{colId}").Locator("input").CheckAsync();
+        }
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(colsMenu).Not.ToBeVisibleAsync();
+
+        await Expect(listView.Locator("th.col-stage")).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-labels")).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-blocked")).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-date", new() { HasText = "Created" }))
+            .ToBeVisibleAsync();
+        await Expect(rows.Filter(new() { HasText = "Labeled Low Task" }))
+            .ToContainTextAsync("Backend");
+
+        // Reload confirms selected columns persist in localStorage
+        await Page.ReloadAsync();
+        listView = Page.GetByTestId("board-list-view");
+        await Expect(listView).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-stage")).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-labels")).ToBeVisibleAsync();
+
+        // Open Filter Builder and test Root OR: Status is Done OR Priority is High
+        await Page.GetByTestId("filters-menu-btn").ClickAsync();
+        var builder = Page.GetByTestId("board-filter-builder");
+        await Expect(builder).ToBeVisibleAsync();
+
+        await builder.GetByTestId("filter-root-logic-or").ClickAsync();
+        await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
+        var rule1 = builder.GetByTestId("filter-rule-row").Nth(0);
+        await rule1.GetByTestId("filter-rule-value").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
+
+        await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
+        var rule2 = builder.GetByTestId("filter-rule-row").Nth(1);
+        await rule2.GetByTestId("filter-rule-field").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Priority" }).ClickAsync();
+        await rule2.GetByTestId("filter-rule-value").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+
+        await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(2);
+        await Expect(
+                listView.GetByTestId("list-view-row").Filter(new() { HasText = "Completed Spec" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                listView.GetByTestId("list-view-row").Filter(new() { HasText = "High Priority UI" })
+            )
+            .ToBeVisibleAsync();
+
+        // Switch to nested AND / OR: Status is not Done AND (Priority is High OR Labels has any of Backend)
+        await builder.GetByTestId("filter-clear-rules-btn").ClickAsync();
+        await builder.GetByTestId("filter-root-logic-and").ClickAsync();
+        await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
+        var rootRule = builder.GetByTestId("filter-rule-row").Nth(0);
+        await rootRule.GetByTestId("filter-rule-operator").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "is not" }).ClickAsync();
+        await rootRule.GetByTestId("filter-rule-value").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
+
+        await builder.GetByTestId("filter-add-group-btn").ClickAsync();
+        var nested = builder.GetByTestId("filter-nested-group");
+        await Expect(nested).ToBeVisibleAsync();
+        var nRule1 = nested.GetByTestId("filter-rule-row").Nth(0);
+        await nRule1.GetByTestId("filter-rule-value").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+
+        await nested.GetByTestId("filter-group-add-rule").ClickAsync();
+        var nRule2 = nested.GetByTestId("filter-rule-row").Nth(1);
+        await nRule2.GetByTestId("filter-rule-value").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Backend" }).ClickAsync();
+        await Page.Keyboard.PressAsync("Escape");
+
+        await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(2);
+        await Expect(
+                listView.GetByTestId("list-view-row").Filter(new() { HasText = "High Priority UI" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                listView.GetByTestId("list-view-row").Filter(new() { HasText = "Labeled Low Task" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]f="));
+
+        // Verify mobile 360px has no horizontal overflow with Filter Builder open on List View
+        await Page.SetViewportSizeAsync(360, 740);
+        await ExpectNoHorizontalOverflowAsync();
+        await Page.SetViewportSizeAsync(1280, 720);
+
+        // Reload preserves URL filter state and chips strip
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("board-list-view").GetByTestId("list-view-row"))
+            .ToHaveCountAsync(2);
+        await Expect(Page.GetByTestId("active-filter-chips-strip")).ToBeVisibleAsync();
+
+        // Save current view with custom columns + nested filter
+        await Page.GetByTestId("saved-views-trigger").ClickAsync();
+        await Page.GetByTestId("open-save-view-btn").ClickAsync();
+        await Page.GetByTestId("save-view-name-input").FillAsync("Nested Triage");
+        await Page.GetByTestId("save-view-submit-btn").ClickAsync();
+        await Expect(Page.GetByTestId("save-view-composer")).Not.ToBeVisibleAsync();
+
+        // Clear filters and reset columns
+        await Page.GetByTestId("clear-filter-chips-btn").ClickAsync();
+        await Page.GetByTestId("list-columns-btn").ClickAsync();
+        await Page.GetByTestId("list-columns-reset-btn").ClickAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.GetByTestId("board-list-view").GetByTestId("list-view-row"))
+            .ToHaveCountAsync(4);
+        await Expect(Page.GetByTestId("board-list-view").Locator("th.col-stage"))
+            .ToHaveCountAsync(0);
+
+        // Re-apply saved view restores both nested filter and custom columns
+        await Page.GetByTestId("saved-views-trigger").ClickAsync();
+        await Page.GetByTestId("apply-saved-view-Nested Triage").ClickAsync();
+        await Expect(Page.GetByTestId("board-list-view").GetByTestId("list-view-row"))
+            .ToHaveCountAsync(2);
+        await Expect(Page.GetByTestId("board-list-view").Locator("th.col-stage"))
+            .ToBeVisibleAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task CardFlagging_PromptNotesSwimlaneListColumnAndFilter_Work()
+    {
+        await RegisterAndLoginAsync();
+
+        // Create a board
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var boardDialog = Page.Locator("app-board-dialog");
+        await Expect(boardDialog).ToBeVisibleAsync();
+        await boardDialog.Locator("input[formcontrolname='title']").FillAsync("Flagging Lab");
+        await boardDialog.Locator("input[formcontrolname='keyPrefix']").FillAsync("FLG");
+        await boardDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(boardDialog).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        // Create two cards
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        var createDialog = Page.GetByTestId("create-card-dialog");
+
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Flagged Ticket");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Normal Ticket");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Add flag via card context menu with optional note
+        var flaggedCard = Page.GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Flagged Ticket" });
+        await Expect(flaggedCard).ToBeVisibleAsync();
+        await flaggedCard.Locator("button.card-menu-btn").ClickAsync();
+        await Page.GetByTestId("card-menu-flag-btn").ClickAsync();
+
+        var flagDialog = Page.GetByTestId("card-flag-dialog");
+        await Expect(flagDialog).ToBeVisibleAsync();
+        await flagDialog.GetByTestId("flag-note-input").FillAsync("Waiting on vendor API key");
+        await flagDialog.GetByTestId("flag-confirm-btn").ClickAsync();
+        await Expect(flagDialog).Not.ToBeVisibleAsync();
+
+        // Verify amber flagged badge and class on board card
+        await Expect(flaggedCard.GetByTestId("card-flagged-badge")).ToBeVisibleAsync();
+        await Expect(flaggedCard).ToHaveClassAsync(new Regex(@"\bis-flagged\b"));
+
+        // Open card detail drawer and verify flag banner + comment
+        await flaggedCard.Locator("a.card-title-link").ClickAsync();
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("drawer-flag-banner")).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("drawer-flag-note"))
+            .ToContainTextAsync("Waiting on vendor API key");
+        await Expect(drawer).ToContainTextAsync("Flag added:");
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        // Group By Flagged -> verify Flagged (1) and Not Flagged (1) swimlanes
+        await Page.GetByTestId("group-by-btn").ClickAsync();
+        await Page.GetByTestId("group-by-flagged-option").ClickAsync();
+        var swimlanes = Page.GetByTestId("swimlane-row");
+        await Expect(swimlanes).ToHaveCountAsync(2);
+        var flaggedLane = swimlanes.Filter(new() { HasText = "Flagged" }).First;
+        var notFlaggedLane = swimlanes.Filter(new() { HasText = "Not Flagged" });
+        await Expect(flaggedLane.GetByTestId("swimlane-row-count")).ToHaveTextAsync("1");
+        await Expect(notFlaggedLane.GetByTestId("swimlane-row-count")).ToHaveTextAsync("1");
+
+        // Verify mobile 360px layout has no horizontal overflow with Flagged swimlanes & drawer header
+        await Page.SetViewportSizeAsync(360, 740);
+        await ExpectNoHorizontalOverflowAsync();
+
+        await Page.GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Flagged Ticket" })
+            .Locator("a.card-title-link")
+            .ClickAsync();
+        await Expect(drawer).ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await Expect(drawer.GetByTestId("drawer-flag-btn")).Not.ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("toggle-drawer-expand-btn")).Not.ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("drawer-more-actions-btn")).ToBeVisibleAsync();
+        await drawer.GetByTestId("drawer-more-actions-btn").ClickAsync();
+        await Expect(Page.GetByTestId("drawer-menu-flag-btn")).ToBeVisibleAsync();
+        await Expect(Page.GetByTestId("drawer-menu-flag-btn")).ToContainTextAsync("Remove Flag");
+        await Expect(Page.GetByTestId("drawer-menu-copy-link-btn")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        await Page.SetViewportSizeAsync(1280, 720);
+
+        // Switch to List View -> Flagged column auto-visible with badge + note preview
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        var listView = Page.GetByTestId("board-list-view");
+        await Expect(listView).ToBeVisibleAsync();
+        await Expect(listView.Locator("th.col-flagged")).ToBeVisibleAsync();
+        var flaggedRow = listView
+            .GetByTestId("list-view-row")
+            .Filter(new() { HasText = "Flagged Ticket" });
+        await Expect(flaggedRow.GetByTestId("list-flagged-badge")).ToBeVisibleAsync();
+        await Expect(flaggedRow.GetByTestId("list-flagged-badge"))
+            .ToContainTextAsync("Waiting on vendor API key");
+
+        // Filter Builder quick preset: Flagged
+        await Page.GetByTestId("filters-menu-btn").ClickAsync();
+        var builder = Page.GetByTestId("board-filter-builder");
+        await Expect(builder).ToBeVisibleAsync();
+        await builder.GetByTestId("filter-preset-flagged").ClickAsync();
+        await Expect(builder.GetByTestId("filter-match-summary"))
+            .ToContainTextAsync("1 of 2 matching");
+        await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(1);
+        await builder.GetByTestId("filter-preset-flagged").ClickAsync();
+        await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(2);
+
+        // Remove flag from List View badge -> verify existing note shown, add removal note
+        await flaggedRow.GetByTestId("list-flagged-badge").ClickAsync();
+        await Expect(flagDialog).ToBeVisibleAsync();
+        await Expect(flagDialog.GetByTestId("flag-existing-note"))
+            .ToContainTextAsync("Waiting on vendor API key");
+        await flagDialog.GetByTestId("flag-note-input").FillAsync("Vendor API key arrived");
+        await flagDialog.GetByTestId("flag-confirm-btn").ClickAsync();
+        await Expect(flagDialog).Not.ToBeVisibleAsync();
+
+        // Flagged badge removed, and removal note saved in card comments
+        await Expect(flaggedRow.GetByTestId("list-flagged-badge")).ToHaveCountAsync(0);
+        await flaggedRow.Locator(".title-link-btn").ClickAsync();
+        await Expect(drawer).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("drawer-flag-banner")).Not.ToBeVisibleAsync();
+        await Expect(drawer).ToContainTextAsync("Flag removed:");
+        await Expect(drawer).ToContainTextAsync("Vendor API key arrived");
     }
 
     private async Task DragWithStepsAsync(ILocator source, ILocator target)

@@ -1,0 +1,75 @@
+<div class="dialog-shell" data-testid="card-flag-dialog">
+  <div mat-dialog-title class="dialog-header">
+    <div class="title-row">
+      <div class="badge-icon" [class.is-unflag]="data.mode === 'unflag'">
+        <mat-icon aria-hidden="true">{{
+          data.mode === 'flag' ? 'flag' : 'outlined_flag'
+        }}</mat-icon>
+      </div>
+      <div>
+        <h2>{{ data.mode === 'flag' ? 'Add Flag' : 'Remove Flag' }}</h2>
+        <p class="subtitle">
+          @if (data.mode === 'flag') {
+            Flagging <strong>{{ data.cardKey }}</strong> as impeded or needing attention
+          } @else {
+            Removing flag from <strong>{{ data.cardKey }}</strong>
+          }
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <mat-dialog-content class="dialog-body">
+    @if (data.cardTitle) {
+      <p class="card-summary-line">{{ data.cardTitle }}</p>
+    }
+
+    @if (data.mode === 'unflag' && data.existingFlagNote?.trim()) {
+      <div class="existing-note-box" data-testid="flag-existing-note">
+        <span class="existing-note-label">Current flag note</span>
+        <p class="existing-note-text">{{ data.existingFlagNote }}</p>
+      </div>
+    }
+
+    <mat-form-field appearance="outline" class="full-width">
+      <mat-label>
+        {{ data.mode === 'flag' ? 'Reason / note (optional)' : 'Resolution note (optional)' }}
+      </mat-label>
+      <textarea
+        matInput
+        rows="3"
+        maxlength="10000"
+        [value]="note()"
+        (input)="note.set($any($event.target).value)"
+        [placeholder]="
+          data.mode === 'flag'
+            ? 'Explain what is blocking or impeding this item...'
+            : 'Explain why the flag is being removed...'
+        "
+        data-testid="flag-note-input"
+      ></textarea>
+      <mat-hint>
+        {{
+          data.mode === 'flag'
+            ? 'Optional — saved on the flag and posted as a card comment.'
+            : 'Optional — if provided, posted as a card comment.'
+        }}
+      </mat-hint>
+    </mat-form-field>
+  </mat-dialog-content>
+
+  <mat-dialog-actions align="end" class="dialog-actions">
+    <button mat-button type="button" (click)="dialogRef.close()" data-testid="flag-cancel-btn">
+      Cancel
+    </button>
+    <button
+      mat-flat-button
+      color="primary"
+      type="button"
+      (click)="confirm()"
+      data-testid="flag-confirm-btn"
+    >
+      {{ data.mode === 'flag' ? 'Add Flag' : 'Remove Flag' }}
+    </button>
+  </mat-dialog-actions>
+</div>

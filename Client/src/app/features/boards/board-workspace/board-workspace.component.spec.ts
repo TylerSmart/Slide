@@ -1597,4 +1597,177 @@ describe('BoardWorkspaceComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="active-due-filter-chip"]'),
     ).toBeNull();
   });
+
+  it('opens Filter Builder, evaluates composable AND/OR filters, syncs URL param f, and persists filters + listColumns in Saved Views', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const cardA = {
+      ...mockBoard.cards[0],
+      id: 'fa-1',
+      cardNumber: 1,
+      cardKey: 'RD-1',
+      title: 'Urgent API Fix',
+      columnId: 'c-1',
+      priority: CardPriorities.Urgent,
+      labelIds: ['l-1'],
+    };
+    const cardB = {
+      ...mockBoard.cards[0],
+      id: 'fa-2',
+      cardNumber: 2,
+      cardKey: 'RD-2',
+      title: 'Done Cleanup',
+      columnId: 'c-2',
+      priority: CardPriorities.Low,
+      labelIds: [],
+    };
+    const cardC = {
+      ...mockBoard.cards[0],
+      id: 'fa-3',
+      cardNumber: 3,
+      cardKey: 'RD-3',
+      title: 'Normal Backlog',
+      columnId: 'c-1',
+      priority: CardPriorities.Medium,
+      labelIds: [],
+    };
+    component['board'].set({ ...mockBoard, cards: [cardA, cardB, cardC] });
+    fixture.detectChanges();
+
+    const filtersBtn = fixture.nativeElement.querySelector(
+      '[data-testid="filters-menu-btn"]',
+    ) as HTMLButtonElement;
+    filtersBtn.click();
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="board-filter-builder"]'),
+    ).toBeTruthy();
+
+    // Apply OR filter: Status is Done OR Priority is Urgent -> matches fa-1 & fa-2
+    component['filterGroup'].set({
+      kind: 'group',
+      id: 'g-test-or',
+      logic: 'or',
+      conditions: [
+        { kind: 'rule', id: 'r-1', field: 'column', operator: 'is', value: 'c-2' },
+        {
+          kind: 'rule',
+          id: 'r-2',
+          field: 'priority',
+          operator: 'is',
+          value: String(CardPriorities.Urgent),
+        },
+      ],
+    });
+    fixture.detectChanges();
+    expect(component['filteredCards']().map((c) => c.id)).toEqual(['fa-1', 'fa-2']);
+    expect(filtersBtn.textContent).toContain('Filters (2)');
+    expect(navSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: expect.objectContaining({
+          f: expect.stringContaining('"l":"or"'),
+        }),
+      }),
+    );
+
+    // Close builder -> shows removable chip strip with ANY (OR) badge
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="close-filter-builder-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    const strip = fixture.nativeElement.querySelector(
+      '[data-testid="active-filter-chips-strip"]',
+    ) as HTMLElement;
+    expect(strip).toBeTruthy();
+    expect(strip.textContent).toContain('ANY (OR)');
+
+    // Persist list columns and save current view payload
+    component['onListVisibleColumnsChange'](['cardKey', 'title', 'stage']);
+    const savedViewService = TestBed.inject(SavedViewService);
+    const createViewSpy = vi.spyOn(savedViewService, 'createView').mockReturnValue(
+      of({
+        id: 'sv-created',
+        boardId: mockBoard.id,
+        createdByUserId: 'u-1',
+        createdByUsername: 'alice',
+        name: 'Triage OR',
+        viewMode: 'list',
+        filterJson: '{}',
+        isShared: false,
+        createdAt: '',
+        modifiedAt: '',
+      }),
+    );
+    component['viewMode'].set('list');
+    component['newSavedViewName'].set('Triage OR');
+    component['saveCurrentView']();
+
+    expect(createViewSpy).toHaveBeenCalledTimes(1);
+    const savedPayload = createViewSpy.mock.calls[0][1];
+    const parsedPreset = JSON.parse(savedPayload.filterJson) as {
+      filterGroup: { logic: string; conditions: unknown[] };
+      listColumns: string[];
+    };
+    expect(parsedPreset.filterGroup.logic).toBe('or');
+    expect(parsedPreset.filterGroup.conditions.length).toBe(2);
+    expect(parsedPreset.listColumns).toEqual(['cardKey', 'title', 'stage']);
+
+    // Clear and re-apply saved view restores both filter group and list columns
+    component['board'].set({ ...mockBoard, cards: [cardA, cardB, cardC] });
+    component['clearFilters']();
+    component['onListVisibleColumnsChange'](null);
+    fixture.detectChanges();
+    expect(component['filteredCards']().length).toBe(3);
+    expect(component['listVisibleColumns']()).toBeNull();
+
+    component['applySavedView']({
+      id: 'sv-1',
+      boardId: mockBoard.id,
+      createdByUserId: 'u-1',
+      createdByUsername: 'alice',
+      name: 'Triage OR',
+      viewMode: 'list',
+      filterJson: savedPayload.filterJson,
+      isShared: false,
+      createdAt: '',
+      modifiedAt: '',
+    });
+    fixture.detectChanges();
+    expect(component['filteredCards']().map((c) => c.id)).toEqual(['fa-1', 'fa-2']);
+    expect(component['listVisibleColumns']()).toEqual(['cardKey', 'title', 'stage']);
+  });
+
+  it('groups cards into Flagged and Not Flagged swimlanes and shows amber badge on flagged cards', () => {
+    const flaggedCard = {
+      ...mockBoard.cards[0],
+      id: 'fl-1',
+      cardKey: 'SLD-10',
+      title: 'Impeded task',
+      isFlagged: true,
+      flagNote: 'Waiting on review',
+    };
+    const normalCard = {
+      ...mockBoard.cards[0],
+      id: 'fl-2',
+      cardKey: 'SLD-11',
+      title: 'Normal task',
+      isFlagged: false,
+    };
+
+    component['board'].set({ ...mockBoard, cards: [flaggedCard, normalCard] });
+    component['setGroupBy']('flagged');
+    fixture.detectChanges();
+
+    const rows = component['swimlaneRows']();
+    expect(rows.map((r) => r.title)).toEqual(['Flagged', 'Not Flagged']);
+    expect(component['swimlaneRowCardCount'](rows[0])).toBe(1);
+    expect(component['swimlaneRowCardCount'](rows[1])).toBe(1);
+    expect(fixture.nativeElement.querySelector('[data-testid="card-flagged-badge"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.kanban-card.is-flagged')).toBeTruthy();
+    expect(component['cardFlaggedTooltip'](flaggedCard)).toBe('Flagged: Waiting on review');
+  });
 });

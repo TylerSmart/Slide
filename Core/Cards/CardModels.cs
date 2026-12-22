@@ -126,7 +126,10 @@ public sealed record CardSummaryDto(
     int RecurrenceIntervalValue = 1,
     int RecurrenceDaysOfWeek = 0,
     int? RecurrenceDayOfMonth = null,
-    bool RecurrenceRequeueImmediately = false
+    bool RecurrenceRequeueImmediately = false,
+    bool IsFlagged = false,
+    string? FlagNote = null,
+    DateTimeOffset? FlaggedAt = null
 );
 
 public sealed record CardDetailDto(
@@ -185,7 +188,10 @@ public sealed record CardDetailDto(
     int RecurrenceIntervalValue = 1,
     int RecurrenceDaysOfWeek = 0,
     int? RecurrenceDayOfMonth = null,
-    bool RecurrenceRequeueImmediately = false
+    bool RecurrenceRequeueImmediately = false,
+    bool IsFlagged = false,
+    string? FlagNote = null,
+    DateTimeOffset? FlaggedAt = null
 );
 
 public sealed record CreateCardRequest(
@@ -272,6 +278,11 @@ public sealed record MoveCardRequest(
     [MaxLength(80)] string? Resolution = null,
     [MaxLength(10000)] string? ClosingCommentMarkdown = null,
     Guid? DuplicateOfCardId = null
+);
+
+public sealed record SetCardFlagRequest(
+    bool IsFlagged,
+    [MaxLength(10000)] string? NoteMarkdown = null
 );
 
 public sealed record CreateChecklistRequest([Required, MaxLength(160)] string Title);

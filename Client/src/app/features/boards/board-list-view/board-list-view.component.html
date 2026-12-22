@@ -1,4 +1,75 @@
 <div class="list-table-shell" data-testid="board-list-view">
+  <div class="list-table-toolbar">
+    <span class="list-toolbar-meta">
+      {{ sortedCards().length }} {{ sortedCards().length === 1 ? 'item' : 'items' }}
+    </span>
+    <button
+      mat-stroked-button
+      type="button"
+      class="list-columns-btn compact-btn"
+      [class.is-customized]="hasCustomColumnSelection()"
+      [matMenuTriggerFor]="columnsMenu"
+      aria-label="Customize visible list columns"
+      data-testid="list-columns-btn"
+    >
+      <mat-icon>view_column</mat-icon>
+      <span>Columns ({{ visibleToggleableCount() }}/{{ availableColumns().length }})</span>
+    </button>
+    <mat-menu #columnsMenu="matMenu" class="list-columns-menu">
+      <div class="list-columns-menu-panel" data-testid="list-columns-menu">
+        <div class="list-columns-menu-header">
+          <span class="list-columns-menu-title">Visible columns</span>
+          <div class="list-columns-menu-actions">
+            <button
+              mat-button
+              type="button"
+              class="compact-btn"
+              (click)="$event.stopPropagation(); showAllColumns()"
+              data-testid="list-columns-show-all-btn"
+            >
+              Show all
+            </button>
+            <button
+              mat-button
+              type="button"
+              class="compact-btn"
+              [disabled]="!hasCustomColumnSelection()"
+              (click)="$event.stopPropagation(); resetColumns()"
+              data-testid="list-columns-reset-btn"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+        <div class="list-columns-menu-body">
+          @for (section of groupedAvailableColumns(); track section.group) {
+            <div class="list-columns-group">
+              <div class="list-columns-group-label">{{ section.label }}</div>
+              @for (col of section.columns; track col.id) {
+                <mat-checkbox
+                  class="list-columns-option"
+                  [checked]="isColumnVisible(col.id)"
+                  [disabled]="col.required === true"
+                  (click)="$event.stopPropagation()"
+                  (change)="toggleColumn(col.id, $event.checked)"
+                  [attr.data-testid]="'list-col-toggle-' + col.id"
+                >
+                  <span class="list-columns-option-label">
+                    <mat-icon aria-hidden="true">{{ col.icon }}</mat-icon>
+                    <span>{{ col.label }}</span>
+                    @if (col.required) {
+                      <span class="list-columns-required-tag">Required</span>
+                    }
+                  </span>
+                </mat-checkbox>
+              }
+            </div>
+          }
+        </div>
+      </div>
+    </mat-menu>
+  </div>
+
   <div class="list-table-scroll" #listScrollContainer>
     <table
       mat-table
@@ -59,7 +130,7 @@
         <th mat-header-cell *matHeaderCellDef mat-sort-header="title" class="col-title">Title</th>
         <td mat-cell *matCellDef="let card" class="col-title">
           <div class="title-cell-inner">
-            @if (features().hierarchy && card.parentCardKey) {
+            @if (features().hierarchy && card.parentCardKey && !isColumnVisible('parent')) {
               <span class="list-epic-pill" [style.--epic-color]="card.parentCardColor || '#9333ea'">
                 {{ card.parentCardKey }}
               </span>
@@ -67,8 +138,17 @@
             <button type="button" class="title-link-btn" (click)="openCard.emit(card.cardKey)">
               {{ card.title }}
             </button>
-            @if (card.isBlocked) {
+            @if (card.isBlocked && !isColumnVisible('blocked')) {
               <span class="blocked-pill">Blocked</span>
+            }
+            @if (card.isFlagged && !isColumnVisible('flagged')) {
+              <span
+                class="flagged-pill"
+                [matTooltip]="card.flagNote ? 'Flagged: ' + card.flagNote : 'Flagged'"
+                data-testid="list-inline-flagged-badge"
+              >
+                Flagged
+              </span>
             }
           </div>
         </td>
@@ -76,7 +156,7 @@
 
       <ng-container matColumnDef="column">
         <th mat-header-cell *matHeaderCellDef mat-sort-header="column" class="col-column">
-          Column
+          Status
         </th>
         <td mat-cell *matCellDef="let card" class="col-column">
           <div class="list-col-cell-inner">
@@ -90,7 +170,7 @@
                   #listColSelect
                   [value]="card.columnId"
                   (selectionChange)="onColumnSelect(card, $event.value, listColSelect)"
-                  [attr.aria-label]="'Column for ' + card.cardKey"
+                  [attr.aria-label]="'Status for ' + card.cardKey"
                   data-testid="list-col-select"
                 >
                   @for (col of allowedColumnsForCard(card); track col.id) {
@@ -101,18 +181,223 @@
             } @else {
               <span class="list-status-pill">{{ columnTitle(card.columnId) }}</span>
             }
-            @if (card.resolution; as res) {
+            @if (card.resolution && !isColumnVisible('resolution')) {
               <span
                 class="list-resolution-badge"
-                [class.is-resolution-warn]="cardResolutionTone(res) === 'warn'"
-                [class.is-resolution-muted]="cardResolutionTone(res) === 'muted'"
+                [class.is-resolution-warn]="cardResolutionTone(card.resolution) === 'warn'"
+                [class.is-resolution-muted]="cardResolutionTone(card.resolution) === 'muted'"
                 data-testid="list-resolution-badge"
               >
                 <mat-icon aria-hidden="true">task_alt</mat-icon>
-                <span>{{ res }}</span>
+                <span>{{ card.resolution }}</span>
               </span>
             }
           </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="stage">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="stage" class="col-stage">Stage</th>
+        <td mat-cell *matCellDef="let card" class="col-stage">
+          @let stage = cardStage(card);
+          <span class="list-stage-badge" [class]="stageClass(stage)" data-testid="list-stage-badge">
+            {{ stageLabel(stage) }}
+          </span>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="workType">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="workType" class="col-work-type">
+          Type
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-work-type">
+          @if (card.workItemTypeName) {
+            <span class="list-work-type-cell" data-testid="list-work-type-cell">
+              <mat-icon
+                class="list-type-icon"
+                [style.color]="card.workItemTypeColor || '#2563eb'"
+                aria-hidden="true"
+              >
+                {{ card.workItemTypeIcon || 'check_box' }}
+              </mat-icon>
+              <span>{{ card.workItemTypeName }}</span>
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="blocked">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="blocked"
+          start="desc"
+          class="col-blocked"
+        >
+          Blocked
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-blocked">
+          @if (card.isBlocked) {
+            <span class="blocked-pill list-blocked-pill" data-testid="list-blocked-badge">
+              <mat-icon aria-hidden="true">block</mat-icon>
+              <span>
+                {{
+                  card.activeBlockerCount > 0
+                    ? 'Blocked (' + card.activeBlockerCount + ')'
+                    : 'Blocked'
+                }}
+              </span>
+            </span>
+          } @else {
+            <span class="muted">Clear</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="flagged">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="flagged"
+          start="desc"
+          class="col-flagged"
+        >
+          Flagged
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-flagged">
+          @if (canEdit()) {
+            @if (card.isFlagged) {
+              <button
+                type="button"
+                class="list-flag-btn is-flagged"
+                (click)="$event.stopPropagation(); toggleFlag.emit(card)"
+                [matTooltip]="
+                  card.flagNote
+                    ? 'Flagged: ' + card.flagNote + ' — click to remove'
+                    : 'Flagged — click to remove'
+                "
+                [attr.aria-label]="'Remove flag from ' + card.cardKey"
+                data-testid="list-flagged-badge"
+              >
+                <mat-icon aria-hidden="true">flag</mat-icon>
+                <span class="list-flag-label">Flagged</span>
+                @if (card.flagNote) {
+                  <span class="list-flag-note-preview">{{ card.flagNote }}</span>
+                }
+              </button>
+            } @else {
+              <button
+                type="button"
+                class="list-flag-btn is-unflagged"
+                (click)="$event.stopPropagation(); toggleFlag.emit(card)"
+                matTooltip="Add flag"
+                [attr.aria-label]="'Add flag to ' + card.cardKey"
+                data-testid="list-flag-add-btn"
+              >
+                <mat-icon aria-hidden="true">outlined_flag</mat-icon>
+                <span>Flag</span>
+              </button>
+            }
+          } @else if (card.isFlagged) {
+            <span
+              class="list-flag-pill"
+              [matTooltip]="card.flagNote ? 'Flagged: ' + card.flagNote : 'Flagged'"
+              data-testid="list-flagged-badge"
+            >
+              <mat-icon aria-hidden="true">flag</mat-icon>
+              <span>Flagged</span>
+              @if (card.flagNote) {
+                <span class="list-flag-note-preview">{{ card.flagNote }}</span>
+              }
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="resolution">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="resolution" class="col-resolution">
+          Resolution
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-resolution">
+          @if (card.resolution; as res) {
+            <span
+              class="list-resolution-badge"
+              [class.is-resolution-warn]="cardResolutionTone(res) === 'warn'"
+              [class.is-resolution-muted]="cardResolutionTone(res) === 'muted'"
+              data-testid="list-resolution-col-badge"
+            >
+              <mat-icon aria-hidden="true">task_alt</mat-icon>
+              <span>{{ res }}</span>
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="labels">
+        <th mat-header-cell *matHeaderCellDef class="col-labels">Labels</th>
+        <td mat-cell *matCellDef="let card" class="col-labels">
+          @let labels = cardLabels(card);
+          @if (labels.length > 0) {
+            <div class="list-labels-cell" data-testid="list-labels-cell">
+              @for (lbl of labels; track lbl.id) {
+                <span class="list-label-pill" [style.background-color]="lbl.color">
+                  {{ lbl.name }}
+                </span>
+              }
+            </div>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="parent">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="parent" class="col-parent">
+          Parent Epic
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-parent">
+          @if (card.parentCardKey) {
+            <button
+              type="button"
+              class="parent-link-btn"
+              (click)="openCard.emit(card.parentCardKey)"
+              [matTooltip]="card.parentCardTitle || card.parentCardKey"
+              data-testid="list-parent-link"
+            >
+              <span class="list-epic-pill" [style.--epic-color]="card.parentCardColor || '#9333ea'">
+                {{ card.parentCardKey }}
+              </span>
+              @if (card.parentCardTitle) {
+                <span class="parent-link-title">{{ card.parentCardTitle }}</span>
+              }
+            </button>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="swimlane">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="swimlane" class="col-swimlane">
+          Swimlane
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-swimlane">
+          @if (swimlaneName(card.swimlaneId); as laneTitle) {
+            <span class="list-swimlane-cell" data-testid="list-swimlane-cell">
+              @if (swimlaneColor(card.swimlaneId); as laneColor) {
+                <span class="swimlane-dot" [style.background-color]="laneColor"></span>
+              }
+              <span>{{ laneTitle }}</span>
+            </span>
+          } @else {
+            <span class="muted">General</span>
+          }
         </td>
       </ng-container>
 
@@ -145,10 +430,16 @@
       </ng-container>
 
       <ng-container matColumnDef="recurrence">
-        <th mat-header-cell *matHeaderCellDef class="col-recurrence">Repeat</th>
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="recurrence" class="col-recurrence">
+          Repeat
+        </th>
         <td mat-cell *matCellDef="let card" class="col-recurrence">
           @if (cardRecurrenceLabel(card); as label) {
-            <span class="list-recurrence-badge" data-testid="list-recurrence-badge">
+            <span
+              class="list-recurrence-badge"
+              [matTooltip]="label"
+              data-testid="list-recurrence-badge"
+            >
               <mat-icon aria-hidden="true">autorenew</mat-icon>
               <span>{{ label }}</span>
             </span>
@@ -195,6 +486,19 @@
         </td>
       </ng-container>
 
+      <ng-container matColumnDef="startDate">
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="startDate" class="col-date">
+          Start Date
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-date">
+          @if (card.startDate) {
+            <span>{{ card.startDate | date: 'MMM d, y' }}</span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="dueDate">
         <th mat-header-cell *matHeaderCellDef mat-sort-header="dueDate" class="col-due">
           Due Date
@@ -227,6 +531,25 @@
         </td>
       </ng-container>
 
+      <ng-container matColumnDef="completedAt">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="completedAt"
+          start="desc"
+          class="col-date"
+        >
+          Completed
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-date">
+          @if (card.completedAt) {
+            <span>{{ card.completedAt | date: 'MMM d, y' }}</span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="storyPoints">
         <th mat-header-cell *matHeaderCellDef mat-sort-header="storyPoints" class="col-points">
           Points
@@ -255,7 +578,9 @@
       </ng-container>
 
       <ng-container matColumnDef="assignees">
-        <th mat-header-cell *matHeaderCellDef class="col-assignees">Assignees</th>
+        <th mat-header-cell *matHeaderCellDef mat-sort-header="assignees" class="col-assignees">
+          Assignees
+        </th>
         <td mat-cell *matCellDef="let card" class="col-assignees">
           @if (card.assignees.length > 0) {
             <div class="assignees-cell-inner">
@@ -279,6 +604,98 @@
         </td>
       </ng-container>
 
+      <ng-container matColumnDef="checklist">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="checklist"
+          start="desc"
+          class="col-metric"
+        >
+          Checklist
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-metric">
+          @if (card.checklistItemCount > 0) {
+            <span
+              class="list-metric-cell"
+              [class.is-complete]="card.completedChecklistItemCount === card.checklistItemCount"
+              data-testid="list-checklist-cell"
+            >
+              <mat-icon aria-hidden="true">check_box</mat-icon>
+              <span>{{ card.completedChecklistItemCount }}/{{ card.checklistItemCount }}</span>
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="comments">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="comments"
+          start="desc"
+          class="col-metric"
+        >
+          Comments
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-metric">
+          @if (card.commentCount > 0) {
+            <span class="list-metric-cell">
+              <mat-icon aria-hidden="true">chat_bubble_outline</mat-icon>
+              <span>{{ card.commentCount }}</span>
+            </span>
+          } @else {
+            <span class="muted">0</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="attachments">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="attachments"
+          start="desc"
+          class="col-metric"
+        >
+          Files
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-metric">
+          @if (card.attachmentCount > 0) {
+            <span class="list-metric-cell">
+              <mat-icon aria-hidden="true">attach_file</mat-icon>
+              <span>{{ card.attachmentCount }}</span>
+            </span>
+          } @else {
+            <span class="muted">0</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="links">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="links"
+          start="desc"
+          class="col-metric"
+        >
+          Links
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-metric">
+          @if (card.linkCount > 0) {
+            <span class="list-metric-cell">
+              <mat-icon aria-hidden="true">link</mat-icon>
+              <span>{{ card.linkCount }}</span>
+            </span>
+          } @else {
+            <span class="muted">0</span>
+          }
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="tracked">
         <th
           mat-header-cell
@@ -291,6 +708,44 @@
         </th>
         <td mat-cell *matCellDef="let card" class="col-tracked tracked-cell">
           {{ formatDuration(card.totalTrackedSeconds) }}
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="createdAt">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="createdAt"
+          start="desc"
+          class="col-date"
+        >
+          Created
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-date">
+          @if (card.createdAt) {
+            <span>{{ card.createdAt | date: 'MMM d, y' }}</span>
+          } @else {
+            <span class="muted">—</span>
+          }
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="modifiedAt">
+        <th
+          mat-header-cell
+          *matHeaderCellDef
+          mat-sort-header="modifiedAt"
+          start="desc"
+          class="col-date"
+        >
+          Updated
+        </th>
+        <td mat-cell *matCellDef="let card" class="col-date">
+          @if (card.modifiedAt) {
+            <span>{{ card.modifiedAt | date: 'MMM d, y' }}</span>
+          } @else {
+            <span class="muted">—</span>
+          }
         </td>
       </ng-container>
 
@@ -308,6 +763,7 @@
         mat-row
         *matRowDef="let card; columns: displayedColumns()"
         [class.selected-row]="selectedCardIds().has(card.id)"
+        [class.flagged-row]="card.isFlagged"
         (click)="onRowClick($event, card)"
         data-testid="list-view-row"
         [attr.data-card-key]="card.cardKey"

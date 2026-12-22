@@ -488,4 +488,151 @@ describe('BoardListViewComponent', () => {
     fixture.detectChanges();
     expect(Array.from(currentSelection).sort()).toEqual(['card-1', 'card-2', 'card-3']);
   });
+
+  it('toggles additional columns via column chooser, supports show all/reset, and sorts new columns', async () => {
+    const richBoard: BoardDetailDto = {
+      ...mockBoard,
+      labels: [{ id: 'lbl-1', boardId: 'b-1', name: 'Backend', color: '#2563eb' }],
+    };
+    const c1: CardSummaryDto = {
+      ...makeCard(1),
+      columnId: 'c-1',
+      labelIds: ['lbl-1'],
+      isBlocked: false,
+      commentCount: 1,
+      checklistItemCount: 2,
+      completedChecklistItemCount: 1,
+      createdAt: '2026-12-10T10:00:00.000Z',
+    };
+    const c2: CardSummaryDto = {
+      ...makeCard(2),
+      columnId: 'c-2',
+      isBlocked: true,
+      activeBlockerCount: 2,
+      resolution: 'Completed',
+      commentCount: 5,
+      checklistItemCount: 2,
+      completedChecklistItemCount: 2,
+      createdAt: '2026-12-15T10:00:00.000Z',
+    };
+    fixture.componentRef.setInput('board', richBoard);
+    fixture.componentRef.setInput('cards', [c1, c2]);
+    fixture.detectChanges();
+
+    const colBtn = fixture.nativeElement.querySelector(
+      '[data-testid="list-columns-btn"]',
+    ) as HTMLButtonElement;
+    expect(colBtn).toBeTruthy();
+    colBtn.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    for (const id of ['stage', 'labels', 'blocked', 'resolution', 'comments', 'createdAt']) {
+      const cbInput = document.querySelector(
+        `[data-testid="list-col-toggle-${id}"] input`,
+      ) as HTMLInputElement;
+      expect(cbInput).toBeTruthy();
+      cbInput.click();
+      fixture.detectChanges();
+    }
+
+    expect(fixture.nativeElement.querySelector('th.col-stage')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('th.col-labels')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('th.col-blocked')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('th.col-resolution')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('th.mat-column-comments')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('th.mat-column-createdAt')).toBeTruthy();
+    // Resolution badge is hidden from Status cell when Resolution column is visible
+    expect(fixture.nativeElement.querySelector('[data-testid="list-resolution-badge"]')).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="list-resolution-col-badge"]')?.textContent,
+    ).toContain('Completed');
+    expect(fixture.nativeElement.textContent).toContain('Backend');
+    expect(fixture.nativeElement.textContent).toContain('Blocked (2)');
+
+    // Sorting by Blocked puts blocked card first (desc)
+    (
+      fixture.nativeElement.querySelector(
+        'th.col-blocked .mat-sort-header-container',
+      ) as HTMLElement
+    ).click();
+    fixture.detectChanges();
+    const blockedOrder = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="list-view-row"]'),
+    ).map((el) => (el as HTMLElement).getAttribute('data-card-key'));
+    expect(blockedOrder).toEqual(['RD-2', 'RD-1']);
+
+    // Show all & Reset
+    (
+      document.querySelector('[data-testid="list-columns-show-all-btn"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('th.col-work-type')).toBeTruthy();
+    expect(fixture.componentInstance.visibleColumns()?.length).toBeGreaterThan(15);
+
+    (document.querySelector('[data-testid="list-columns-reset-btn"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.visibleColumns()).toBeNull();
+    expect(fixture.nativeElement.querySelector('th.col-stage')).toBeNull();
+  });
+
+  it('applies minimum width and single-line nowrap styles to the Repeat column', () => {
+    fixture.componentRef.setInput('board', {
+      ...mockBoard,
+      featureSettings: MINIMAL_CHORES_FEATURES,
+      customFields: [],
+    });
+    fixture.componentRef.setInput('cards', [
+      {
+        ...makeCard(1),
+        recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+        recurrenceIntervalDays: 7,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const repeatCell = fixture.nativeElement.querySelector('td.col-recurrence') as HTMLElement;
+    const style = getComputedStyle(repeatCell);
+    expect(style.minWidth).toBe('196px');
+    expect(style.whiteSpace).toBe('nowrap');
+  });
+
+  it('auto-shows Flagged column when a card is flagged, sorts flagged first, and emits toggleFlag', () => {
+    const toggled: CardSummaryDto[] = [];
+    fixture.componentInstance.toggleFlag.subscribe((c) => toggled.push(c));
+
+    const c1 = makeCard(1);
+    const c2: CardSummaryDto = {
+      ...makeCard(2),
+      isFlagged: true,
+      flagNote: 'Blocked on vendor',
+      flaggedAt: '2026-12-20T12:00:00.000Z',
+    };
+
+    fixture.componentRef.setInput('board', mockBoard);
+    fixture.componentRef.setInput('cards', [c1, c2]);
+    fixture.componentRef.setInput('canEdit', true);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('th.col-flagged')).toBeTruthy();
+    const flagBtn = fixture.nativeElement.querySelector(
+      '[data-testid="list-flagged-badge"]',
+    ) as HTMLButtonElement;
+    expect(flagBtn).toBeTruthy();
+    expect(flagBtn.textContent).toContain('Blocked on vendor');
+
+    flagBtn.click();
+    expect(toggled.map((c) => c.cardKey)).toEqual(['RD-2']);
+
+    (
+      fixture.nativeElement.querySelector(
+        'th.col-flagged .mat-sort-header-container',
+      ) as HTMLElement
+    ).click();
+    fixture.detectChanges();
+    const flaggedOrder = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="list-view-row"]'),
+    ).map((el) => (el as HTMLElement).getAttribute('data-card-key'));
+    expect(flaggedOrder).toEqual(['RD-2', 'RD-1']);
+  });
 });

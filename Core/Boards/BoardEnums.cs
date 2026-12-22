@@ -62,6 +62,8 @@ public enum CardActivityType
     AutomationApplied = 18,
     RecurringCreated = 19,
     Requeued = 20,
+    Flagged = 21,
+    Unflagged = 22,
 }
 
 public enum CardRecurrenceFrequency

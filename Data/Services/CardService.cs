@@ -1732,6 +1732,204 @@ public sealed class CardService(
         return KanbanAccessHelper.MapCardSummary(refreshed);
     }
 
+    public async Task<CardDetailDto> SetCardFlagAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        SetCardFlagRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var card =
+            await dbContext.Cards.FirstOrDefaultAsync(
+                c => c.Id == cardId && c.BoardId == boardId,
+                cancellationToken
+            ) ?? throw new NotFoundException($"Card '{cardId}' was not found.");
+
+        if (card.IsArchived && request.IsFlagged)
+        {
+            throw new DomainValidationException(
+                "Archived cards cannot be flagged. Restore the card first.",
+                "Card archived"
+            );
+        }
+
+        var noteMarkdown = string.IsNullOrWhiteSpace(request.NoteMarkdown)
+            ? null
+            : request.NoteMarkdown.Trim();
+        var flagNoteSnippet = noteMarkdown is { Length: > 1000 }
+            ? string.Concat(noteMarkdown.AsSpan(0, 997), "...")
+            : noteMarkdown;
+        var wasFlagged = card.IsFlagged;
+        var previousFlagNote = card.FlagNote;
+        var now = DateTimeOffset.UtcNow;
+
+        if (request.IsFlagged)
+        {
+            card.IsFlagged = true;
+            card.FlagNote = flagNoteSnippet;
+            card.FlaggedAt = wasFlagged && card.FlaggedAt.HasValue ? card.FlaggedAt : now;
+
+            var changes = new List<CardActivityChangeDto>();
+            if (!wasFlagged)
+            {
+                changes.Add(new CardActivityChangeDto("Flag", "Not flagged", "Flagged", "field"));
+            }
+
+            var noteChange = CardActivityChangeFormatter.CreateOptionalTextChange(
+                "Flag note",
+                previousFlagNote,
+                card.FlagNote
+            );
+            if (noteChange is not null)
+            {
+                changes.Add(noteChange);
+            }
+
+            var summaryBase = wasFlagged
+                ? $"Updated flag note on {card.CardKey}"
+                : $"Flagged {card.CardKey}";
+            var summary = BuildFlagActivitySummary(summaryBase, flagNoteSnippet);
+
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = userId,
+                    EventType = CardActivityType.Flagged,
+                    Summary = summary,
+                    ChangesJson = CardActivityChangeFormatter.SerializeChanges(changes),
+                    OccurredAt = now,
+                }
+            );
+
+            if (noteMarkdown is not null)
+            {
+                var commentBody = wasFlagged
+                    ? $"🚩 **Flag updated:**\n\n{noteMarkdown}"
+                    : $"🚩 **Flag added:**\n\n{noteMarkdown}";
+                AddClosingComment(boardId, card, userId, commentBody, now);
+            }
+        }
+        else
+        {
+            card.IsFlagged = false;
+            card.FlagNote = null;
+            card.FlaggedAt = null;
+
+            var changes = new List<CardActivityChangeDto>();
+            if (wasFlagged)
+            {
+                changes.Add(new CardActivityChangeDto("Flag", "Flagged", "Not flagged", "field"));
+            }
+
+            if (previousFlagNote is not null)
+            {
+                var clearedNote = CardActivityChangeFormatter.CreateOptionalTextChange(
+                    "Flag note",
+                    previousFlagNote,
+                    null
+                );
+                if (clearedNote is not null)
+                {
+                    changes.Add(clearedNote);
+                }
+            }
+
+            if (noteMarkdown is not null)
+            {
+                var removalNote = CardActivityChangeFormatter.CreateOptionalTextChange(
+                    "Removal note",
+                    null,
+                    noteMarkdown
+                );
+                if (removalNote is not null)
+                {
+                    changes.Add(removalNote);
+                }
+            }
+
+            if (wasFlagged || noteMarkdown is not null)
+            {
+                var summary = BuildFlagActivitySummary(
+                    $"Removed flag from {card.CardKey}",
+                    noteMarkdown
+                );
+                dbContext.CardActivities.Add(
+                    new CardActivity
+                    {
+                        Id = Guid.NewGuid(),
+                        BoardId = boardId,
+                        CardId = card.Id,
+                        ActorUserId = userId,
+                        EventType = CardActivityType.Unflagged,
+                        Summary = summary,
+                        ChangesJson = CardActivityChangeFormatter.SerializeChanges(changes),
+                        OccurredAt = now,
+                    }
+                );
+            }
+
+            if (noteMarkdown is not null)
+            {
+                AddClosingComment(
+                    boardId,
+                    card,
+                    userId,
+                    $"🏁 **Flag removed:**\n\n{noteMarkdown}",
+                    now
+                );
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardUpdated,
+            card.Id,
+            userId,
+            includePublicShare: true,
+            detail: card.CardKey,
+            cancellationToken
+        );
+
+        var reloaded = await KanbanAccessHelper
+            .LoadCardDetailQuery(dbContext, asNoTracking: true)
+            .FirstAsync(c => c.Id == card.Id, cancellationToken);
+        return KanbanAccessHelper.MapCardDetail(reloaded);
+    }
+
+    private static string BuildFlagActivitySummary(string prefix, string? note)
+    {
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            return prefix;
+        }
+
+        var singleLine = note.ReplaceLineEndings(" ").Trim();
+        var combined = $"{prefix}: {singleLine}";
+        return combined.Length <= CardActivityChangeFormatter.MaxSummaryLength
+            ? combined
+            : string.Concat(
+                combined.AsSpan(0, CardActivityChangeFormatter.MaxSummaryLength - 3),
+                "..."
+            );
+    }
+
     public async Task<CardSummaryDto> ArchiveCardAsync(
         Guid userId,
         Guid boardId,

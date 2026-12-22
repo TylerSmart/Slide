@@ -1,0 +1,397 @@
+<section
+  class="filter-builder-panel"
+  role="region"
+  aria-label="Filter builder"
+  data-testid="board-filter-builder"
+>
+  <header class="filter-builder-header">
+    <div class="filter-builder-title-group">
+      <mat-icon class="filter-builder-icon" aria-hidden="true">filter_list</mat-icon>
+      <span class="filter-builder-title">Filter Builder</span>
+      <span class="filter-match-summary" data-testid="filter-match-summary">
+        {{ matchingCount() }} of {{ totalCount() }} matching
+      </span>
+    </div>
+
+    <div class="filter-builder-header-actions">
+      <div class="logic-segmented" role="group" aria-label="Combine top-level rules with">
+        <button
+          type="button"
+          class="logic-seg-btn"
+          [class.is-active]="filterGroup().logic === 'and'"
+          [attr.aria-pressed]="filterGroup().logic === 'and'"
+          (click)="setRootLogic('and')"
+          data-testid="filter-root-logic-and"
+        >
+          Match ALL (AND)
+        </button>
+        <button
+          type="button"
+          class="logic-seg-btn"
+          [class.is-active]="filterGroup().logic === 'or'"
+          [attr.aria-pressed]="filterGroup().logic === 'or'"
+          (click)="setRootLogic('or')"
+          data-testid="filter-root-logic-or"
+        >
+          Match ANY (OR)
+        </button>
+      </div>
+
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn"
+        (click)="closed.emit()"
+        aria-label="Close filter builder"
+        matTooltip="Close filter builder"
+        data-testid="close-filter-builder-btn"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+  </header>
+
+  <div class="quick-presets-row" role="group" aria-label="Quick filter presets">
+    <span class="presets-label">Quick:</span>
+    @for (preset of quickPresets(); track preset.id) {
+      <button
+        type="button"
+        class="preset-chip-btn"
+        [class.is-active]="isPresetActive(preset)"
+        [attr.aria-pressed]="isPresetActive(preset)"
+        (click)="togglePreset(preset)"
+        [attr.data-testid]="'filter-preset-' + preset.id"
+      >
+        <mat-icon aria-hidden="true">{{ preset.icon }}</mat-icon>
+        <span>{{ preset.label }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="filter-conditions-list">
+    @if (filterGroup().conditions.length === 0) {
+      <p class="filter-empty-hint">
+        Add rules below or pick a quick preset. Combine rules with <strong>AND</strong> /
+        <strong>OR</strong> and nested groups.
+      </p>
+    } @else {
+      @for (cond of filterGroup().conditions; track cond.id; let idx = $index) {
+        @if (asRule(cond); as rule) {
+          <ng-container
+            [ngTemplateOutlet]="ruleRowTpl"
+            [ngTemplateOutletContext]="{
+              rule: rule,
+              index: idx,
+              logic: filterGroup().logic,
+              parentGroupId: undefined,
+            }"
+          />
+        } @else if (asGroup(cond); as subGroup) {
+          <div class="nested-group-wrap">
+            <div class="condition-connector">
+              @if (idx === 0) {
+                <span class="connector-where">Where</span>
+              } @else {
+                <button
+                  type="button"
+                  class="connector-toggle-btn"
+                  [class.is-or]="filterGroup().logic === 'or'"
+                  (click)="toggleRootLogic()"
+                  [attr.aria-label]="
+                    'Switch top-level logic from ' + filterGroup().logic.toUpperCase()
+                  "
+                >
+                  {{ filterGroup().logic.toUpperCase() }}
+                </button>
+              }
+            </div>
+
+            <div class="nested-group-card" data-testid="filter-nested-group">
+              <div class="nested-group-header">
+                <div
+                  class="logic-segmented is-compact"
+                  role="group"
+                  aria-label="Nested group logic"
+                >
+                  <button
+                    type="button"
+                    class="logic-seg-btn"
+                    [class.is-active]="subGroup.logic === 'and'"
+                    [attr.aria-pressed]="subGroup.logic === 'and'"
+                    (click)="setNestedGroupLogic(subGroup.id, 'and')"
+                    data-testid="filter-group-logic-and"
+                  >
+                    ALL (AND)
+                  </button>
+                  <button
+                    type="button"
+                    class="logic-seg-btn"
+                    [class.is-active]="subGroup.logic === 'or'"
+                    [attr.aria-pressed]="subGroup.logic === 'or'"
+                    (click)="setNestedGroupLogic(subGroup.id, 'or')"
+                    data-testid="filter-group-logic-or"
+                  >
+                    ANY (OR)
+                  </button>
+                </div>
+
+                <div class="nested-group-actions">
+                  <button
+                    mat-button
+                    type="button"
+                    class="compact-btn"
+                    (click)="addRuleToGroup(subGroup.id)"
+                    data-testid="filter-group-add-rule"
+                  >
+                    <mat-icon>add</mat-icon>
+                    <span>Rule</span>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    class="compact-icon-btn"
+                    (click)="removeCondition(subGroup.id)"
+                    aria-label="Remove filter group"
+                    matTooltip="Remove group"
+                    data-testid="filter-group-remove"
+                  >
+                    <mat-icon>delete_outline</mat-icon>
+                  </button>
+                </div>
+              </div>
+
+              <div class="nested-group-rules">
+                @for (child of subGroup.conditions; track child.id; let cIdx = $index) {
+                  @if (asRule(child); as childRule) {
+                    <ng-container
+                      [ngTemplateOutlet]="ruleRowTpl"
+                      [ngTemplateOutletContext]="{
+                        rule: childRule,
+                        index: cIdx,
+                        logic: subGroup.logic,
+                        parentGroupId: subGroup.id,
+                      }"
+                    />
+                  }
+                }
+              </div>
+            </div>
+          </div>
+        }
+      }
+    }
+  </div>
+
+  <footer class="filter-builder-footer">
+    <div class="filter-footer-actions">
+      <button
+        mat-stroked-button
+        type="button"
+        class="compact-btn"
+        (click)="addRootRule()"
+        data-testid="filter-add-rule-btn"
+      >
+        <mat-icon>add</mat-icon>
+        <span>Add rule</span>
+      </button>
+      <button
+        mat-stroked-button
+        type="button"
+        class="compact-btn"
+        (click)="addNestedGroup()"
+        data-testid="filter-add-group-btn"
+      >
+        <mat-icon>playlist_add</mat-icon>
+        <span>{{ addGroupLabel() }}</span>
+      </button>
+      @if (hasAnyRules()) {
+        <button
+          mat-button
+          type="button"
+          class="compact-btn"
+          (click)="clearRules()"
+          data-testid="filter-clear-rules-btn"
+        >
+          <mat-icon>clear_all</mat-icon>
+          <span>Clear rules</span>
+        </button>
+      }
+    </div>
+
+    @if (hasActiveRules()) {
+      <p class="filter-expression-preview" data-testid="filter-expression-preview">
+        {{ expressionPreview() }}
+      </p>
+    }
+  </footer>
+</section>
+
+<ng-template
+  #ruleRowTpl
+  let-rule="rule"
+  let-index="index"
+  let-logic="logic"
+  let-parentGroupId="parentGroupId"
+>
+  @let def = fieldDefFor(rule.field);
+  <div class="filter-rule-row" data-testid="filter-rule-row">
+    <div class="condition-connector">
+      @if (index === 0) {
+        <span class="connector-where">Where</span>
+      } @else {
+        <button
+          type="button"
+          class="connector-toggle-btn"
+          [class.is-or]="logic === 'or'"
+          (click)="parentGroupId ? toggleNestedGroupLogic(parentGroupId) : toggleRootLogic()"
+          [attr.aria-label]="'Switch logic from ' + logic.toUpperCase()"
+        >
+          {{ logic.toUpperCase() }}
+        </button>
+      }
+    </div>
+
+    <div class="filter-rule-controls">
+      <mat-form-field
+        appearance="outline"
+        class="rule-field-select compact-mat-field"
+        subscriptSizing="dynamic"
+      >
+        <mat-select
+          [value]="rule.field"
+          (selectionChange)="onRuleFieldChange(rule, $event.value, parentGroupId)"
+          aria-label="Filter field"
+          data-testid="filter-rule-field"
+        >
+          @for (section of groupedFields(); track section.group) {
+            <mat-optgroup [label]="section.label">
+              @for (f of section.fields; track f.id) {
+                <mat-option [value]="f.id">{{ f.label }}</mat-option>
+              }
+            </mat-optgroup>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      <mat-form-field
+        appearance="outline"
+        class="rule-operator-select compact-mat-field"
+        subscriptSizing="dynamic"
+      >
+        <mat-select
+          [value]="rule.operator"
+          (selectionChange)="onRuleOperatorChange(rule, $event.value, parentGroupId)"
+          aria-label="Filter operator"
+          data-testid="filter-rule-operator"
+        >
+          @for (op of operatorsFor(rule.field); track op.value) {
+            <mat-option [value]="op.value">{{ op.label }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+
+      @if (!isUnary(rule.operator) && def) {
+        @if (isMulti(rule.operator)) {
+          <mat-form-field
+            appearance="outline"
+            class="rule-value-input compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-select
+              multiple
+              [value]="rule.values ?? []"
+              (selectionChange)="onRuleMultiValueChange(rule, $event.value, parentGroupId)"
+              [placeholder]="'Select ' + def.label.toLowerCase() + '...'"
+              [attr.aria-label]="def.label + ' values'"
+              data-testid="filter-rule-value"
+            >
+              @for (opt of def.options ?? []; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        } @else if (def.valueType === 'select' || def.valueType === 'enum') {
+          <mat-form-field
+            appearance="outline"
+            class="rule-value-input compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-select
+              [value]="rule.value ?? ''"
+              (selectionChange)="onRuleSingleValueChange(rule, $event.value, parentGroupId)"
+              [placeholder]="'Select ' + def.label.toLowerCase() + '...'"
+              [attr.aria-label]="def.label + ' value'"
+              data-testid="filter-rule-value"
+            >
+              @for (opt of def.options ?? []; track opt.value) {
+                <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        } @else if (def.valueType === 'number') {
+          <mat-form-field
+            appearance="outline"
+            class="rule-value-input is-number compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <input
+              matInput
+              type="number"
+              [value]="rule.value ?? ''"
+              (input)="onRuleNumberChange(rule, $any($event.target).value, parentGroupId)"
+              [placeholder]="def.placeholder || 'Value'"
+              [attr.aria-label]="def.label + ' value'"
+              data-testid="filter-rule-value"
+            />
+          </mat-form-field>
+        } @else if (def.valueType === 'date') {
+          <mat-form-field
+            appearance="outline"
+            class="rule-value-input is-date compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <input
+              matInput
+              [matDatepicker]="ruleDatePicker"
+              [value]="toDateValue(rule)"
+              (dateChange)="onRuleDateChange(rule, $event.value, parentGroupId)"
+              placeholder="Select date"
+              [attr.aria-label]="def.label + ' date'"
+              data-testid="filter-rule-value"
+            />
+            <mat-datepicker-toggle matIconSuffix [for]="ruleDatePicker"></mat-datepicker-toggle>
+            <mat-datepicker #ruleDatePicker></mat-datepicker>
+          </mat-form-field>
+        } @else {
+          <mat-form-field
+            appearance="outline"
+            class="rule-value-input compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <input
+              matInput
+              type="text"
+              [value]="rule.value ?? ''"
+              (input)="onRuleSingleValueChange(rule, $any($event.target).value, parentGroupId)"
+              [placeholder]="def.placeholder || 'Value...'"
+              [attr.aria-label]="def.label + ' value'"
+              data-testid="filter-rule-value"
+            />
+          </mat-form-field>
+        }
+      }
+    </div>
+
+    <button
+      mat-icon-button
+      type="button"
+      class="compact-icon-btn rule-remove-btn"
+      (click)="removeCondition(rule.id, parentGroupId)"
+      aria-label="Remove filter rule"
+      matTooltip="Remove rule"
+      data-testid="filter-rule-remove"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
+  </div>
+</ng-template>
