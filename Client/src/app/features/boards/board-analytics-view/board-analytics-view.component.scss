@@ -41,7 +41,7 @@
 }
 
 .window-select {
-  width: 145px;
+  width: 152px;
 }
 
 .analytics-loading {
@@ -70,6 +70,10 @@
   }
 
   @media (max-width: 480px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 320px) {
     grid-template-columns: 1fr;
   }
 }
@@ -119,6 +123,7 @@
   background-color: var(--mat-sys-surface-container-low);
   border: 1px solid var(--mat-sys-outline-variant);
   min-width: 0;
+  overflow: hidden;
 }
 
 .chart-card-header {
@@ -139,76 +144,6 @@
 .chart-sub {
   font-size: 0.78rem;
   color: var(--mat-sys-on-surface-variant);
-}
-
-.cfd-legend {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.78rem;
-}
-
-.legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-
-  .dot {
-    width: 9px;
-    height: 9px;
-    border-radius: 999px;
-    display: inline-block;
-
-    &.done {
-      background-color: #16a34a;
-    }
-
-    &.active {
-      background-color: #d97706;
-    }
-
-    &.backlog {
-      background-color: #64748b;
-    }
-  }
-}
-
-.flow-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-
-  .axis-line {
-    stroke: var(--mat-sys-outline-variant);
-    stroke-width: 1;
-  }
-
-  .axis-label {
-    font-size: 11px;
-    fill: var(--mat-sys-on-surface-variant);
-  }
-
-  .area-done {
-    fill: color-mix(in srgb, #16a34a 65%, transparent);
-  }
-
-  .area-active {
-    fill: color-mix(in srgb, #d97706 60%, transparent);
-  }
-
-  .area-backlog {
-    fill: color-mix(in srgb, #64748b 50%, transparent);
-  }
-
-  .throughput-bar {
-    fill: var(--app-chart-1);
-  }
-
-  .bar-value {
-    font-size: 11px;
-    font-weight: 600;
-    fill: var(--mat-sys-on-surface);
-  }
 }
 
 .chart-empty {
@@ -261,4 +196,23 @@
   height: 100%;
   border-radius: 999px;
   transition: width 0.2s ease;
+}
+
+@media (max-width: 480px) {
+  .analytics-container {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .kpi-card {
+    padding: 11px 12px;
+  }
+
+  .kpi-value {
+    font-size: 1.25rem;
+  }
+
+  .controls-actions {
+    width: 100%;
+  }
 }

@@ -33,19 +33,31 @@
     } @else {
       @if (isOwner()) {
         <form [formGroup]="inviteForm" (ngSubmit)="inviteMember()" class="invite-form">
-          <mat-form-field appearance="outline" class="invite-input" subscriptSizing="dynamic">
+          <mat-form-field
+            appearance="outline"
+            class="compact-mat-field invite-input"
+            subscriptSizing="dynamic"
+          >
             <mat-label>Username or email</mat-label>
             <input
               matInput
+              cdkFocusInitial
               formControlName="identifier"
               placeholder="e.g. alice or alice@example.com"
               data-testid="invite-identifier-input"
             />
           </mat-form-field>
 
-          <mat-form-field appearance="outline" class="role-select" subscriptSizing="dynamic">
+          <mat-form-field
+            appearance="outline"
+            class="compact-mat-field role-select"
+            subscriptSizing="dynamic"
+          >
             <mat-label>Role</mat-label>
             <mat-select formControlName="role" data-testid="invite-role-select">
+              <mat-select-trigger>{{
+                roleShortLabel(inviteForm.controls.role.value)
+              }}</mat-select-trigger>
               @for (opt of roleOptions; track opt.value) {
                 <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
               }
@@ -90,7 +102,7 @@
                 @if (isOwner()) {
                   <mat-form-field
                     appearance="outline"
-                    class="member-role-field"
+                    class="compact-mat-field member-role-field"
                     subscriptSizing="dynamic"
                   >
                     <mat-select
@@ -101,6 +113,7 @@
                       (selectionChange)="changeMemberRole(member, $event.value)"
                       [attr.aria-label]="'Role for ' + member.username"
                     >
+                      <mat-select-trigger>{{ roleShortLabel(member.role) }}</mat-select-trigger>
                       @for (opt of roleOptions; track opt.value) {
                         <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
                       }
@@ -168,7 +181,11 @@
 
           @if (shareLink()?.isActive) {
             <div class="share-url-row">
-              <mat-form-field appearance="outline" class="url-field" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                class="compact-mat-field url-field"
+                subscriptSizing="dynamic"
+              >
                 <mat-label>Share URL</mat-label>
                 <input
                   matInput

@@ -1,3 +1,4 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -33,6 +34,7 @@ export interface BoardShareDialogData {
 @Component({
   selector: 'app-board-share-dialog',
   imports: [
+    A11yModule,
     ReactiveFormsModule,
     MatDialogTitle,
     MatDialogContent,
@@ -91,6 +93,16 @@ export class BoardShareDialogComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadSharingState();
+  }
+
+  protected roleShortLabel(role: BoardRole): string {
+    if (role === BoardRoles.Owner) {
+      return 'Owner';
+    }
+    if (role === BoardRoles.Editor) {
+      return 'Editor';
+    }
+    return 'Viewer';
   }
 
   protected loadSharingState(): void {

@@ -1,3 +1,4 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import {
   CdkDrag,
   CdkDragDrop,
@@ -45,6 +46,7 @@ const LABEL_COLORS = [
 @Component({
   selector: 'app-label-manager-dialog',
   imports: [
+    A11yModule,
     ReactiveFormsModule,
     CdkDropList,
     CdkDrag,

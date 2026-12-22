@@ -6,7 +6,11 @@
     </div>
 
     <div class="controls-actions">
-      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="window-select">
+      <mat-form-field
+        appearance="outline"
+        subscriptSizing="dynamic"
+        class="compact-mat-field window-select"
+      >
         <mat-label>Window</mat-label>
         <mat-select
           [value]="windowDays()"
@@ -85,28 +89,23 @@
       <section class="chart-card">
         <div class="chart-card-header">
           <h3>Cumulative Flow Diagram</h3>
-          <div class="cfd-legend">
-            <span class="legend-item"><i class="dot done"></i> Done</span>
-            <span class="legend-item"><i class="dot active"></i> Active</span>
-            <span class="legend-item"><i class="dot backlog"></i> Backlog</span>
-          </div>
+          <span class="chart-sub">
+            {{ weightMode() === 'points' ? 'Story Points' : 'Cards' }}
+          </span>
         </div>
 
-        @if (cfdPaths(); as paths) {
-          <svg
-            viewBox="0 0 640 205"
-            class="flow-svg"
-            role="img"
-            aria-label="Cumulative flow diagram"
+        @if (cfdLabels().length > 0) {
+          <app-analytics-chart
+            type="line"
+            [stacked]="true"
+            [labels]="cfdLabels()"
+            [datasets]="cfdDatasets()"
+            ariaLabel="Cumulative flow diagram"
+            [yAxisUnit]="metricAxisUnit()"
+            [integerTicks]="weightMode() === 'cards'"
+            [heightPx]="220"
             data-testid="analytics-cfd-chart"
-          >
-            <line x1="24" y1="180" x2="616" y2="180" class="axis-line" />
-            <polygon [attr.points]="paths.backlogPolygon" class="area-backlog" />
-            <polygon [attr.points]="paths.activePolygon" class="area-active" />
-            <polygon [attr.points]="paths.donePolygon" class="area-done" />
-            <text x="24" y="198" class="axis-label">{{ paths.startLabel }}</text>
-            <text x="616" y="198" text-anchor="end" class="axis-label">{{ paths.endLabel }}</text>
-          </svg>
+          />
         } @else {
           <p class="chart-empty">No card history in window.</p>
         }
@@ -120,44 +119,17 @@
           </span>
         </div>
 
-        @if (throughputBars().length > 0) {
-          <svg
-            viewBox="0 0 640 205"
-            class="flow-svg"
-            role="img"
-            aria-label="Weekly throughput bar chart"
+        @if (throughputLabels().length > 0) {
+          <app-analytics-chart
+            type="bar"
+            [labels]="throughputLabels()"
+            [datasets]="throughputDatasets()"
+            ariaLabel="Weekly throughput bar chart"
+            [yAxisUnit]="metricAxisUnit()"
+            [integerTicks]="weightMode() === 'cards'"
+            [heightPx]="220"
             data-testid="analytics-throughput-chart"
-          >
-            <line x1="24" y1="174" x2="616" y2="174" class="axis-line" />
-            @for (bar of throughputBars(); track bar.label) {
-              <rect
-                [attr.x]="bar.x"
-                [attr.y]="bar.y"
-                [attr.width]="bar.width"
-                [attr.height]="bar.height"
-                rx="4"
-                class="throughput-bar"
-              />
-              @if (bar.value > 0) {
-                <text
-                  [attr.x]="bar.x + bar.width / 2"
-                  [attr.y]="bar.y - 4"
-                  text-anchor="middle"
-                  class="bar-value"
-                >
-                  {{ bar.value }}
-                </text>
-              }
-              <text
-                [attr.x]="bar.x + bar.width / 2"
-                y="192"
-                text-anchor="middle"
-                class="axis-label"
-              >
-                {{ bar.label }}
-              </text>
-            }
-          </svg>
+          />
         } @else {
           <p class="chart-empty">No throughput weeks yet.</p>
         }

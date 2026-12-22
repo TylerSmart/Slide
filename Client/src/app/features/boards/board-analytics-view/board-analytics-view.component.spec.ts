@@ -74,19 +74,34 @@ describe('BoardAnalyticsViewComponent', () => {
     fixture.detectChanges();
   });
 
-  it('loads flow metrics and renders CFD, throughput, and over-WIP distribution', () => {
+  it('loads flow metrics and renders Chart.js canvases for CFD, throughput, and over-WIP distribution', () => {
     expect(mockAnalyticsService.getBoardAnalytics).toHaveBeenCalledWith('b-1', 30);
-    expect(fixture.nativeElement.querySelector('[data-testid="analytics-cfd-chart"]')).toBeTruthy();
     expect(
-      fixture.nativeElement.querySelector('[data-testid="analytics-throughput-chart"]'),
+      fixture.nativeElement.querySelector('[data-testid="analytics-cfd-chart"] canvas'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="analytics-throughput-chart"] canvas'),
     ).toBeTruthy();
     expect(
       fixture.nativeElement.querySelector('[data-testid="analytics-column-distribution"]')
         ?.textContent,
     ).toContain('In Progress');
 
+    expect(component['cfdDatasets']().map((ds) => ds.data)).toEqual([
+      [1, 2],
+      [2, 2],
+      [1, 0],
+    ]);
+    expect(component['throughputDatasets']()[0].data).toEqual([2]);
+
     component['weightMode'].set('points');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('8 pts');
+    expect(component['cfdDatasets']().map((ds) => ds.data)).toEqual([
+      [5, 8],
+      [5, 5],
+      [3, 0],
+    ]);
+    expect(component['throughputDatasets']()[0].data).toEqual([8]);
   });
 });

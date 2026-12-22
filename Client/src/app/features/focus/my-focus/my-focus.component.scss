@@ -205,3 +205,18 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
+
+@media (max-width: 600px) {
+  .timer-banner-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .card-quick-actions {
+    width: 100%;
+
+    button {
+      flex: 1 1 auto;
+    }
+  }
+}

@@ -27,37 +27,49 @@
 
     @if (data.canEdit) {
       <form [formGroup]="form" (ngSubmit)="submit()" class="label-form">
-        <mat-form-field appearance="outline" class="name-field">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field name-field"
+        >
           <mat-label>{{ editingLabelId() ? 'Rename label' : 'New label name' }}</mat-label>
-          <input matInput formControlName="name" placeholder="e.g. Blocked" maxlength="60" />
+          <input
+            matInput
+            cdkFocusInitial
+            formControlName="name"
+            placeholder="e.g. Blocked"
+            maxlength="60"
+          />
         </mat-form-field>
 
-        <div class="swatch-row">
-          @for (color of colorOptions; track color) {
-            <button
-              type="button"
-              matRipple
-              class="color-swatch"
-              [style.background-color]="color"
-              [class.selected]="form.controls.color.value === color"
-              [attr.aria-label]="'Label color ' + color"
-              [attr.aria-pressed]="form.controls.color.value === color"
-              (click)="selectColor(color)"
-            >
-              @if (form.controls.color.value === color) {
-                <mat-icon>check</mat-icon>
-              }
-            </button>
-          }
-        </div>
+        <div class="swatch-actions-row">
+          <div class="swatch-row">
+            @for (color of colorOptions; track color) {
+              <button
+                type="button"
+                matRipple
+                class="color-swatch"
+                [style.background-color]="color"
+                [class.selected]="form.controls.color.value === color"
+                [attr.aria-label]="'Label color ' + color"
+                [attr.aria-pressed]="form.controls.color.value === color"
+                (click)="selectColor(color)"
+              >
+                @if (form.controls.color.value === color) {
+                  <mat-icon>check</mat-icon>
+                }
+              </button>
+            }
+          </div>
 
-        <div class="form-buttons">
-          @if (editingLabelId()) {
-            <button mat-button type="button" (click)="cancelEdit()">Cancel Edit</button>
-          }
-          <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
-            {{ editingLabelId() ? 'Save Label' : 'Add Label' }}
-          </button>
+          <div class="form-buttons">
+            @if (editingLabelId()) {
+              <button mat-button type="button" (click)="cancelEdit()">Cancel Edit</button>
+            }
+            <button mat-flat-button color="primary" type="submit" [disabled]="busy()">
+              {{ editingLabelId() ? 'Save Label' : 'Add Label' }}
+            </button>
+          </div>
         </div>
       </form>
     }

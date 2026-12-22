@@ -36,7 +36,11 @@
       }
 
       <div class="two-col">
-        <mat-form-field appearance="outline" class="grow-field">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field grow-field"
+        >
           <mat-label>Project name</mat-label>
           <input
             matInput
@@ -49,7 +53,11 @@
           }
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="prefix-field">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field prefix-field"
+        >
           <mat-label>Key prefix</mat-label>
           <input matInput formControlName="keyPrefix" placeholder="SLD" maxlength="10" />
           <mat-hint>Optional (2-10 chars)</mat-hint>
@@ -108,7 +116,11 @@
       </div>
 
       <div class="two-col">
-        <mat-form-field appearance="outline" class="grow-field">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field grow-field"
+        >
           <mat-label>Project surface</mat-label>
           <mat-select formControlName="backgroundType">
             @for (bg of backgroundTypes; track bg.value) {
@@ -117,7 +129,11 @@
           </mat-select>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="grow-field">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field grow-field"
+        >
           <mat-label>Default card density</mat-label>
           <mat-select formControlName="defaultCardDensity">
             @for (d of densityOptions; track d.value) {
@@ -128,7 +144,11 @@
       </div>
 
       @if (showCoverUrlInput) {
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field full-width"
+        >
           <mat-label>Cover image URL</mat-label>
           <input
             matInput
@@ -139,7 +159,11 @@
       }
 
       @if (!isEdit && folders.length > 0) {
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field full-width"
+        >
           <mat-label>Folder (optional)</mat-label>
           <mat-select formControlName="folderId">
             <mat-option value="">No folder</mat-option>

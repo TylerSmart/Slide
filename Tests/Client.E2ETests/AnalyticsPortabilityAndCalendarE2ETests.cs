@@ -198,8 +198,11 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
-        var dueIso = DateTime.UtcNow.AddDays(3).ToString("yyyy-MM-dd");
-        await drawer.Locator("input[formcontrolname='dueDate']").FillAsync(dueIso);
+        var dueDate = DateTime.Now.Date.AddDays(3);
+        var dueInputValue = $"{dueDate.Month:D2}/{dueDate.Day:D2}/{dueDate.Year:D4}";
+        var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
+        await dueInput.FillAsync(dueInputValue);
+        await dueInput.BlurAsync();
         await drawer.GetByTestId("save-card-btn").ClickAsync();
         await Expect(
                 Page.Locator("mat-snack-bar-container, .mdc-snackbar")

@@ -23,6 +23,7 @@
 }
 
 .hub-title-block {
+  flex: 1 1 300px;
   min-width: 0;
 
   h1 {
@@ -396,6 +397,9 @@
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  --compact-btn-size: 32px;
+  margin-right: -0.35rem;
+  margin-top: -0.2rem;
 }
 
 .star-filled {

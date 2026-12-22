@@ -16,19 +16,23 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { Subscription } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
+import { fromIsoDateString } from '../../../core/api/iso-date';
 import type { BoardFlowAnalyticsDto } from '../../../core/models/analytics.models';
 import { ColumnStages } from '../../../core/models/board.models';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
+import {
+  AnalyticsChartComponent,
+  AnalyticsChartDataset,
+} from '../../../shared/components/analytics-chart/analytics-chart.component';
 
 export type AnalyticsWeightMode = 'cards' | 'points';
 
-interface ThroughputBarView {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-  readonly value: number;
-  readonly label: string;
+function formatShortDate(iso: string): string {
+  const parsed = fromIsoDateString(iso);
+  if (!parsed) {
+    return iso.slice(5);
+  }
+  return parsed.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 @Component({
@@ -40,6 +44,7 @@ interface ThroughputBarView {
     MatIconModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    AnalyticsChartComponent,
   ],
   templateUrl: './board-analytics-view.component.html',
   styleUrl: './board-analytics-view.component.scss',
@@ -74,110 +79,72 @@ export class BoardAnalyticsViewComponent {
     });
   }
 
-  protected readonly cfdPaths = computed(() => {
-    const data = this.analytics();
-    const pts = data?.cumulativeFlow ?? [];
+  protected readonly metricAxisUnit = computed(() =>
+    this.weightMode() === 'points' ? ' pts' : '',
+  );
+
+  protected readonly cfdLabels = computed<readonly string[]>(() =>
+    (this.analytics()?.cumulativeFlow ?? []).map((p) => formatShortDate(p.dateIso)),
+  );
+
+  protected readonly cfdDatasets = computed<readonly AnalyticsChartDataset[]>(() => {
+    const pts = this.analytics()?.cumulativeFlow ?? [];
     if (pts.length === 0) {
-      return null;
+      return [];
     }
 
     const usePoints = this.weightMode() === 'points';
-    const left = 24;
-    const right = 616;
-    const top = 16;
-    const bottom = 180;
-    const chartWidth = right - left;
-    const chartHeight = bottom - top;
+    const unit = usePoints ? ' pts' : ' cards';
 
-    const totals = pts.map((p) =>
-      usePoints
-        ? p.backlogPoints + p.activePoints + p.donePoints
-        : p.backlogCards + p.activeCards + p.doneCards,
-    );
-    const maxTotal = Math.max(1, ...totals);
-
-    const doneTop: string[] = [];
-    const doneBottom: string[] = [];
-    const activeTop: string[] = [];
-    const activeBottom: string[] = [];
-    const backlogTop: string[] = [];
-    const backlogBottom: string[] = [];
-
-    const xAt = (idx: number): number =>
-      pts.length === 1 ? left + chartWidth : left + (idx / (pts.length - 1)) * chartWidth;
-    const yAt = (val: number): number => bottom - (val / maxTotal) * chartHeight;
-
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i];
-      const dVal = usePoints ? p.donePoints : p.doneCards;
-      const aVal = usePoints ? p.activePoints : p.activeCards;
-      const bVal = usePoints ? p.backlogPoints : p.backlogCards;
-
-      const x = pts.length === 1 && i === 0 ? left : xAt(i);
-      const y0 = bottom;
-      const yDone = yAt(dVal);
-      const yActive = yAt(dVal + aVal);
-      const yBacklog = yAt(dVal + aVal + bVal);
-
-      doneTop.push(`${x.toFixed(1)},${yDone.toFixed(1)}`);
-      doneBottom.unshift(`${x.toFixed(1)},${y0.toFixed(1)}`);
-      activeTop.push(`${x.toFixed(1)},${yActive.toFixed(1)}`);
-      activeBottom.unshift(`${x.toFixed(1)},${yDone.toFixed(1)}`);
-      backlogTop.push(`${x.toFixed(1)},${yBacklog.toFixed(1)}`);
-      backlogBottom.unshift(`${x.toFixed(1)},${yActive.toFixed(1)}`);
-
-      if (pts.length === 1) {
-        const xEnd = right;
-        doneTop.push(`${xEnd.toFixed(1)},${yDone.toFixed(1)}`);
-        doneBottom.unshift(`${xEnd.toFixed(1)},${y0.toFixed(1)}`);
-        activeTop.push(`${xEnd.toFixed(1)},${yActive.toFixed(1)}`);
-        activeBottom.unshift(`${xEnd.toFixed(1)},${yDone.toFixed(1)}`);
-        backlogTop.push(`${xEnd.toFixed(1)},${yBacklog.toFixed(1)}`);
-        backlogBottom.unshift(`${xEnd.toFixed(1)},${yActive.toFixed(1)}`);
-      }
-    }
-
-    return {
-      donePolygon: [...doneTop, ...doneBottom].join(' '),
-      activePolygon: [...activeTop, ...activeBottom].join(' '),
-      backlogPolygon: [...backlogTop, ...backlogBottom].join(' '),
-      startLabel: pts[0].dateIso,
-      endLabel: pts[pts.length - 1].dateIso,
-      maxTotal,
-    };
+    return [
+      {
+        label: 'Done',
+        data: pts.map((p) => (usePoints ? p.donePoints : p.doneCards)),
+        colorRole: 'success',
+        fill: true,
+        fillAlpha: 0.34,
+        unit,
+      },
+      {
+        label: 'Active',
+        data: pts.map((p) => (usePoints ? p.activePoints : p.activeCards)),
+        colorRole: 'warning',
+        fill: true,
+        fillAlpha: 0.34,
+        unit,
+      },
+      {
+        label: 'Backlog',
+        data: pts.map((p) => (usePoints ? p.backlogPoints : p.backlogCards)),
+        colorRole: 'primary',
+        fill: true,
+        fillAlpha: 0.24,
+        unit,
+      },
+    ];
   });
 
-  protected readonly throughputBars = computed<readonly ThroughputBarView[]>(() => {
+  protected readonly throughputLabels = computed<readonly string[]>(() =>
+    (this.analytics()?.weeklyThroughput ?? []).map((w) => formatShortDate(w.weekStartIso)),
+  );
+
+  protected readonly throughputDatasets = computed<readonly AnalyticsChartDataset[]>(() => {
     const weeks = this.analytics()?.weeklyThroughput ?? [];
     if (weeks.length === 0) {
       return [];
     }
 
     const usePoints = this.weightMode() === 'points';
-    const values = weeks.map((w) => (usePoints ? w.completedStoryPoints : w.completedCards));
-    const maxVal = Math.max(1, ...values);
+    const unit = usePoints ? ' pts' : ' cards';
 
-    const left = 24;
-    const right = 616;
-    const top = 20;
-    const bottom = 174;
-    const slotWidth = (right - left) / weeks.length;
-    const barWidth = Math.min(48, Math.max(10, slotWidth * 0.62));
-
-    return weeks.map((w, idx) => {
-      const value = values[idx];
-      const barHeight = value > 0 ? Math.max(6, (value / maxVal) * (bottom - top)) : 0;
-      const x = left + idx * slotWidth + (slotWidth - barWidth) / 2;
-      const y = bottom - barHeight;
-      return {
-        x,
-        y,
-        width: barWidth,
-        height: barHeight,
-        value,
-        label: w.weekStartIso.slice(5),
-      };
-    });
+    return [
+      {
+        label: usePoints ? 'Story Points' : 'Completed Cards',
+        data: weeks.map((w) => (usePoints ? w.completedStoryPoints : w.completedCards)),
+        colorRole: 'primary',
+        unit,
+      },
+    ];
   });
 
   protected readonly maxColumnMetric = computed(() => {

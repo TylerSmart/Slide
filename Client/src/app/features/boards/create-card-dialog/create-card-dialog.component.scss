@@ -3,8 +3,12 @@
 }
 
 .dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0;
-  padding: 20px 24px 8px;
+  padding: 16px 24px 10px;
 }
 
 .title-row {
@@ -43,6 +47,11 @@ h2 {
   gap: 12px;
   padding: 12px 24px 8px;
   max-height: min(68vh, 640px);
+
+  mat-datepicker-toggle {
+    --mat-icon-button-state-layer-size: 32px;
+    --mat-icon-button-touch-target-display: none;
+  }
 }
 
 .dialog-error,

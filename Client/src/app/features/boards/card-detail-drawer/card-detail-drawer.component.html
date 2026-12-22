@@ -260,7 +260,11 @@
 
     @if (isEditMode()) {
       <form [formGroup]="form" (ngSubmit)="saveCard()" class="card-details-form">
-        <mat-form-field appearance="outline" class="full-width">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field full-width"
+        >
           <mat-label>Card title</mat-label>
           <input matInput formControlName="title" maxlength="300" />
         </mat-form-field>
@@ -271,7 +275,11 @@
         ) {
           <div class="jira-classification-grid">
             @if (features().workItemTypes && workItemTypes().length > 0) {
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Work item type</mat-label>
                 <mat-select
                   [value]="selectedWorkItemTypeId() ?? ''"
@@ -286,7 +294,11 @@
             }
 
             @if (features().hierarchy && availableParentCards().length > 0) {
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Parent Work Item</mat-label>
                 <mat-select
                   [value]="selectedParentCardId() ?? ''"
@@ -322,7 +334,11 @@
         ) {
           <div class="metadata-grid">
             @if (showResolutionField()) {
-              <mat-form-field appearance="outline">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Resolution</mat-label>
                 <mat-select formControlName="resolution" data-testid="drawer-resolution-select">
                   <mat-option value="">Unresolved</mat-option>
@@ -333,7 +349,11 @@
               </mat-form-field>
             }
             @if (features().priority) {
-              <mat-form-field appearance="outline">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Priority</mat-label>
                 <mat-select formControlName="priority">
                   @for (opt of priorityOptions; track opt.value) {
@@ -344,7 +364,11 @@
             }
 
             @if (features().storyPoints) {
-              <mat-form-field appearance="outline">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Story points</mat-label>
                 <input
                   matInput
@@ -358,7 +382,11 @@
             }
 
             @if (features().dates) {
-              <mat-form-field appearance="outline">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>Start date</mat-label>
                 <input
                   matInput
@@ -375,7 +403,11 @@
             }
 
             @if (features().dates || features().recurrence) {
-              <mat-form-field appearance="outline" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                subscriptSizing="dynamic"
+                class="compact-mat-field"
+              >
                 <mat-label>{{
                   isFixedScheduleDraft ? 'Due date (first occurrence)' : 'Due date'
                 }}</mat-label>

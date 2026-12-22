@@ -12,6 +12,15 @@
         <p class="subtitle">{{ data.board.title }} ({{ data.board.keyPrefix }})</p>
       </div>
     </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="close-btn"
+      (click)="dialogRef.close()"
+      aria-label="Close create work item dialog"
+    >
+      <mat-icon>close</mat-icon>
+    </button>
   </div>
 
   <form [formGroup]="form" (ngSubmit)="submit()">
@@ -28,7 +37,7 @@
 
       <div class="form-grid-2">
         @if (features.workItemTypes && workItemTypes.length > 1) {
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic" class="compact-mat-field">
             <mat-label>Work Type</mat-label>
             <mat-select
               formControlName="workItemTypeId"
@@ -62,6 +71,7 @@
         <mat-form-field
           appearance="outline"
           subscriptSizing="dynamic"
+          class="compact-mat-field"
           [class.span-full]="!features.workItemTypes || workItemTypes.length <= 1"
         >
           <mat-label>Status / Column</mat-label>
@@ -84,7 +94,11 @@
         </p>
       }
 
-      <mat-form-field appearance="outline" class="full-width" subscriptSizing="dynamic">
+      <mat-form-field
+        appearance="outline"
+        class="compact-mat-field full-width"
+        subscriptSizing="dynamic"
+      >
         <mat-label>Title</mat-label>
         <input
           matInput
@@ -121,7 +135,11 @@
       ) {
         <div class="form-grid-2">
           @if (features.labels && data.board.labels.length > 0) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Labels</mat-label>
               <mat-select
                 multiple
@@ -141,7 +159,11 @@
           }
 
           @if (features.assignees && data.board.members.length > 0) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Assignees</mat-label>
               <mat-select
                 multiple
@@ -156,7 +178,11 @@
           }
 
           @if (features.priority) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Priority</mat-label>
               <mat-select formControlName="priority" data-testid="create-card-priority-select">
                 @if (selectedPriorityOption(); as selectedPrio) {
@@ -184,7 +210,11 @@
           }
 
           @if (features.storyPoints) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Story Points</mat-label>
               <input
                 matInput
@@ -199,7 +229,11 @@
           }
 
           @if (features.dates && !isChoreDialog) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Start Date</mat-label>
               <input
                 matInput
@@ -213,7 +247,11 @@
           }
 
           @if (features.dates || features.recurrence) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>{{
                 isFixedScheduleDraft ? 'Due Date (First Occurrence)' : 'Due Date'
               }}</mat-label>
@@ -242,7 +280,11 @@
           }
 
           @if (features.hierarchy && candidateParents.length > 0) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Parent Work Item</mat-label>
               <mat-select formControlName="parentCardId" data-testid="create-card-parent-select">
                 <mat-option [value]="null">None</mat-option>
@@ -256,7 +298,11 @@
           }
 
           @if (activeSwimlanes.length > 0) {
-            <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              subscriptSizing="dynamic"
+              class="compact-mat-field"
+            >
               <mat-label>Swimlane</mat-label>
               <mat-select formControlName="swimlaneId" data-testid="create-card-swimlane-select">
                 <mat-option [value]="null">Default</mat-option>
@@ -272,7 +318,11 @@
       @if (features.recurrence) {
         <div class="recurrence-block" data-testid="create-card-recurrence-block">
           <div class="recurrence-row">
-            <mat-form-field appearance="outline" class="recurrence-field" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              class="compact-mat-field recurrence-field"
+              subscriptSizing="dynamic"
+            >
               <mat-label>Repeat</mat-label>
               <mat-select
                 formControlName="recurrenceFrequency"
@@ -285,7 +335,11 @@
             </mat-form-field>
 
             @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.Custom) {
-              <mat-form-field appearance="outline" class="interval-field" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                class="compact-mat-field interval-field"
+                subscriptSizing="dynamic"
+              >
                 <mat-label>Every</mat-label>
                 <input
                   matInput
@@ -296,7 +350,11 @@
                   data-testid="create-card-interval-value-input"
                 />
               </mat-form-field>
-              <mat-form-field appearance="outline" class="unit-field" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                class="compact-mat-field unit-field"
+                subscriptSizing="dynamic"
+              >
                 <mat-label>Unit</mat-label>
                 <mat-select
                   formControlName="recurrenceIntervalUnit"
@@ -310,7 +368,11 @@
             } @else if (
               form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays
             ) {
-              <mat-form-field appearance="outline" class="interval-field" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                class="compact-mat-field interval-field"
+                subscriptSizing="dynamic"
+              >
                 <mat-label>Every N days</mat-label>
                 <input
                   matInput
@@ -350,7 +412,11 @@
             effectiveRecurrenceUnit === recurrenceUnitConstants.Years
           ) {
             <div class="recurrence-row">
-              <mat-form-field appearance="outline" class="dom-field" subscriptSizing="dynamic">
+              <mat-form-field
+                appearance="outline"
+                class="compact-mat-field dom-field"
+                subscriptSizing="dynamic"
+              >
                 <mat-label>Day of month (1-31, optional)</mat-label>
                 <input
                   matInput
@@ -368,7 +434,7 @@
             <div class="recurrence-row">
               <mat-form-field
                 appearance="outline"
-                class="recurrence-field"
+                class="compact-mat-field recurrence-field"
                 subscriptSizing="dynamic"
               >
                 <mat-label>Requeue timing</mat-label>

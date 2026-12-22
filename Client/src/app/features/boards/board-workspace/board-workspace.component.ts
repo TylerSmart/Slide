@@ -2678,6 +2678,7 @@ export class BoardWorkspaceComponent implements OnInit {
     const ref = this.dialog.open(BoardAutomationDialogComponent, {
       width: '760px',
       maxWidth: '95vw',
+      autoFocus: 'dialog',
       data: {
         board: current,
         isOwner: this.isOwner(),

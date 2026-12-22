@@ -277,7 +277,11 @@
       } @else {
         <div class="projects-directory">
           <div class="hub-controls">
-            <mat-form-field appearance="outline" class="search-field" subscriptSizing="dynamic">
+            <mat-form-field
+              appearance="outline"
+              class="compact-mat-field search-field"
+              subscriptSizing="dynamic"
+            >
               <mat-icon matPrefix>search</mat-icon>
               <mat-label>Search projects</mat-label>
               <input
@@ -452,7 +456,7 @@
           <span class="board-sub-meta">
             <span class="board-key-badge">{{ board.keyPrefix }}</span>
             <span>
-              · {{ board.activeCardCount }} open · {{ board.subBoardCount ?? 1 }}
+              {{ board.activeCardCount }} open · {{ board.subBoardCount ?? 1 }}
               {{ (board.subBoardCount ?? 1) === 1 ? 'board' : 'boards' }}
             </span>
           </span>
@@ -464,6 +468,7 @@
           <button
             mat-icon-button
             type="button"
+            class="compact-icon-btn"
             (click)="toggleFavorite(board, $event)"
             [attr.aria-label]="(board.isFavorite ? 'Unstar ' : 'Star ') + board.title"
             data-testid="star-board-btn"
@@ -476,6 +481,7 @@
         <button
           mat-icon-button
           type="button"
+          class="compact-icon-btn"
           [matMenuTriggerFor]="projectMenu"
           [attr.aria-label]="'Options for ' + board.title"
         >

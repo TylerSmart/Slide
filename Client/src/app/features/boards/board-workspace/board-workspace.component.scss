@@ -424,13 +424,13 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.32rem;
   min-height: 36px;
   padding: 0;
 }
 
 .board-search-field {
-  width: min(215px, 100%);
+  width: min(195px, 100%);
 }
 
 .assignee-filter-strip {
@@ -465,6 +465,8 @@
 
 .toolbar-chip-btn {
   --mat-button-outlined-container-height: 34px;
+  --mat-button-outlined-horizontal-padding: 0.7rem;
+  --mat-button-outlined-with-icon-horizontal-padding: 0.65rem;
   height: 34px;
   font-size: 0.82rem;
 }
@@ -477,7 +479,7 @@
 .filter-bar-right {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.32rem;
   margin-left: auto;
 }
 
@@ -873,9 +875,10 @@
 
 .card-jira-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
+  gap: 0.3rem 0.5rem;
   padding-top: 0.15rem;
 }
 
@@ -885,6 +888,15 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 0.35rem;
+}
+
+.card-footer-left {
+  flex-shrink: 0;
+}
+
+.card-footer-right {
+  margin-left: auto;
+  justify-content: flex-end;
 }
 
 .card-type-icon {
@@ -904,6 +916,8 @@
   font-size: 0.73rem;
   font-weight: 650;
   color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .priority-dot {
@@ -962,6 +976,8 @@
   border-radius: 999px;
   font-size: 0.68rem;
   font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
 
