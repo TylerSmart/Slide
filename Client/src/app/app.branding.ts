@@ -45,3 +45,40 @@ export const APP_MCP_CAPABILITIES: readonly { readonly icon: string; readonly la
   { icon: 'auto_awesome', label: 'Prompts & Resources' },
   { icon: 'bolt', label: 'Real-Time Sync & Rules' },
 ];
+
+export interface AppLegalScope {
+  readonly scope: string;
+  readonly purpose: string;
+}
+
+export interface AppLegalConfig {
+  readonly appSummary: string;
+  readonly features: readonly string[];
+  readonly dataCollected: readonly string[];
+  readonly googleApiScopes?: readonly AppLegalScope[];
+  readonly thirdPartyServices: readonly string[];
+  readonly repositoryUrl: string;
+  readonly lastUpdated: string;
+}
+
+export const APP_LEGAL: AppLegalConfig = {
+  appSummary:
+    'Self-hosted Kanban project and workflow platform featuring real-time boards, cards, WIP limits, Focus workspaces, automation rules, and Model Context Protocol (MCP) integration.',
+  features: [
+    'Organize work across Kanban boards, customizable columns, card hierarchies, and WIP limits',
+    'Track personal priorities in My Focus, share read-only public boards, and view workflow analytics',
+    'Automate board updates with real-time synchronization, workflow rules, and Web Push alerts',
+    'Connect AI assistants and CLI workflows using scoped OAuth / personal access tokens via MCP',
+  ],
+  dataCollected: [
+    'Account profile information (username, email address, and external sign-in provider identifier)',
+    'Boards, columns, cards, comments, automation rules, public share tokens, and theme preferences',
+    'Optional Web Push subscription endpoints and personal access / OAuth client tokens created in account settings',
+  ],
+  thirdPartyServices: [
+    'Optional OIDC/OAuth identity providers configured by your instance administrator (such as Google or Microsoft)',
+    'Google Fonts stylesheets loaded by the web client unless customized or disabled by your deployment',
+  ],
+  repositoryUrl: 'https://github.com/TylerSmart/Slide',
+  lastUpdated: 'December 23, 2026',
+};
