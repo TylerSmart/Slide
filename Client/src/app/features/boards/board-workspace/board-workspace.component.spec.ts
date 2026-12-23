@@ -1857,4 +1857,64 @@ describe('BoardWorkspaceComponent', () => {
     fixture.detectChanges();
     expect(component['calendarShowCompleted']()).toBe(true);
   });
+
+  it('fills the star icon only for the default shared saved view in the saved views menu', async () => {
+    component['board'].set({
+      ...mockBoard,
+      role: BoardRoles.Owner,
+      savedViews: [
+        {
+          id: 'sv-default',
+          boardId: mockBoard.id,
+          createdByUserId: 'u-1',
+          createdByUsername: 'alice',
+          name: 'Default Sprint',
+          viewMode: 'board',
+          filterJson: '{}',
+          isShared: true,
+          isDefault: true,
+          createdAt: '',
+          modifiedAt: '',
+        },
+        {
+          id: 'sv-other',
+          boardId: mockBoard.id,
+          createdByUserId: 'u-1',
+          createdByUsername: 'alice',
+          name: 'Other Shared',
+          viewMode: 'list',
+          filterJson: '{}',
+          isShared: true,
+          isDefault: false,
+          createdAt: '',
+          modifiedAt: '',
+        },
+      ],
+    });
+    fixture.detectChanges();
+
+    const trigger = fixture.nativeElement.querySelector(
+      '[data-testid="saved-views-trigger"]',
+    ) as HTMLButtonElement;
+    expect(trigger).toBeTruthy();
+    trigger.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const starButtons = Array.from(
+      document.querySelectorAll('[data-testid="toggle-default-saved-view-btn"]'),
+    ) as HTMLButtonElement[];
+    expect(starButtons.length).toBe(2);
+
+    const defaultIcon = starButtons[0].querySelector('mat-icon') as HTMLElement;
+    expect(defaultIcon.textContent?.trim()).toBe('star');
+    expect(defaultIcon.classList.contains('star-filled')).toBe(true);
+
+    const nonDefaultIcon = starButtons[1].querySelector('mat-icon') as HTMLElement;
+    expect(nonDefaultIcon.textContent?.trim()).toBe('star_outline');
+    expect(nonDefaultIcon.classList.contains('star-filled')).toBe(false);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+  });
 });

@@ -200,8 +200,8 @@ export class CardDetailDrawerComponent {
 
   protected readonly coverColors = COVER_COLORS;
   protected readonly isExpanded = signal<boolean>(readStoredExpandedPreference());
-  protected readonly viewOnlyOverride = signal(false);
-  protected readonly isEditMode = computed(() => this.canEdit() && !this.viewOnlyOverride());
+  protected readonly editModeEnabled = signal(false);
+  protected readonly isEditMode = computed(() => this.canEdit() && this.editModeEnabled());
   protected readonly saving = signal(false);
   protected readonly busySubAction = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -701,7 +701,7 @@ export class CardDetailDrawerComponent {
       const customFields = this.board().customFields;
       if (current.id !== this.lastCardId) {
         this.lastCardId = current.id;
-        this.viewOnlyOverride.set(false);
+        this.editModeEnabled.set(false);
         this.newChildTitle.set('');
         this.newChildWorkItemTypeId.set(this.pickDefaultChildWorkTypeId(current));
       }
@@ -786,7 +786,7 @@ export class CardDetailDrawerComponent {
     if (!this.canEdit()) {
       return;
     }
-    this.viewOnlyOverride.update((v) => !v);
+    this.editModeEnabled.update((v) => !v);
   }
 
   protected priorityLabel(priority: CardPriority): string {
@@ -1560,7 +1560,7 @@ export class CardDetailDrawerComponent {
   }
 
   protected onDrawerPaste(event: ClipboardEvent): void {
-    if (!this.canEdit() || !event.clipboardData) {
+    if (!this.isEditMode() || !event.clipboardData) {
       return;
     }
     const files = Array.from(event.clipboardData.files ?? []);

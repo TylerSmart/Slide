@@ -176,6 +176,15 @@ describe('CardDetailDrawerComponent', () => {
     fixture.detectChanges();
   });
 
+  const enterEditMode = () => {
+    const btn = fixture.nativeElement.querySelector(
+      '[data-testid="view-mode-edit-btn"]',
+    ) as HTMLButtonElement | null;
+    expect(btn).toBeTruthy();
+    btn!.click();
+    fixture.detectChanges();
+  };
+
   it('renders card key, title, and saves updated card details', () => {
     const updatedCard = { ...mockCard, title: 'Updated Drawer Title' };
     mockCardService.updateCard.mockReturnValue(of(updatedCard));
@@ -184,6 +193,9 @@ describe('CardDetailDrawerComponent', () => {
     component.cardUpdated.subscribe(updatedSpy);
 
     expect(fixture.nativeElement.textContent).toContain('SLD-1');
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    enterEditMode();
+
     const titleInput = fixture.nativeElement.querySelector(
       'input[formControlName="title"]',
     ) as HTMLInputElement;
@@ -207,6 +219,7 @@ describe('CardDetailDrawerComponent', () => {
     const updatedCard = { ...mockCard, storyPoints: 5 };
     mockCardService.updateCard.mockReturnValue(of(updatedCard));
 
+    enterEditMode();
     component['form'].controls.storyPoints.setValue(5);
     fixture.detectChanges();
 
@@ -266,18 +279,28 @@ describe('CardDetailDrawerComponent', () => {
       '[data-testid="toggle-card-edit-mode-btn"]',
     ) as HTMLButtonElement;
     expect(toggleBtn).toBeTruthy();
+    expect(toggleBtn.getAttribute('aria-label')).toBe('Switch to edit mode');
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
+
+    enterEditMode();
     expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeNull();
 
     toggleBtn.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
 
-    (
-      fixture.nativeElement.querySelector('[data-testid="view-mode-edit-btn"]') as HTMLButtonElement
-    ).click();
+    toggleBtn.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeTruthy();
+
+    // Switching to another card resets back to read-only view mode
+    fixture.componentRef.setInput('card', { ...mockCard, id: 'card-2', cardKey: 'SLD-2' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
 
     const expandBtn = fixture.nativeElement.querySelector(
       '[data-testid="toggle-drawer-expand-btn"]',
@@ -366,6 +389,7 @@ describe('CardDetailDrawerComponent', () => {
     });
     fixture.componentRef.setInput('boardCards', [epicSummary, peerStory, childTask]);
     fixture.detectChanges();
+    enterEditMode();
 
     expect(fixture.nativeElement.querySelector('[data-testid="drawer-child-items"]')).toBeTruthy();
     expect(
@@ -384,6 +408,7 @@ describe('CardDetailDrawerComponent', () => {
     const updatedCard = { ...mockCard, dueDate: '2026-12-24T12:00:00.000Z' };
     mockCardService.updateCard.mockReturnValue(of(updatedCard));
 
+    enterEditMode();
     expect(fixture.nativeElement.querySelectorAll('input[type="date"]').length).toBe(0);
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
@@ -424,6 +449,7 @@ describe('CardDetailDrawerComponent', () => {
     const closedSpy = vi.fn();
     component.closed.subscribe(closedSpy);
 
+    enterEditMode();
     const toggleButtons = fixture.nativeElement.querySelectorAll(
       'mat-datepicker-toggle button',
     ) as NodeListOf<HTMLButtonElement>;
@@ -475,13 +501,6 @@ describe('CardDetailDrawerComponent', () => {
     ) as HTMLElement;
     expect(headerPill.textContent).toContain('5 days in column');
 
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="toggle-card-edit-mode-btn"]',
-      ) as HTMLButtonElement
-    ).click();
-    fixture.detectChanges();
-
     const viewMeta = fixture.nativeElement.querySelector(
       '[data-testid="view-meta-column-age"]',
     ) as HTMLElement;
@@ -489,6 +508,7 @@ describe('CardDetailDrawerComponent', () => {
   });
 
   it('supports switching Description to Markdown mode and posting Markdown comments', () => {
+    enterEditMode();
     const descSection = fixture.nativeElement.querySelector(
       '[data-testid="description-section"]',
     ) as HTMLElement;
@@ -568,6 +588,7 @@ describe('CardDetailDrawerComponent', () => {
     fixture.componentRef.setInput('board', minimalBoard);
     fixture.componentRef.setInput('card', choreCard);
     fixture.detectChanges();
+    enterEditMode();
 
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
@@ -645,21 +666,18 @@ describe('CardDetailDrawerComponent', () => {
     fixture.componentRef.setInput('card', requeuedCard);
     fixture.detectChanges();
 
+    // Switching to requeuedCard (new id) resets back to read-only view
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Due Date');
+    expect(fixture.nativeElement.textContent).toContain('Dec 18, 2026');
+
+    enterEditMode();
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-start-date-input"]'),
     ).toBeNull();
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-due-date-input"]'),
     ).toBeTruthy();
-
-    (
-      fixture.nativeElement.querySelector(
-        '[data-testid="toggle-card-edit-mode-btn"]',
-      ) as HTMLButtonElement
-    ).click();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Due Date');
-    expect(fixture.nativeElement.textContent).toContain('Dec 18, 2026');
   });
 
   it('prompts for resolution on Done transitions in drawer, displays badge, and saves resolution edits', () => {
@@ -746,6 +764,7 @@ describe('CardDetailDrawerComponent', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-resolution-badge"]')?.textContent,
     ).toContain("Won't Do");
+    enterEditMode();
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-resolution-select"]'),
     ).toBeTruthy();
@@ -938,6 +957,7 @@ describe('CardDetailDrawerComponent', () => {
   });
 
   it('places Save Card Details button in the footer row with Archive and Delete and defaults repeat mode to AfterCompletion with immediate toggle ON', () => {
+    enterEditMode();
     const footer = fixture.nativeElement.querySelector('footer.drawer-footer') as HTMLElement;
     expect(footer).toBeTruthy();
     expect(footer.querySelector('[data-testid="drawer-archive-btn"]')).toBeTruthy();
@@ -969,6 +989,7 @@ describe('CardDetailDrawerComponent', () => {
 
     fixture.componentRef.setInput('card', recurringCard);
     fixture.detectChanges();
+    enterEditMode();
 
     expect(
       fixture.nativeElement.querySelector('[data-testid="drawer-recurrence-immediate-toggle"]'),

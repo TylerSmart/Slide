@@ -28,6 +28,7 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.Locator("input[formcontrolname='storyPoints']").FillAsync("5");
         await drawer.GetByTestId("save-card-btn").ClickAsync();
         await Expect(
@@ -198,6 +199,7 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         var dueDate = DateTime.Now.Date.AddDays(3);
         var dueInputValue = $"{dueDate.Month:D2}/{dueDate.Day:D2}/{dueDate.Year:D4}";
         var dueInput = drawer.Locator("input[formcontrolname='dueDate']");

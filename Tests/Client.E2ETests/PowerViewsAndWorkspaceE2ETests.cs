@@ -48,6 +48,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
 
         await drawer.GetByTestId("cf-input-Customer").FillAsync("Northwind");
         await drawer.GetByTestId("cf-select-Environment").ClickAsync();
@@ -135,6 +136,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
 
         await drawer.GetByTestId("card-timer-toggle-btn").ClickAsync();
         await Expect(drawer.GetByTestId("card-timer-toggle-btn")).ToContainTextAsync("Stop");
@@ -147,6 +149,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .Locator("a.card-title-link")
             .ClickAsync();
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.GetByTestId("card-timer-toggle-btn").ClickAsync();
         await Expect(drawer.GetByTestId("card-timer-toggle-btn")).ToContainTextAsync("Stop");
 
@@ -173,6 +176,8 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .Filter(new() { HasText = "Backend Engine" })
             .Locator("a.card-title-link")
             .ClickAsync();
+        await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await Expect(drawer.GetByTestId("card-timer-toggle-btn")).ToContainTextAsync("Start Timer");
         await Expect(drawer.GetByTestId("time-entry-row")).ToHaveCountAsync(1);
         await Expect(drawer.GetByTestId("time-entry-row").First).Not.ToContainTextAsync("Running");
@@ -204,6 +209,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
         await dueInput.FillAsync(todayInput);
         await dueInput.BlurAsync();
@@ -234,12 +240,51 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await calendarView.GetByTestId("calendar-mode-month").ClickAsync();
         await Expect(targetCell.GetByTestId("calendar-card-REL-1")).ToBeVisibleAsync();
 
-        // Save current view -> switch back to Board -> apply Saved View -> returns to Calendar
+        // Save current view as shared -> toggle default star icon (verify filled star) -> clear default -> switch back to Board -> apply Saved View -> returns to Calendar
         await Page.GetByTestId("saved-views-trigger").ClickAsync();
         await Page.GetByTestId("open-save-view-btn").ClickAsync();
         await Page.GetByTestId("save-view-name-input").FillAsync("Release Cal View");
+        await Page.GetByTestId("save-view-shared-checkbox").Locator("input").CheckAsync();
         await Page.GetByTestId("save-view-submit-btn").ClickAsync();
         await Expect(Page.GetByTestId("save-view-composer")).Not.ToBeVisibleAsync();
+
+        await Page.GetByTestId("saved-views-trigger").ClickAsync();
+        var defaultStarBtn = Page.GetByTestId("toggle-default-saved-view-btn");
+        var defaultStarIcon = defaultStarBtn.Locator("mat-icon");
+        await Expect(defaultStarIcon).ToBeVisibleAsync();
+        await Expect(defaultStarIcon).ToHaveTextAsync("star_outline");
+        await Expect(defaultStarIcon).Not.ToHaveClassAsync(new Regex(@"\bstar-filled\b"));
+
+        await defaultStarBtn.ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "as default view for everyone" })
+            )
+            .ToBeVisibleAsync();
+
+        await Expect(Page.GetByTestId("saved-view-default-badge")).ToBeVisibleAsync();
+        await Expect(defaultStarIcon).ToHaveTextAsync("star");
+        await Expect(defaultStarIcon).ToHaveClassAsync(new Regex(@"\bstar-filled\b"));
+        var starFontVariations = await defaultStarIcon.EvaluateAsync<string>(
+            "el => getComputedStyle(el).fontVariationSettings"
+        );
+        Assert.IsTrue(
+            Regex.IsMatch(starFontVariations, "(?:\"|')FILL(?:\"|')\\s+1\\b"),
+            $"Expected default view star icon to have FILL 1, got: {starFontVariations}"
+        );
+
+        await defaultStarBtn.ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Removed" })
+            )
+            .ToBeVisibleAsync();
+
+        await Expect(Page.GetByTestId("saved-view-default-badge")).ToHaveCountAsync(0);
+        await Expect(defaultStarIcon).ToHaveTextAsync("star_outline");
+        await Expect(defaultStarIcon).Not.ToHaveClassAsync(new Regex(@"\bstar-filled\b"));
+        await Page.Locator(".cdk-overlay-backdrop.cdk-overlay-backdrop-showing").ClickAsync();
+        await Expect(defaultStarIcon).ToHaveCountAsync(0);
 
         await Page.GetByTestId("view-mode-board").ClickAsync();
         await Expect(Page.GetByTestId("kanban-column").First).ToBeVisibleAsync();
@@ -288,6 +333,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.Locator("input[formcontrolname='dueDate']").FillAsync(overdueIso);
         await drawer.GetByTestId("save-card-btn").ClickAsync();
         await Expect(
@@ -651,6 +697,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.Locator("mat-chip-option", new() { HasText = "Backend" }).ClickAsync();
         await drawer.GetByTestId("save-card-btn").ClickAsync();
         await Expect(
@@ -982,6 +1029,7 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
                 .ClickAsync();
             var drawer = Page.GetByTestId("card-detail-drawer");
             await Expect(drawer).ToBeVisibleAsync();
+            await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
             var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
             await dueInput.FillAsync(todayInput);
             await dueInput.BlurAsync();

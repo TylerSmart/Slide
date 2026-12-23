@@ -113,6 +113,7 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.GetByTestId("comment-input").FillAsync("Secret Internal Discussion");
         await drawer.GetByTestId("post-comment-btn").ClickAsync();
         await Expect(
@@ -186,6 +187,7 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
 
         var bmpBytes = CreateBmpBytes(160, 120);
         await drawer

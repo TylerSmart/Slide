@@ -772,7 +772,9 @@
                       "
                       data-testid="toggle-default-saved-view-btn"
                     >
-                      <mat-icon>{{ sv.isDefault ? 'star' : 'star_outline' }}</mat-icon>
+                      <mat-icon [class.star-filled]="sv.isDefault">{{
+                        sv.isDefault ? 'star' : 'star_outline'
+                      }}</mat-icon>
                     </button>
                   }
                   <button

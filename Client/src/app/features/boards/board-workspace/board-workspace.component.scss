@@ -1193,6 +1193,15 @@
   color: var(--mat-sys-on-primary-container);
 }
 
+.saved-view-menu-item .star-filled {
+  color: var(--app-warning);
+  font-variation-settings:
+    'FILL' 1,
+    'wght' 400,
+    'GRAD' 0,
+    'opsz' 24;
+}
+
 .save-view-bar,
 .bulk-action-bar {
   display: flex;

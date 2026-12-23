@@ -98,6 +98,7 @@ public sealed class JiraWorkTypesAndBoardsE2ETests : E2ETestBase
             .ClickAsync();
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.GetByTestId("drawer-parent-epic-select").ClickAsync();
         await Page.Locator(".cdk-overlay-pane mat-option", new() { HasText = "JWL-1" })
             .ClickAsync();

@@ -142,7 +142,14 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
 
-        // Update title, priority, description
+        // Read-only view is the default when opening an editable work item
+        await Expect(drawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("drawer-status-pill")).ToBeVisibleAsync();
+        await Expect(drawer.Locator("form.card-details-form")).ToHaveCountAsync(0);
+        await Expect(drawer.GetByTestId("toggle-card-edit-mode-btn")).ToBeVisibleAsync();
+
+        // Enter edit mode and update title, priority, description
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.Locator("input[formcontrolname='title']").FillAsync("Verify Drawer Updated");
         var descriptionSection = drawer.GetByTestId("description-section");
         await descriptionSection.GetByTestId("md-mode-markdown").ClickAsync();
@@ -175,16 +182,24 @@ public sealed class KanbanBoardE2ETests : E2ETestBase
         await Expect(drawer.Locator(".comment-card", new() { HasText = "Ready to merge!" }))
             .ToBeVisibleAsync();
 
-        // Reload permalink URL and confirm full persistence
+        // Reload permalink URL and confirm read-only default & full persistence
         await Page.ReloadAsync();
         await Expect(drawer).ToBeVisibleAsync();
-        await Expect(drawer.Locator("input[formcontrolname='title']"))
-            .ToHaveValueAsync("Verify Drawer Updated");
+        await Expect(drawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
+        await Expect(drawer.Locator(".card-view-title")).ToHaveTextAsync("Verify Drawer Updated");
+        await Expect(drawer.Locator("form.card-details-form")).ToHaveCountAsync(0);
         await Expect(drawer.Locator(".checklist-box", new() { HasText = "QA (1/1)" }))
             .ToBeVisibleAsync();
         await Expect(drawer.Locator(".comment-card", new() { HasText = "Ready to merge!" }))
             .ToBeVisibleAsync();
         await Expect(drawer.Locator(".activity-list")).ToContainTextAsync("Created DRW-1");
+
+        // Toggle into edit mode and back to read-only view
+        await drawer.GetByTestId("toggle-card-edit-mode-btn").ClickAsync();
+        await Expect(drawer.Locator("input[formcontrolname='title']"))
+            .ToHaveValueAsync("Verify Drawer Updated");
+        await drawer.GetByTestId("toggle-card-edit-mode-btn").ClickAsync();
+        await Expect(drawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
     }
 
     [TestMethod]

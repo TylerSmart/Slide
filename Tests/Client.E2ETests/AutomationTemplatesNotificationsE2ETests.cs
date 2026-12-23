@@ -191,6 +191,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
 
         var drawer = Page.GetByTestId("card-detail-drawer");
         await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await drawer.GetByTestId("comment-input").FillAsync($"Hey @{bobUsername} please inspect!");
         await drawer.GetByTestId("post-comment-btn").ClickAsync();
         await Expect(drawer.Locator(".comment-card", new() { HasText = bobUsername }))
@@ -339,6 +340,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             await card.Locator("a.card-title-link").ClickAsync();
             var drawer = Page.GetByTestId("card-detail-drawer");
             await Expect(drawer).ToBeVisibleAsync();
+            await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
             await drawer.GetByTestId("drawer-status-select").ClickAsync();
             await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
             await Expect(doneCol.GetByTestId("kanban-card").Filter(new() { HasText = title }))
@@ -356,7 +358,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             .AddDays(7)
             .ToString("MMM d", CultureInfo.InvariantCulture);
         var afterDueLabel = DateTime
-            .UtcNow.Date.AddDays(7)
+            .Now.Date.AddDays(7)
             .ToString("MMM d", CultureInfo.InvariantCulture);
         await Expect(
                 todoCol
@@ -382,6 +384,7 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             .ClickAsync();
         var detailDrawer = Page.GetByTestId("card-detail-drawer");
         await Expect(detailDrawer).ToBeVisibleAsync();
+        await detailDrawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         var drawerImmediateSwitch = detailDrawer
             .GetByTestId("drawer-recurrence-immediate-toggle")
             .GetByRole(AriaRole.Switch);
@@ -404,6 +407,16 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             .Locator("a.card-title-link")
             .ClickAsync();
         await Expect(detailDrawer).ToBeVisibleAsync();
+        await Expect(detailDrawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
+        var viewOverflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            viewOverflow,
+            $"Recurrence drawer view mode overflowed at 360px width: {viewOverflow}px."
+        );
+        await detailDrawer.GetByTestId("view-mode-edit-btn").ClickAsync();
         await Expect(
             detailDrawer
                 .GetByTestId("drawer-recurrence-immediate-toggle")
