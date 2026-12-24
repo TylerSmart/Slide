@@ -12,7 +12,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
 
-    [McpServerTool(Name = "list_boards", ReadOnly = true)]
+    [McpServerTool(
+        Name = "list_boards",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("List Kanban boards accessible to the authenticated user.")]
     public Task<CallToolResult> ListBoardsAsync(
         [Description("Include archived boards (default false)")] bool includeArchived = false,
@@ -22,7 +28,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             await boardService.ListBoardsAsync(CurrentUserId, includeArchived, cancellationToken)
         );
 
-    [McpServerTool(Name = "get_board", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_board",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Fetch full board details including columns, swimlanes, labels, custom fields, saved views, and cards."
     )]
@@ -40,7 +52,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "create_board")]
+    [McpServerTool(
+        Name = "create_board",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a new Kanban board with default columns.")]
     public Task<CallToolResult> CreateBoardAsync(
         [Description("Board title (max 160 chars)")] string title,
@@ -76,7 +94,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "update_board")]
+    [McpServerTool(
+        Name = "update_board",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Partially update board metadata (title, description, keyPrefix, icon, accentColor) while preserving unspecified fields."
     )]
@@ -124,7 +148,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "archive_board")]
+    [McpServerTool(
+        Name = "archive_board",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Archive a board safely without deleting its data.")]
     public Task<CallToolResult> ArchiveBoardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -134,7 +164,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             await boardService.ArchiveBoardAsync(CurrentUserId, boardId, cancellationToken)
         );
 
-    [McpServerTool(Name = "restore_board")]
+    [McpServerTool(
+        Name = "restore_board",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Restore an archived board back to active status.")]
     public Task<CallToolResult> RestoreBoardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -144,7 +180,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             await boardService.RestoreBoardAsync(CurrentUserId, boardId, cancellationToken)
         );
 
-    [McpServerTool(Name = "delete_board", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_board",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Permanently delete a board and all its columns, cards, and attachments.")]
     public Task<CallToolResult> DeleteBoardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -160,7 +202,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             return new { deleted = true, boardId };
         });
 
-    [McpServerTool(Name = "create_column")]
+    [McpServerTool(
+        Name = "create_column",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Add a new column to a board.")]
     public Task<CallToolResult> CreateColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -198,7 +246,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "update_column")]
+    [McpServerTool(
+        Name = "update_column",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Partially update a board column while preserving unspecified settings.")]
     public Task<CallToolResult> UpdateColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -244,7 +298,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "move_column")]
+    [McpServerTool(
+        Name = "move_column",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Reorder a board column relative to neighboring columns.")]
     public Task<CallToolResult> MoveColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -263,7 +323,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "archive_column")]
+    [McpServerTool(
+        Name = "archive_column",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Archive a column on a board.")]
     public Task<CallToolResult> ArchiveColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -279,7 +345,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "restore_column")]
+    [McpServerTool(
+        Name = "restore_column",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Restore an archived column on a board.")]
     public Task<CallToolResult> RestoreColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -295,7 +367,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "delete_column", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_column",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Permanently delete a column from a board.")]
     public Task<CallToolResult> DeleteColumnAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -318,7 +396,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             };
         });
 
-    [McpServerTool(Name = "create_swimlane")]
+    [McpServerTool(
+        Name = "create_swimlane",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a horizontal swimlane on a board.")]
     public Task<CallToolResult> CreateSwimlaneAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -344,7 +428,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "update_swimlane")]
+    [McpServerTool(
+        Name = "update_swimlane",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Partially update a board swimlane.")]
     public Task<CallToolResult> UpdateSwimlaneAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -381,7 +471,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "archive_swimlane")]
+    [McpServerTool(
+        Name = "archive_swimlane",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Archive a swimlane on a board.")]
     public Task<CallToolResult> ArchiveSwimlaneAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -397,7 +493,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "restore_swimlane")]
+    [McpServerTool(
+        Name = "restore_swimlane",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Restore an archived swimlane on a board.")]
     public Task<CallToolResult> RestoreSwimlaneAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -413,7 +515,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             )
         );
 
-    [McpServerTool(Name = "delete_swimlane", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_swimlane",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Permanently delete a swimlane from a board.")]
     public Task<CallToolResult> DeleteSwimlaneAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -436,7 +544,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             };
         });
 
-    [McpServerTool(Name = "create_label")]
+    [McpServerTool(
+        Name = "create_label",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a colored label on a board.")]
     public Task<CallToolResult> CreateLabelAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -459,7 +573,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "update_label")]
+    [McpServerTool(
+        Name = "update_label",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Update an existing board label name and color.")]
     public Task<CallToolResult> UpdateLabelAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -484,7 +604,13 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
             );
         });
 
-    [McpServerTool(Name = "delete_label", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_label",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Delete a label from a board.")]
     public Task<CallToolResult> DeleteLabelAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,

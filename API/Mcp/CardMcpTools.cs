@@ -19,7 +19,13 @@ public sealed class CardMcpTools(
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
 
-    [McpServerTool(Name = "get_card", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_card",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Fetch complete details of a card by cardId or cardKey (checklists, comments, activities, attachments, links, custom fields, time entries)."
     )]
@@ -57,7 +63,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "create_card")]
+    [McpServerTool(
+        Name = "create_card",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a new card in a specified board column.")]
     public Task<CallToolResult> CreateCardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -108,7 +120,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "update_card")]
+    [McpServerTool(
+        Name = "update_card",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Partially update card properties (title, description, priority, dates, storyPoints, coverColor, labels, assignees) while preserving unspecified fields."
     )]
@@ -187,7 +205,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "move_card")]
+    [McpServerTool(
+        Name = "move_card",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Move a card to a target column, optional swimlane, or relative card position (evaluates board automation rules)."
     )]
@@ -210,7 +234,13 @@ public sealed class CardMcpTools(
             )
         );
 
-    [McpServerTool(Name = "archive_card")]
+    [McpServerTool(
+        Name = "archive_card",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Archive an active card by ID.")]
     public Task<CallToolResult> ArchiveCardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -221,7 +251,13 @@ public sealed class CardMcpTools(
             await cardService.ArchiveCardAsync(CurrentUserId, boardId, cardId, cancellationToken)
         );
 
-    [McpServerTool(Name = "restore_card")]
+    [McpServerTool(
+        Name = "restore_card",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Restore an archived card back onto its board.")]
     public Task<CallToolResult> RestoreCardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -232,7 +268,13 @@ public sealed class CardMcpTools(
             await cardService.RestoreCardAsync(CurrentUserId, boardId, cardId, cancellationToken)
         );
 
-    [McpServerTool(Name = "delete_card", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_card",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Permanently delete a card and its checklists, comments, and attachments.")]
     public Task<CallToolResult> DeleteCardAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -255,7 +297,13 @@ public sealed class CardMcpTools(
             };
         });
 
-    [McpServerTool(Name = "bulk_update_cards")]
+    [McpServerTool(
+        Name = "bulk_update_cards",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "Apply a batch action across multiple cards on a board (MoveToColumn, SetPriority, AddLabel, RemoveLabel, AddAssignee, RemoveAssignee, Archive, Delete, SetDueDate)."
     )]
@@ -290,7 +338,13 @@ public sealed class CardMcpTools(
             )
         );
 
-    [McpServerTool(Name = "create_checklist")]
+    [McpServerTool(
+        Name = "create_checklist",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Add a named checklist to a card.")]
     public Task<CallToolResult> CreateChecklistAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -317,7 +371,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "delete_checklist", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_checklist",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Delete a checklist and its items from a card.")]
     public Task<CallToolResult> DeleteChecklistAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -343,7 +403,13 @@ public sealed class CardMcpTools(
             };
         });
 
-    [McpServerTool(Name = "add_checklist_item")]
+    [McpServerTool(
+        Name = "add_checklist_item",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Append a new item to an existing checklist on a card.")]
     public Task<CallToolResult> AddChecklistItemAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -374,7 +440,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "update_checklist_item")]
+    [McpServerTool(
+        Name = "update_checklist_item",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Update or toggle completion of a checklist item while preserving unspecified fields."
     )]
@@ -426,7 +498,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "delete_checklist_item", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_checklist_item",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Delete an item from a card checklist.")]
     public Task<CallToolResult> DeleteChecklistItemAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -455,7 +533,13 @@ public sealed class CardMcpTools(
             };
         });
 
-    [McpServerTool(Name = "add_comment")]
+    [McpServerTool(
+        Name = "add_comment",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Post a Markdown comment on a card (supports @username mentions).")]
     public Task<CallToolResult> AddCommentAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -482,7 +566,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "update_comment")]
+    [McpServerTool(
+        Name = "update_comment",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Edit an existing comment on a card.")]
     public Task<CallToolResult> UpdateCommentAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -511,7 +601,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "delete_comment", Destructive = true)]
+    [McpServerTool(
+        Name = "delete_comment",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Delete a comment from a card.")]
     public Task<CallToolResult> DeleteCommentAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -537,7 +633,13 @@ public sealed class CardMcpTools(
             };
         });
 
-    [McpServerTool(Name = "link_cards")]
+    [McpServerTool(
+        Name = "link_cards",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description(
         "Link two cards with a dependency or relationship (Blocks, BlockedBy, RelatedTo, ParentOf, SubCardOf)."
     )]
@@ -559,7 +661,13 @@ public sealed class CardMcpTools(
             )
         );
 
-    [McpServerTool(Name = "unlink_cards", Destructive = true)]
+    [McpServerTool(
+        Name = "unlink_cards",
+        ReadOnly = false,
+        Destructive = true,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Remove an existing dependency or relationship link between cards.")]
     public Task<CallToolResult> UnlinkCardsAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -585,7 +693,13 @@ public sealed class CardMcpTools(
             };
         });
 
-    [McpServerTool(Name = "list_custom_fields", ReadOnly = true)]
+    [McpServerTool(
+        Name = "list_custom_fields",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("List all custom field definitions configured on a board.")]
     public Task<CallToolResult> ListCustomFieldsAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -595,7 +709,13 @@ public sealed class CardMcpTools(
             await customFieldService.ListFieldsAsync(CurrentUserId, boardId, cancellationToken)
         );
 
-    [McpServerTool(Name = "create_custom_field")]
+    [McpServerTool(
+        Name = "create_custom_field",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Create a new typed custom field definition on a board (Owner required).")]
     public Task<CallToolResult> CreateCustomFieldAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -625,7 +745,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "set_card_custom_fields")]
+    [McpServerTool(
+        Name = "set_card_custom_fields",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Set custom field values on a card.")]
     public Task<CallToolResult> SetCardCustomFieldsAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -646,7 +772,13 @@ public sealed class CardMcpTools(
             );
         });
 
-    [McpServerTool(Name = "get_active_timer", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_active_timer",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description("Get the authenticated user's currently running card work timer, if any.")]
     public Task<CallToolResult> GetActiveTimerAsync(
         CancellationToken cancellationToken = default
@@ -655,7 +787,13 @@ public sealed class CardMcpTools(
             await timeTrackingService.GetActiveTimerAsync(CurrentUserId, cancellationToken)
         );
 
-    [McpServerTool(Name = "start_timer")]
+    [McpServerTool(
+        Name = "start_timer",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Start a live work timer on a card for the authenticated user.")]
     public Task<CallToolResult> StartTimerAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -673,7 +811,13 @@ public sealed class CardMcpTools(
             )
         );
 
-    [McpServerTool(Name = "stop_timer")]
+    [McpServerTool(
+        Name = "stop_timer",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Stop a running work timer entry on a card.")]
     public Task<CallToolResult> StopTimerAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
@@ -691,7 +835,13 @@ public sealed class CardMcpTools(
             )
         );
 
-    [McpServerTool(Name = "log_time")]
+    [McpServerTool(
+        Name = "log_time",
+        ReadOnly = false,
+        Destructive = false,
+        Idempotent = false,
+        OpenWorld = false
+    )]
     [Description("Log a completed manual work duration (in seconds) onto a card.")]
     public Task<CallToolResult> LogTimeAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,

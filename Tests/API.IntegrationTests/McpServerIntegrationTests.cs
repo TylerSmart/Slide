@@ -186,67 +186,91 @@ public sealed class McpServerIntegrationTests
         await using var mcpClient = await CreateMcpClientAsync(pat.PlaintextToken);
 
         var tools = await mcpClient.ListToolsAsync();
-        var toolNames = tools.Select(t => t.Name).ToHashSet();
-
-        string[] expectedTools =
-        [
-            "list_boards",
-            "get_board",
-            "create_board",
-            "update_board",
-            "archive_board",
-            "restore_board",
-            "delete_board",
-            "create_column",
-            "update_column",
-            "move_column",
-            "archive_column",
-            "restore_column",
-            "delete_column",
-            "create_swimlane",
-            "update_swimlane",
-            "archive_swimlane",
-            "restore_swimlane",
-            "delete_swimlane",
-            "create_label",
-            "update_label",
-            "delete_label",
-            "get_card",
-            "create_card",
-            "update_card",
-            "move_card",
-            "archive_card",
-            "restore_card",
-            "delete_card",
-            "bulk_update_cards",
-            "create_checklist",
-            "delete_checklist",
-            "add_checklist_item",
-            "update_checklist_item",
-            "delete_checklist_item",
-            "add_comment",
-            "update_comment",
-            "delete_comment",
-            "link_cards",
-            "unlink_cards",
-            "list_custom_fields",
-            "create_custom_field",
-            "set_card_custom_fields",
-            "get_active_timer",
-            "start_timer",
-            "stop_timer",
-            "log_time",
-            "search_workspace",
-            "get_my_focus",
-            "get_board_analytics",
-        ];
-
-        foreach (var expected in expectedTools)
+        var expectedAnnotations = new Dictionary<
+            string,
+            (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)
+        >(StringComparer.Ordinal)
         {
-            Assert.Contains(
-                expected,
-                toolNames,
-                $"Expected MCP tool '{expected}' to be registered."
+            ["list_boards"] = (true, false, true, false),
+            ["get_board"] = (true, false, true, false),
+            ["create_board"] = (false, false, false, false),
+            ["update_board"] = (false, false, true, false),
+            ["archive_board"] = (false, false, true, false),
+            ["restore_board"] = (false, false, true, false),
+            ["delete_board"] = (false, true, false, false),
+            ["create_column"] = (false, false, false, false),
+            ["update_column"] = (false, false, true, false),
+            ["move_column"] = (false, false, true, false),
+            ["archive_column"] = (false, false, true, false),
+            ["restore_column"] = (false, false, true, false),
+            ["delete_column"] = (false, true, false, false),
+            ["create_swimlane"] = (false, false, false, false),
+            ["update_swimlane"] = (false, false, true, false),
+            ["archive_swimlane"] = (false, false, true, false),
+            ["restore_swimlane"] = (false, false, true, false),
+            ["delete_swimlane"] = (false, true, false, false),
+            ["create_label"] = (false, false, false, false),
+            ["update_label"] = (false, false, true, false),
+            ["delete_label"] = (false, true, false, false),
+            ["get_card"] = (true, false, true, false),
+            ["create_card"] = (false, false, false, false),
+            ["update_card"] = (false, false, true, false),
+            ["move_card"] = (false, false, true, false),
+            ["archive_card"] = (false, false, true, false),
+            ["restore_card"] = (false, false, true, false),
+            ["delete_card"] = (false, true, false, false),
+            ["bulk_update_cards"] = (false, true, false, false),
+            ["create_checklist"] = (false, false, false, false),
+            ["delete_checklist"] = (false, true, false, false),
+            ["add_checklist_item"] = (false, false, false, false),
+            ["update_checklist_item"] = (false, false, true, false),
+            ["delete_checklist_item"] = (false, true, false, false),
+            ["add_comment"] = (false, false, false, false),
+            ["update_comment"] = (false, false, true, false),
+            ["delete_comment"] = (false, true, false, false),
+            ["link_cards"] = (false, false, false, false),
+            ["unlink_cards"] = (false, true, false, false),
+            ["list_custom_fields"] = (true, false, true, false),
+            ["create_custom_field"] = (false, false, false, false),
+            ["set_card_custom_fields"] = (false, false, true, false),
+            ["get_active_timer"] = (true, false, true, false),
+            ["start_timer"] = (false, false, false, false),
+            ["stop_timer"] = (false, false, false, false),
+            ["log_time"] = (false, false, false, false),
+            ["search_workspace"] = (true, false, true, false),
+            ["get_my_focus"] = (true, false, true, false),
+            ["get_board_analytics"] = (true, false, true, false),
+        };
+
+        Assert.HasCount(expectedAnnotations.Count, tools);
+        foreach (var expected in expectedAnnotations)
+        {
+            var tool = tools.FirstOrDefault(t => t.Name == expected.Key);
+            Assert.IsNotNull(tool, $"Expected MCP tool '{expected.Key}' to be registered.");
+            var annotations = tool.ProtocolTool.Annotations;
+            Assert.IsNotNull(
+                annotations,
+                $"Expected explicit ToolAnnotations for '{expected.Key}'."
+            );
+            Assert.AreEqual(
+                expected.Value.ReadOnly,
+                annotations.ReadOnlyHint,
+                $"ReadOnlyHint mismatch for '{expected.Key}'."
+            );
+            Assert.AreEqual(
+                expected.Value.Destructive,
+                annotations.DestructiveHint,
+                $"DestructiveHint mismatch for '{expected.Key}'."
+            );
+            Assert.AreEqual(
+                expected.Value.Idempotent,
+                annotations.IdempotentHint,
+                $"IdempotentHint mismatch for '{expected.Key}'."
+            );
+            Assert.AreEqual(
+                expected.Value.OpenWorld,
+                annotations.OpenWorldHint,
+                $"OpenWorldHint mismatch for '{expected.Key}'."
             );
         }
 

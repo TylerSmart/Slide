@@ -16,7 +16,13 @@ public sealed class WorkspaceAnalyticsMcpTools(
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
 
-    [McpServerTool(Name = "search_workspace", ReadOnly = true)]
+    [McpServerTool(
+        Name = "search_workspace",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Search across accessible Slide boards, card keys, titles, descriptions, checklist items, comments, and custom fields."
     )]
@@ -36,7 +42,13 @@ public sealed class WorkspaceAnalyticsMcpTools(
             )
         );
 
-    [McpServerTool(Name = "get_my_focus", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_my_focus",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Fetch the user's cross-board My Focus workbench grouped into Overdue, Due Today, Upcoming, and In Progress cards, plus any active timer."
     )]
@@ -53,7 +65,13 @@ public sealed class WorkspaceAnalyticsMcpTools(
             )
         );
 
-    [McpServerTool(Name = "get_board_analytics", ReadOnly = true)]
+    [McpServerTool(
+        Name = "get_board_analytics",
+        ReadOnly = true,
+        Destructive = false,
+        Idempotent = true,
+        OpenWorld = false
+    )]
     [Description(
         "Compute flow analytics for a board: cycle time, lead time, weekly throughput, CFD points, and column WIP distribution."
     )]
