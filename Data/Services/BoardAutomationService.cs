@@ -245,6 +245,7 @@ public sealed class BoardAutomationService(
 
         var card = await dbContext
             .Cards.AsSplitQuery()
+            .Include(c => c.Board)
             .Include(c => c.Column)
             .Include(c => c.Labels)
             .Include(c => c.Assignees)
@@ -403,56 +404,62 @@ public sealed class BoardAutomationService(
             .ToListAsync(cancellationToken);
 
         var triggeredCount = 0;
-        foreach (var card in cards)
-        {
-            var rulesForBoard = dueRules.Where(r => r.BoardId == card.BoardId).ToList();
-            var unvisited = new HashSet<Guid>();
-            var hasEligible = false;
-
-            foreach (var rule in rulesForBoard)
+        await notificationService.RunBatchedAsync(
+            async () =>
             {
-                var marker = $"({rule.Id})";
-                var alreadyRanRecently = await dbContext
-                    .CardActivities.AsNoTracking()
-                    .AnyAsync(
-                        a =>
-                            a.CardId == card.Id
-                            && a.EventType == CardActivityType.AutomationApplied
-                            && a.OccurredAt >= windowCutoff
-                            && a.Summary.Contains(marker),
+                foreach (var card in cards)
+                {
+                    var rulesForBoard = dueRules.Where(r => r.BoardId == card.BoardId).ToList();
+                    var unvisited = new HashSet<Guid>();
+                    var hasEligible = false;
+
+                    foreach (var rule in rulesForBoard)
+                    {
+                        var marker = $"({rule.Id})";
+                        var alreadyRanRecently = await dbContext
+                            .CardActivities.AsNoTracking()
+                            .AnyAsync(
+                                a =>
+                                    a.CardId == card.Id
+                                    && a.EventType == CardActivityType.AutomationApplied
+                                    && a.OccurredAt >= windowCutoff
+                                    && a.Summary.Contains(marker),
+                                cancellationToken
+                            );
+
+                        if (!alreadyRanRecently)
+                        {
+                            hasEligible = true;
+                        }
+                        else
+                        {
+                            unvisited.Add(rule.Id);
+                        }
+                    }
+
+                    if (!hasEligible)
+                    {
+                        continue;
+                    }
+
+                    await EvaluateAsync(
+                        new AutomationTriggerContext(
+                            card.BoardId,
+                            card.Id,
+                            card.Board.OwnerId,
+                            AutomationTriggerType.DueDateApproaching,
+                            card.ColumnId,
+                            card.Column.Stage,
+                            unvisited
+                        ),
+                        depth: 0,
                         cancellationToken
                     );
-
-                if (!alreadyRanRecently)
-                {
-                    hasEligible = true;
+                    triggeredCount++;
                 }
-                else
-                {
-                    unvisited.Add(rule.Id);
-                }
-            }
-
-            if (!hasEligible)
-            {
-                continue;
-            }
-
-            await EvaluateAsync(
-                new AutomationTriggerContext(
-                    card.BoardId,
-                    card.Id,
-                    card.Board.OwnerId,
-                    AutomationTriggerType.DueDateApproaching,
-                    card.ColumnId,
-                    card.Column.Stage,
-                    unvisited
-                ),
-                depth: 0,
-                cancellationToken
-            );
-            triggeredCount++;
-        }
+            },
+            cancellationToken
+        );
 
         return triggeredCount;
     }
@@ -566,7 +573,11 @@ public sealed class BoardAutomationService(
                         $"/boards/{rule.BoardId}/cards/{card.CardKey}",
                         rule.BoardId,
                         card.Id,
-                        $"assign-auto:{rule.Id}:{card.Id}:{memberUserId}:{now.UtcDateTime:yyyyMMddHHmm}"
+                        $"assign-auto:{rule.Id}:{card.Id}:{memberUserId}:{now.UtcDateTime:yyyyMMddHHmm}",
+                        GroupKey: $"assign:{rule.BoardId}",
+                        GroupContextLabel: card.Board.Title,
+                        GroupItemLabel: $"{card.CardKey} {card.Title}",
+                        GroupActionUrl: $"/boards/{rule.BoardId}"
                     ),
                     cancellationToken
                 );
@@ -623,7 +634,11 @@ public sealed class BoardAutomationService(
                             $"{card.CardKey}: {message}",
                             $"/boards/{rule.BoardId}/cards/{card.CardKey}",
                             rule.BoardId,
-                            card.Id
+                            card.Id,
+                            GroupKey: $"auto:{rule.Id}",
+                            GroupContextLabel: rule.Name,
+                            GroupItemLabel: $"{card.CardKey} {card.Title}",
+                            GroupActionUrl: $"/boards/{rule.BoardId}"
                         ),
                         cancellationToken
                     );

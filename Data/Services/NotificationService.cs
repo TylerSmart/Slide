@@ -16,6 +16,12 @@ public sealed class NotificationService(
     ILogger<NotificationService> logger
 ) : INotificationService
 {
+    private static readonly TimeSpan CoalescingWindow = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan CoalescedPushCooldown = TimeSpan.FromMinutes(2);
+
+    private int _batchDepth;
+    private List<CreateNotificationInput>? _batchedInputs;
+
     public async Task<NotificationFeedDto> GetFeedAsync(
         Guid userId,
         bool unreadOnly = false,
@@ -43,7 +49,8 @@ public sealed class NotificationService(
                 n.CardId,
                 n.IsRead,
                 n.ReadAt,
-                n.CreatedAt
+                n.CreatedAt,
+                n.GroupCount
             ))
             .ToListAsync(cancellationToken);
 
@@ -210,7 +217,103 @@ public sealed class NotificationService(
         CancellationToken cancellationToken = default
     )
     {
+        if (_batchDepth > 0)
+        {
+            (_batchedInputs ??= []).Add(input);
+            return;
+        }
+
         await NotifyCoreAsync(input, DateTimeOffset.UtcNow, cancellationToken);
+    }
+
+    public async Task RunBatchedAsync(
+        Func<Task> action,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(action);
+
+        _batchDepth++;
+        var completed = false;
+        try
+        {
+            await action();
+            completed = true;
+        }
+        finally
+        {
+            _batchDepth--;
+            if (_batchDepth == 0)
+            {
+                var pending = _batchedInputs;
+                _batchedInputs = null;
+                if (completed && pending is { Count: > 0 })
+                {
+                    await FlushBatchAsync(pending, cancellationToken);
+                }
+            }
+        }
+    }
+
+    private async Task FlushBatchAsync(
+        List<CreateNotificationInput> pending,
+        CancellationToken cancellationToken
+    )
+    {
+        var now = DateTimeOffset.UtcNow;
+        var entries = new List<(bool IsGroup, List<CreateNotificationInput> Items)>();
+        var groupIndex =
+            new Dictionary<(Guid UserId, NotificationType Type, string GroupKey), int>();
+
+        foreach (var input in pending)
+        {
+            var groupKey = NormalizeKey(input.GroupKey);
+            if (groupKey is null)
+            {
+                entries.Add((false, [input]));
+                continue;
+            }
+
+            var key = (input.UserId, input.Type, groupKey);
+            if (!groupIndex.TryGetValue(key, out var idx))
+            {
+                idx = entries.Count;
+                groupIndex[key] = idx;
+                entries.Add((true, []));
+            }
+
+            entries[idx].Items.Add(input);
+        }
+
+        foreach (var (isGroup, items) in entries)
+        {
+            if (!isGroup)
+            {
+                await NotifyCoreAsync(items[0], now, cancellationToken);
+                continue;
+            }
+
+            var deduped = new List<CreateNotificationInput>(items.Count);
+            var seenDedupKeys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in items)
+            {
+                var dedupKey = NormalizeKey(item.DeduplicationKey);
+                if (dedupKey is not null && !seenDedupKeys.Add(dedupKey))
+                {
+                    continue;
+                }
+
+                deduped.Add(item);
+            }
+
+            if (deduped.Count == 0)
+            {
+                continue;
+            }
+
+            var merged = NotificationGroupingHelper.MergeBatch(deduped);
+            await NotifyCoreAsync(merged, now, cancellationToken);
+        }
     }
 
     public async Task<bool> SyncTimeZoneIfUnsetAsync(
@@ -294,121 +397,164 @@ public sealed class NotificationService(
             return 0;
         }
 
-        var recipientIds = dueCards
-            .SelectMany(card =>
+        var cardsByUser = new Dictionary<Guid, List<Card>>();
+        foreach (var card in dueCards)
+        {
+            var recipients =
                 card.Assignees.Count > 0
                     ? card.Assignees.Select(a => a.UserId)
                     : card
                         .Board.Members.Where(m => m.Role <= BoardRole.Editor)
-                        .Select(m => m.UserId)
-            )
-            .Distinct()
-            .ToList();
+                        .Select(m => m.UserId);
 
-        if (recipientIds.Count == 0)
+            foreach (var recipientId in recipients.Distinct())
+            {
+                if (!cardsByUser.TryGetValue(recipientId, out var list))
+                {
+                    list = [];
+                    cardsByUser[recipientId] = list;
+                }
+
+                list.Add(card);
+            }
+        }
+
+        if (cardsByUser.Count == 0)
         {
             return 0;
         }
 
+        var recipientIds = cardsByUser.Keys.ToList();
         var prefsByUser = await dbContext
             .UserNotificationPreferences.AsNoTracking()
             .Where(p => recipientIds.Contains(p.UserId))
             .ToDictionaryAsync(p => p.UserId, cancellationToken);
 
         var created = 0;
-        foreach (var card in dueCards)
+        foreach (var (recipientId, userCards) in cardsByUser)
         {
-            var cardRecipients = (
-                card.Assignees.Count > 0
-                    ? card.Assignees.Select(a => a.UserId)
-                    : card
-                        .Board.Members.Where(m => m.Role <= BoardRole.Editor)
-                        .Select(m => m.UserId)
-            ).Distinct();
-
-            var dueDay = DateOnly.FromDateTime(card.DueDate!.Value.UtcDateTime);
-            var dateLabel = dueDay.ToString("MMM d", CultureInfo.InvariantCulture);
-            var actionUrl = $"/boards/{card.BoardId}/cards/{card.CardKey}";
-
-            foreach (var recipientId in cardRecipients)
+            prefsByUser.TryGetValue(recipientId, out var prefs);
+            if (prefs is { NotifyOnDueSoon: false, NotifyOnOverdue: false })
             {
-                prefsByUser.TryGetValue(recipientId, out var prefs);
-                if (prefs is { NotifyOnDueSoon: false, NotifyOnOverdue: false })
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                var tz = ResolveTimeZone(prefs?.TimeZoneId);
-                var localNow = TimeZoneInfo.ConvertTime(now, tz);
-                var firstSlotStr = DueTodayReminderTimeHelper.ParseStoredTimes(
-                    prefs?.DueTodayReminderTime
-                )[0];
-                if (
-                    !DueTodayReminderTimeHelper.TryNormalizeTime(
-                        firstSlotStr,
-                        out _,
-                        out var firstSlotTime
-                    )
-                    || localNow.TimeOfDay < firstSlotTime
+            var tz = ResolveTimeZone(prefs?.TimeZoneId);
+            var localNow = TimeZoneInfo.ConvertTime(now, tz);
+            var firstSlotStr = DueTodayReminderTimeHelper.ParseStoredTimes(
+                prefs?.DueTodayReminderTime
+            )[0];
+            if (
+                !DueTodayReminderTimeHelper.TryNormalizeTime(
+                    firstSlotStr,
+                    out _,
+                    out var firstSlotTime
                 )
-                {
-                    continue;
-                }
+                || localNow.TimeOfDay < firstSlotTime
+            )
+            {
+                continue;
+            }
 
-                var localToday = DateOnly.FromDateTime(localNow.DateTime);
-                NotificationType type;
-                string title;
-                string body;
-                string dedupKey;
+            var localToday = DateOnly.FromDateTime(localNow.DateTime);
+            var localTomorrow = localToday.AddDays(1);
 
-                if (dueDay == localToday.AddDays(1))
+            if (prefs is not { NotifyOnDueSoon: false })
+            {
+                var dueSoonItems = userCards
+                    .Where(c =>
+                        DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) == localTomorrow
+                    )
+                    .OrderBy(c => c.CardKey, StringComparer.OrdinalIgnoreCase)
+                    .Select(c => new DueCardSummaryItem(
+                        c.Id,
+                        c.BoardId,
+                        c.Board.Title,
+                        c.CardKey,
+                        c.Title,
+                        DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime)
+                    ))
+                    .ToList();
+
+                if (dueSoonItems.Count > 0)
                 {
-                    if (prefs is { NotifyOnDueSoon: false })
+                    var summary = NotificationGroupingHelper.BuildDueSummary(
+                        NotificationType.DueSoon,
+                        dueSoonItems,
+                        localTomorrow
+                    );
+                    var dedupKey =
+                        $"duesoon:{localTomorrow.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
+
+                    var inserted = await NotifyCoreAsync(
+                        new CreateNotificationInput(
+                            recipientId,
+                            NotificationType.DueSoon,
+                            summary.Title,
+                            summary.Body,
+                            summary.ActionUrl,
+                            summary.BoardId,
+                            summary.CardId,
+                            dedupKey,
+                            GroupKey: null,
+                            GroupCount: summary.GroupCount
+                        ),
+                        now,
+                        cancellationToken
+                    );
+                    if (inserted)
                     {
-                        continue;
+                        created++;
                     }
-
-                    type = NotificationType.DueSoon;
-                    title = $"Due soon: {card.CardKey}";
-                    body = $"{card.Title} is due tomorrow ({dateLabel}).";
-                    dedupKey =
-                        $"duesoon:{card.Id}:{dueDay.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
                 }
-                else if (dueDay < localToday)
+            }
+
+            if (prefs is not { NotifyOnOverdue: false })
+            {
+                var overdueItems = userCards
+                    .Where(c => DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) < localToday)
+                    .OrderBy(c => c.DueDate!.Value)
+                    .ThenBy(c => c.CardKey, StringComparer.OrdinalIgnoreCase)
+                    .Select(c => new DueCardSummaryItem(
+                        c.Id,
+                        c.BoardId,
+                        c.Board.Title,
+                        c.CardKey,
+                        c.Title,
+                        DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime)
+                    ))
+                    .ToList();
+
+                if (overdueItems.Count > 0)
                 {
-                    if (prefs is { NotifyOnOverdue: false })
+                    var summary = NotificationGroupingHelper.BuildDueSummary(
+                        NotificationType.Overdue,
+                        overdueItems,
+                        localToday
+                    );
+                    var dedupKey =
+                        $"overdue:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
+
+                    var inserted = await NotifyCoreAsync(
+                        new CreateNotificationInput(
+                            recipientId,
+                            NotificationType.Overdue,
+                            summary.Title,
+                            summary.Body,
+                            summary.ActionUrl,
+                            summary.BoardId,
+                            summary.CardId,
+                            dedupKey,
+                            GroupKey: null,
+                            GroupCount: summary.GroupCount
+                        ),
+                        now,
+                        cancellationToken
+                    );
+                    if (inserted)
                     {
-                        continue;
+                        created++;
                     }
-
-                    type = NotificationType.Overdue;
-                    title = $"Overdue card: {card.CardKey}";
-                    body = $"{card.Title} was due on {dateLabel}.";
-                    dedupKey =
-                        $"overdue:{card.Id}:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}";
-                }
-                else
-                {
-                    continue;
-                }
-
-                var inserted = await NotifyCoreAsync(
-                    new CreateNotificationInput(
-                        recipientId,
-                        type,
-                        title,
-                        body,
-                        actionUrl,
-                        card.BoardId,
-                        card.Id,
-                        dedupKey
-                    ),
-                    now,
-                    cancellationToken
-                );
-                if (inserted)
-                {
-                    created++;
                 }
             }
         }
@@ -501,58 +647,44 @@ public sealed class NotificationService(
             }
 
             var localToday = DateOnly.FromDateTime(localNow.DateTime);
-            var dueTodayCards = userCards
+            var dueTodayItems = userCards
                 .Where(c => DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) == localToday)
                 .OrderBy(c => c.CardKey, StringComparer.OrdinalIgnoreCase)
+                .Select(c => new DueCardSummaryItem(
+                    c.Id,
+                    c.BoardId,
+                    c.Board.Title,
+                    c.CardKey,
+                    c.Title,
+                    DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime)
+                ))
                 .ToList();
 
-            if (dueTodayCards.Count == 0)
+            if (dueTodayItems.Count == 0)
             {
                 continue;
             }
 
             var dedupKey =
                 $"duetoday:{localToday.ToString("yyyyMMdd", CultureInfo.InvariantCulture)}:{dueSlot}";
-            string title;
-            string body;
-            string actionUrl;
-            Guid? boardId;
-            Guid? cardId;
-
-            if (dueTodayCards.Count == 1)
-            {
-                var single = dueTodayCards[0];
-                title = $"Due today: {single.CardKey} — {single.Title}";
-                body = $"{single.Board.Title} · Due today";
-                actionUrl = $"/boards/{single.BoardId}/cards/{single.CardKey}";
-                boardId = single.BoardId;
-                cardId = single.Id;
-            }
-            else
-            {
-                title = $"{dueTodayCards.Count} items due today";
-                var preview = string.Join(
-                    ", ",
-                    dueTodayCards.Take(3).Select(c => $"{c.CardKey} {c.Title}")
-                );
-                var overflow = dueTodayCards.Count > 3 ? $", +{dueTodayCards.Count - 3} more" : "";
-                body = $"{preview}{overflow}";
-                var distinctBoards = dueTodayCards.Select(c => c.BoardId).Distinct().ToList();
-                boardId = distinctBoards.Count == 1 ? distinctBoards[0] : null;
-                cardId = null;
-                actionUrl = boardId.HasValue ? $"/boards/{boardId.Value}" : "/focus";
-            }
+            var summary = NotificationGroupingHelper.BuildDueSummary(
+                NotificationType.DueToday,
+                dueTodayItems,
+                localToday
+            );
 
             var inserted = await NotifyCoreAsync(
                 new CreateNotificationInput(
                     userId,
                     NotificationType.DueToday,
-                    title,
-                    body,
-                    actionUrl,
-                    boardId,
-                    cardId,
-                    dedupKey
+                    summary.Title,
+                    summary.Body,
+                    summary.ActionUrl,
+                    summary.BoardId,
+                    summary.CardId,
+                    dedupKey,
+                    GroupKey: null,
+                    GroupCount: summary.GroupCount
                 ),
                 now,
                 cancellationToken
@@ -602,9 +734,7 @@ public sealed class NotificationService(
             return false;
         }
 
-        var dedupKey = string.IsNullOrWhiteSpace(input.DeduplicationKey)
-            ? null
-            : Truncate(input.DeduplicationKey.Trim(), 200);
+        var dedupKey = NormalizeKey(input.DeduplicationKey);
         if (dedupKey is not null)
         {
             var exists = await dbContext
@@ -616,6 +746,81 @@ public sealed class NotificationService(
             if (exists)
             {
                 return false;
+            }
+        }
+
+        var groupKey = NormalizeKey(input.GroupKey);
+        var pushAllowed =
+            input.BridgeToWebPush
+            && (prefs?.EnableWebPush ?? true)
+            && !IsWithinQuietHours(prefs, now);
+
+        if (groupKey is not null)
+        {
+            var cutoff = now - CoalescingWindow;
+            var existing = await dbContext
+                .UserNotifications.Where(n =>
+                    n.UserId == input.UserId
+                    && !n.IsRead
+                    && n.Type == input.Type
+                    && n.GroupKey == groupKey
+                    && n.CreatedAt >= cutoff
+                )
+                .OrderByDescending(n => n.CreatedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existing is not null)
+            {
+                var updated = NotificationGroupingHelper.BuildCoalescedUpdate(
+                    existing.Type,
+                    existing.GroupCount,
+                    existing.BoardId,
+                    existing.CardId,
+                    existing.ActionUrl,
+                    input
+                );
+
+                var coalescedTitle = Truncate(updated.Title.Trim(), 200);
+                var coalescedBody = Truncate(updated.Body.Trim(), 1000);
+                var coalescedUrl = string.IsNullOrWhiteSpace(updated.ActionUrl)
+                    ? null
+                    : Truncate(updated.ActionUrl.Trim(), 500);
+
+                existing.Title = coalescedTitle;
+                existing.Body = coalescedBody;
+                existing.ActionUrl = coalescedUrl;
+                existing.BoardId = updated.BoardId;
+                existing.CardId = updated.CardId;
+                existing.GroupCount = updated.GroupCount;
+                existing.CreatedAt = now;
+
+                var shouldPushCoalesced =
+                    pushAllowed
+                    && (
+                        !existing.LastPushSentAt.HasValue
+                        || (now - existing.LastPushSentAt.Value) >= CoalescedPushCooldown
+                    );
+                if (shouldPushCoalesced)
+                {
+                    existing.LastPushSentAt = now;
+                }
+
+                await dbContext.SaveChangesAsync(cancellationToken);
+
+                if (shouldPushCoalesced)
+                {
+                    await TrySendPushAsync(
+                        input.UserId,
+                        existing.Id,
+                        coalescedTitle,
+                        coalescedBody,
+                        coalescedUrl,
+                        groupKey,
+                        cancellationToken
+                    );
+                }
+
+                return true;
             }
         }
 
@@ -636,44 +841,62 @@ public sealed class NotificationService(
             BoardId = input.BoardId,
             CardId = input.CardId,
             DeduplicationKey = dedupKey,
+            GroupKey = groupKey,
+            GroupCount = Math.Max(1, input.GroupCount),
+            LastPushSentAt = pushAllowed ? now : null,
             IsRead = false,
         };
 
         dbContext.UserNotifications.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        if (
-            input.BridgeToWebPush
-            && (prefs?.EnableWebPush ?? true)
-            && !IsWithinQuietHours(prefs, now)
-        )
+        if (pushAllowed)
         {
-            try
-            {
-                await pushNotificationService.SendToUserAsync(
-                    input.UserId,
-                    new PushNotificationMessage(
-                        title,
-                        body,
-                        Url: actionUrl,
-                        Tag: dedupKey ?? $"slide-{input.Type}"
-                    ),
-                    cancellationToken
-                );
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(
-                    ex,
-                    "Failed to bridge notification {NotificationId} to Web Push for user {UserId}.",
-                    entity.Id,
-                    input.UserId
-                );
-            }
+            await TrySendPushAsync(
+                input.UserId,
+                entity.Id,
+                title,
+                body,
+                actionUrl,
+                groupKey ?? dedupKey ?? $"slide-{input.Type}",
+                cancellationToken
+            );
         }
 
         return true;
     }
+
+    private async Task TrySendPushAsync(
+        Guid userId,
+        Guid notificationId,
+        string title,
+        string body,
+        string? actionUrl,
+        string tag,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            await pushNotificationService.SendToUserAsync(
+                userId,
+                new PushNotificationMessage(title, body, Url: actionUrl, Tag: tag),
+                cancellationToken
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(
+                ex,
+                "Failed to bridge notification {NotificationId} to Web Push for user {UserId}.",
+                notificationId,
+                userId
+            );
+        }
+    }
+
+    private static string? NormalizeKey(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : Truncate(value.Trim(), 160);
 
     private static bool IsTypeEnabled(UserNotificationPreference? prefs, NotificationType type)
     {

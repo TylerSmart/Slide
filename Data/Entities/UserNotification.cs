@@ -22,6 +22,12 @@ public sealed class UserNotification : IAuditable
 
     public string? DeduplicationKey { get; set; }
 
+    public string? GroupKey { get; set; }
+
+    public int GroupCount { get; set; } = 1;
+
+    public DateTimeOffset? LastPushSentAt { get; set; }
+
     public bool IsRead { get; set; }
 
     public DateTimeOffset? ReadAt { get; set; }

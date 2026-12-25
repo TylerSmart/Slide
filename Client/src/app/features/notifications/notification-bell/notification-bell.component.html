@@ -96,6 +96,11 @@
                 }
                 <div class="notif-meta-row">
                   <span class="notif-type-label">{{ meta.label }}</span>
+                  @if ((item.groupCount ?? 1) > 1) {
+                    <span class="notif-group-pill" data-testid="notification-group-count">
+                      {{ item.groupCount }} grouped
+                    </span>
+                  }
                   <span class="notif-meta-sep" aria-hidden="true">·</span>
                   <span class="notif-time">{{ item.createdAt | date: 'short' }}</span>
                   @if (item.actionUrl) {

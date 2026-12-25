@@ -31,6 +31,7 @@ export interface UserNotificationDto {
   readonly isRead: boolean;
   readonly readAt: string | null;
   readonly createdAt: string;
+  readonly groupCount?: number;
 }
 
 export interface NotificationFeedDto {

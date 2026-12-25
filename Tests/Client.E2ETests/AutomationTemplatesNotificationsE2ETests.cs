@@ -435,6 +435,90 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
+    public async Task Notifications_GroupedRapidMentionsRenderGroupPillAndFitMobile()
+    {
+        await RegisterAndLoginAsync();
+
+        var (_, bobPage) = await CreateIsolatedPageAsync("bobgrp");
+        var (bobUsername, _) = await RegisterInPageAsync(bobPage);
+
+        await CreateBoardAsync("Chore Group", "CGRP");
+
+        // Share board with Bob (1 BoardShared notification)
+        await Page.GetByTestId("share-board-btn").ClickAsync();
+        var shareDialog = Page.GetByTestId("board-share-dialog");
+        await Expect(shareDialog).ToBeVisibleAsync();
+        await shareDialog.GetByTestId("invite-identifier-input").FillAsync(bobUsername);
+        await shareDialog.GetByTestId("invite-member-btn").ClickAsync();
+        await Expect(
+                shareDialog.GetByTestId("board-member-row").Filter(new() { HasText = bobUsername })
+            )
+            .ToBeVisibleAsync();
+        await shareDialog.Locator("button", new() { HasText = "Done" }).ClickAsync();
+        await Expect(shareDialog).Not.ToBeVisibleAsync();
+
+        // Create card and post 3 rapid comments mentioning Bob
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Grouped Chore Card");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        var card = firstCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Grouped Chore Card" });
+        await Expect(card).ToBeVisibleAsync();
+        await card.Locator("a.card-title-link").ClickAsync();
+
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
+
+        for (var i = 1; i <= 3; i++)
+        {
+            await drawer.GetByTestId("comment-input").FillAsync($"Ping @{bobUsername} #{i}");
+            await drawer.GetByTestId("post-comment-btn").ClickAsync();
+            await Expect(
+                    drawer.Locator(".comment-card", new() { HasText = $"Ping @{bobUsername} #{i}" })
+                )
+                .ToBeVisibleAsync();
+        }
+
+        // Bob reloads -> badge shows 2 (1 share + 1 grouped mention, not 4)
+        await bobPage.ReloadAsync();
+        var badge = bobPage.GetByTestId("notification-unread-badge");
+        await Expect(badge).ToBeVisibleAsync();
+        await Expect(badge).ToHaveTextAsync("2");
+
+        await bobPage.GetByTestId("notification-bell-btn").ClickAsync();
+        var mentionItem = bobPage
+            .GetByTestId("notification-feed-item")
+            .Filter(new() { HasText = "3 mentions" });
+        await Expect(mentionItem).ToBeVisibleAsync();
+        await Expect(mentionItem.GetByTestId("notification-group-count"))
+            .ToHaveTextAsync("3 grouped");
+
+        // Verify 360px mobile viewport fits bell menu without horizontal overflow
+        await bobPage.SetViewportSizeAsync(360, 740);
+        var overflow = await bobPage.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            overflow,
+            $"Grouped notification menu overflowed at 360px width: {overflow}px."
+        );
+
+        // Clicking grouped mention navigates to the card and reduces badge to 1
+        await mentionItem.ClickAsync();
+        await Expect(bobPage).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+/cards/CGRP-\\d+"));
+        await Expect(badge).ToHaveTextAsync("1");
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
     public async Task ProjectSettings_TimeZoneSelector_PersistsAcrossReopenAndFitsMobile()
     {
         await RegisterAndLoginAsync();

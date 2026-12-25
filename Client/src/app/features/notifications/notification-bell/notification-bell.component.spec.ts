@@ -2,8 +2,8 @@ import { OverlayContainer } from '@angular/cdk/overlay';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
-import { of } from 'rxjs';
-import { NotificationTypes } from '../../../core/models/notification.models';
+import { Observable, of } from 'rxjs';
+import { NotificationFeedDto, NotificationTypes } from '../../../core/models/notification.models';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { NotificationService } from '../../../core/services/notification/notification.service';
@@ -19,7 +19,7 @@ describe('NotificationBellComponent', () => {
     unreadCount: unreadCount.asReadonly(),
     refreshUnreadCountSafe: vi.fn(),
     syncBrowserTimeZoneSafe: vi.fn(),
-    getFeed: vi.fn(() =>
+    getFeed: vi.fn<() => Observable<NotificationFeedDto>>(() =>
       of({
         unreadCount: 2,
         items: [
@@ -153,5 +153,69 @@ describe('NotificationBellComponent', () => {
 
     component['openNotificationSettings']();
     expect(mockAccountService.openAccountSettingsDialog).toHaveBeenCalledWith('notifications');
+  });
+
+  it('shows group count pill only when groupCount > 1', () => {
+    mockNotificationService.getFeed.mockReturnValueOnce(
+      of({
+        unreadCount: 2,
+        items: [
+          {
+            id: 'n-grp',
+            type: NotificationTypes.DueSoon,
+            title: '20 items due tomorrow',
+            body: 'Chores (Dec 26) · CHR-1 Dishes, CHR-2 Trash, CHR-3 Sweep, +17 more',
+            actionUrl: '/boards/b-1',
+            boardId: 'b-1',
+            cardId: null,
+            isRead: false,
+            readAt: null,
+            createdAt: '2026-12-25T09:00:00Z',
+            groupCount: 20,
+          },
+          {
+            id: 'n-single',
+            type: NotificationTypes.CardAssigned,
+            title: 'Assigned to CHR-2',
+            body: 'You were assigned to Vacuum.',
+            actionUrl: '/boards/b-1/cards/CHR-2',
+            boardId: 'b-1',
+            cardId: 'c-2',
+            isRead: false,
+            readAt: null,
+            createdAt: '2026-12-25T09:05:00Z',
+            groupCount: 1,
+          },
+          {
+            id: 'n-omitted',
+            type: NotificationTypes.General,
+            title: 'General alert',
+            body: 'Legacy payload without groupCount.',
+            actionUrl: null,
+            boardId: null,
+            cardId: null,
+            isRead: true,
+            readAt: '2026-12-25T09:06:00Z',
+            createdAt: '2026-12-25T09:06:00Z',
+          },
+        ],
+      }),
+    );
+
+    const bellBtn = fixture.nativeElement.querySelector(
+      '[data-testid="notification-bell-btn"]',
+    ) as HTMLButtonElement;
+    bellBtn.click();
+    fixture.detectChanges();
+
+    const cards = overlayContainerElement.querySelectorAll(
+      'mat-card[data-testid="notification-feed-item"]',
+    );
+    expect(cards).toHaveLength(3);
+
+    const groupedPill = cards[0].querySelector('[data-testid="notification-group-count"]');
+    expect(groupedPill?.textContent?.trim()).toBe('20 grouped');
+    expect(cards[1].querySelector('[data-testid="notification-group-count"]')).toBeNull();
+    expect(cards[2].querySelector('[data-testid="notification-group-count"]')).toBeNull();
   });
 });

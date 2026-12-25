@@ -2287,8 +2287,20 @@ namespace App.Data.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("nvarchar(160)");
 
+                    b.Property<int>("GroupCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
+
+                    b.Property<string>("GroupKey")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
                     b.Property<bool>("IsRead")
                         .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("LastPushSentAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<DateTimeOffset>("ModifiedAt")
                         .HasColumnType("datetimeoffset");
@@ -2321,6 +2333,8 @@ namespace App.Data.Migrations
                     b.HasIndex("UserId", "DeduplicationKey");
 
                     b.HasIndex("UserId", "IsRead", "CreatedAt");
+
+                    b.HasIndex("UserId", "GroupKey", "IsRead", "CreatedAt");
 
                     b.ToTable("UserNotifications", (string)null);
                 });

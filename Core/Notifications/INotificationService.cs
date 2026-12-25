@@ -32,6 +32,8 @@ public interface INotificationService
 
     Task NotifyAsync(CreateNotificationInput input, CancellationToken cancellationToken = default);
 
+    Task RunBatchedAsync(Func<Task> action, CancellationToken cancellationToken = default);
+
     Task<bool> SyncTimeZoneIfUnsetAsync(
         Guid userId,
         string timeZoneId,

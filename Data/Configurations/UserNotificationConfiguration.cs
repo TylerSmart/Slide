@@ -17,6 +17,8 @@ public sealed class UserNotificationConfiguration : IEntityTypeConfiguration<Use
         builder.Property(x => x.Body).IsRequired().HasMaxLength(1000);
         builder.Property(x => x.ActionUrl).HasMaxLength(500);
         builder.Property(x => x.DeduplicationKey).HasMaxLength(160);
+        builder.Property(x => x.GroupKey).HasMaxLength(160);
+        builder.Property(x => x.GroupCount).HasDefaultValue(1);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 
@@ -27,6 +29,13 @@ public sealed class UserNotificationConfiguration : IEntityTypeConfiguration<Use
             x.CreatedAt,
         });
         builder.HasIndex(x => new { x.UserId, x.DeduplicationKey });
+        builder.HasIndex(x => new
+        {
+            x.UserId,
+            x.GroupKey,
+            x.IsRead,
+            x.CreatedAt,
+        });
 
         builder
             .HasOne(x => x.User)

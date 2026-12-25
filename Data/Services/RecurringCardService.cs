@@ -3,6 +3,7 @@ using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Core.Realtime;
 using App.Core.Templates;
 using App.Data.Entities;
@@ -16,6 +17,7 @@ public sealed class RecurringCardService(
     IBoardRealtimeNotifier realtimeNotifier,
     IAutomationRuleEngine automationRuleEngine,
     IBoardWebhookService boardWebhookService,
+    INotificationService notificationService,
     ILogger<RecurringCardService> logger
 ) : IRecurringCardService
 {
@@ -241,37 +243,43 @@ public sealed class RecurringCardService(
             .ToListAsync(cancellationToken);
 
         var created = 0;
-        foreach (var rule in dueRules)
-        {
-            try
+        await notificationService.RunBatchedAsync(
+            async () =>
             {
-                var cardId = await InstantiateFromRuleAsync(
-                    rule,
-                    rule.CreatedByUserId,
-                    now,
-                    advanceSchedule: true,
-                    cancellationToken
-                );
-                if (cardId.HasValue)
+                foreach (var rule in dueRules)
                 {
-                    created++;
+                    try
+                    {
+                        var cardId = await InstantiateFromRuleAsync(
+                            rule,
+                            rule.CreatedByUserId,
+                            now,
+                            advanceSchedule: true,
+                            cancellationToken
+                        );
+                        if (cardId.HasValue)
+                        {
+                            created++;
+                        }
+                        else
+                        {
+                            rule.IsEnabled = false;
+                            await dbContext.SaveChangesAsync(cancellationToken);
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        logger.LogWarning(
+                            ex,
+                            "Failed processing due recurring card rule {RuleId} on board {BoardId}.",
+                            rule.Id,
+                            rule.BoardId
+                        );
+                    }
                 }
-                else
-                {
-                    rule.IsEnabled = false;
-                    await dbContext.SaveChangesAsync(cancellationToken);
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(
-                    ex,
-                    "Failed processing due recurring card rule {RuleId} on board {BoardId}.",
-                    rule.Id,
-                    rule.BoardId
-                );
-            }
-        }
+            },
+            cancellationToken
+        );
 
         return created;
     }

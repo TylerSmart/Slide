@@ -1102,6 +1102,300 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         }
     }
 
+    [TestMethod]
+    public async Task ScanDueNotifications_GroupsMultipleDueSoonAndOverdueCardsPerUserIntoSingleNotifications()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(ownerClient, "groupdue@example.com", "groupdue");
+
+        await ownerClient.PutAsJsonAsync(
+            "/api/notifications/preferences",
+            new UpdateNotificationPreferencesRequest(
+                NotifyOnDueSoon: true,
+                NotifyOnOverdue: true,
+                NotifyOnDueToday: false,
+                DueTodayReminderTime: "08:00",
+                TimeZoneId: "UTC",
+                EnableWebPush: true
+            )
+        );
+
+        var choresResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Chores", KeyPrefix: "CHR")
+        );
+        var choresBoard = await choresResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(choresBoard);
+        var todoCol = choresBoard.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        var dueTomorrow = new DateTimeOffset(2026, 12, 26, 12, 0, 0, TimeSpan.Zero);
+        var overdueDate = new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero);
+
+        for (var i = 1; i <= 5; i++)
+        {
+            var resp = await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{choresBoard.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: $"Tomorrow chore {i}",
+                    DueDate: dueTomorrow
+                )
+            );
+            Assert.AreEqual(HttpStatusCode.Created, resp.StatusCode);
+        }
+
+        for (var i = 1; i <= 4; i++)
+        {
+            var resp = await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{choresBoard.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: $"Overdue chore {i}", DueDate: overdueDate)
+            );
+            Assert.AreEqual(HttpStatusCode.Created, resp.StatusCode);
+        }
+
+        var scanTime = new DateTimeOffset(2026, 12, 25, 9, 0, 0, TimeSpan.Zero);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            Assert.AreEqual(2, await notifSvc.ScanDueNotificationsAsync(scanTime));
+            Assert.AreEqual(0, await notifSvc.ScanDueNotificationsAsync(scanTime));
+        }
+
+        var feed = await ownerClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed);
+        Assert.AreEqual(2, feed.UnreadCount);
+        Assert.HasCount(2, feed.Items);
+
+        var dueSoonItem = feed.Items.Single(i => i.Type == NotificationType.DueSoon);
+        Assert.AreEqual(5, dueSoonItem.GroupCount);
+        Assert.AreEqual($"/boards/{choresBoard.Id}", dueSoonItem.ActionUrl);
+        Assert.AreEqual(choresBoard.Id, dueSoonItem.BoardId);
+        Assert.IsNull(dueSoonItem.CardId);
+        StringAssert.Contains(dueSoonItem.Title, "5 items due tomorrow");
+        StringAssert.Contains(dueSoonItem.Body, "+2 more");
+
+        var overdueItem = feed.Items.Single(i => i.Type == NotificationType.Overdue);
+        Assert.AreEqual(4, overdueItem.GroupCount);
+        Assert.AreEqual($"/boards/{choresBoard.Id}", overdueItem.ActionUrl);
+        StringAssert.Contains(overdueItem.Title, "4 overdue items");
+        StringAssert.Contains(overdueItem.Body, "+1 more");
+
+        Assert.HasCount(2, recordingPush.Sent);
+
+        // Second board with due-soon card on next day -> multi-project summary links to /focus
+        var workResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Work", KeyPrefix: "WRK")
+        );
+        var workBoard = await workResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(workBoard);
+        var workTodo = workBoard.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        var dueDec27 = new DateTimeOffset(2026, 12, 27, 12, 0, 0, TimeSpan.Zero);
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{choresBoard.Id}/cards",
+            new CreateCardRequest(todoCol.Id, Title: "Chore Dec 27", DueDate: dueDec27)
+        );
+        await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{workBoard.Id}/cards",
+            new CreateCardRequest(workTodo.Id, Title: "Work Dec 27", DueDate: dueDec27)
+        );
+
+        var nextDayScan = new DateTimeOffset(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
+        using (var scope = factory.Services.CreateScope())
+        {
+            var notifSvc = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            // 1 grouped DueSoon (2 projects) + 1 grouped Overdue (same-day deduped for Dec 26)
+            var count = await notifSvc.ScanDueNotificationsAsync(nextDayScan);
+            Assert.AreEqual(2, count);
+        }
+
+        var feed2 = await ownerClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed2);
+        var multiBoardDueSoon = feed2.Items.First(i => i.Type == NotificationType.DueSoon);
+        Assert.AreEqual(2, multiBoardDueSoon.GroupCount);
+        Assert.AreEqual("/focus", multiBoardDueSoon.ActionUrl);
+        Assert.IsNull(multiBoardDueSoon.BoardId);
+        StringAssert.Contains(multiBoardDueSoon.Body, "2 projects");
+    }
+
+    [TestMethod]
+    public async Task Notifications_GroupBulkAssignmentsAutomationsRapidCommentsAndMentions()
+    {
+        var recordingPush = new RecordingPushNotificationService();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IPushNotificationService>();
+                services.AddSingleton<IPushNotificationService>(recordingPush);
+            });
+        });
+        using var aliceClient = factory.CreateClient();
+        using var bobClient = factory.CreateClient();
+
+        await RegisterAndAuthorizeAsync(aliceClient, "alice-grp@example.com", "alicegrp");
+        var bob = await RegisterAndAuthorizeAsync(bobClient, "bob-grp@example.com", "bobgrp");
+
+        var boardResp = await aliceClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Grouped Ops", KeyPrefix: "GOP")
+        );
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/sharing/members",
+            new AddBoardMemberRequest("bobgrp", BoardRole.Editor)
+        );
+        var pushesBefore = recordingPush.Sent.Count;
+
+        // 1. Bulk-edit 5 cards assigning Bob -> 1 grouped CardAssigned (GroupCount=5) + 1 push
+        var cardIds = new List<Guid>();
+        var dueSoon = DateTimeOffset.UtcNow.AddHours(12);
+        for (var i = 1; i <= 5; i++)
+        {
+            var r = await aliceClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: $"Bulk chore {i}", DueDate: dueSoon)
+            );
+            var c = await r.Content.ReadFromJsonAsync<CardDetailDto>();
+            Assert.IsNotNull(c);
+            cardIds.Add(c.Id);
+        }
+
+        var bulkEditResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/bulk-edit",
+            new BulkEditCardsRequest(cardIds, AddAssigneeIds: [bob.Id])
+        );
+        Assert.AreEqual(HttpStatusCode.OK, bulkEditResp.StatusCode);
+
+        var feed1 = await bobClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed1);
+        var assignItem = feed1.Items.Single(i => i.Type == NotificationType.CardAssigned);
+        Assert.AreEqual(5, assignItem.GroupCount);
+        Assert.AreEqual("Assigned to 5 items", assignItem.Title);
+        Assert.HasCount(pushesBefore + 1, recordingPush.Sent);
+
+        // 2. Assign 2 more cards individually while unread -> coalesces to GroupCount=7, no extra push
+        for (var i = 6; i <= 7; i++)
+        {
+            var r = await aliceClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: $"Extra chore {i}", AssigneeIds: [bob.Id])
+            );
+            Assert.AreEqual(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        var feed2 = await bobClient.GetFromJsonAsync<NotificationFeedDto>("/api/notifications");
+        Assert.IsNotNull(feed2);
+        var assignItems2 = feed2.Items.Where(i => i.Type == NotificationType.CardAssigned).ToList();
+        Assert.HasCount(1, assignItems2);
+        Assert.AreEqual(7, assignItems2[0].GroupCount);
+        Assert.AreEqual("Assigned to 7 items", assignItems2[0].Title);
+        Assert.HasCount(pushesBefore + 1, recordingPush.Sent);
+
+        // 3. Mark all read -> assign 1 more card -> fresh notification (GroupCount=1) + fresh push
+        await bobClient.PostAsync("/api/notifications/read-all", null);
+        await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(todoCol.Id, Title: "Fresh chore 8", AssigneeIds: [bob.Id])
+        );
+
+        var feed3 = await bobClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(feed3);
+        Assert.HasCount(1, feed3.Items);
+        Assert.AreEqual(NotificationType.CardAssigned, feed3.Items[0].Type);
+        Assert.AreEqual(1, feed3.Items[0].GroupCount);
+        Assert.HasCount(pushesBefore + 2, recordingPush.Sent);
+
+        // 4. Rapid 3 assignee comments on same card -> 1 CommentAdded (GroupCount=3) + 1 push
+        var targetCardId = cardIds[0];
+        var pushesBeforeComments = recordingPush.Sent.Count;
+        for (var i = 1; i <= 3; i++)
+        {
+            var r = await aliceClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{targetCardId}/comments",
+                new CreateCommentRequest($"Update note {i}")
+            );
+            Assert.AreEqual(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        var feed4 = await bobClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(feed4);
+        var commentItems = feed4.Items.Where(i => i.Type == NotificationType.CommentAdded).ToList();
+        Assert.HasCount(1, commentItems);
+        Assert.AreEqual(3, commentItems[0].GroupCount);
+        Assert.HasCount(pushesBeforeComments + 1, recordingPush.Sent);
+
+        // 5. Rapid 2 @mentions on same card -> 1 Mentioned (GroupCount=2) + 1 push
+        var pushesBeforeMentions = recordingPush.Sent.Count;
+        for (var i = 1; i <= 2; i++)
+        {
+            var r = await aliceClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{targetCardId}/comments",
+                new CreateCommentRequest($"Hey @bobgrp check #{i}")
+            );
+            Assert.AreEqual(HttpStatusCode.Created, r.StatusCode);
+        }
+
+        var feed5 = await bobClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(feed5);
+        var mentionItems = feed5.Items.Where(i => i.Type == NotificationType.Mentioned).ToList();
+        Assert.HasCount(1, mentionItems);
+        Assert.AreEqual(2, mentionItems[0].GroupCount);
+        Assert.HasCount(pushesBeforeMentions + 1, recordingPush.Sent);
+
+        // 6. ProcessDueApproachingAsync on 4+ cards with SendNotification -> 1 grouped AutomationTriggered + 1 push
+        var ruleResp = await aliceClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/automations",
+            new CreateBoardAutomationRuleRequest(
+                "Due Ping",
+                IsEnabled: true,
+                TriggerType: AutomationTriggerType.DueDateApproaching,
+                ActionType: AutomationActionType.SendNotification,
+                ActionMessage: "Approaching deadline"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, ruleResp.StatusCode);
+
+        var pushesBeforeAuto = recordingPush.Sent.Count;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var engine = scope.ServiceProvider.GetRequiredService<IAutomationRuleEngine>();
+            var triggered = await engine.ProcessDueApproachingAsync(DateTimeOffset.UtcNow);
+            Assert.AreEqual(5, triggered);
+        }
+
+        var feed6 = await bobClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(feed6);
+        var autoItems = feed6
+            .Items.Where(i => i.Type == NotificationType.AutomationTriggered)
+            .ToList();
+        Assert.HasCount(1, autoItems);
+        Assert.AreEqual(5, autoItems[0].GroupCount);
+        StringAssert.Contains(autoItems[0].Title, "Automation: Due Ping (5 items)");
+        Assert.HasCount(pushesBeforeAuto + 1, recordingPush.Sent);
+    }
+
     private sealed record UnreadCountPayload(int UnreadCount);
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(

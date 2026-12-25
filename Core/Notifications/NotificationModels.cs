@@ -32,7 +32,8 @@ public sealed record UserNotificationDto(
     Guid? CardId,
     bool IsRead,
     DateTimeOffset? ReadAt,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    int GroupCount = 1
 );
 
 public sealed record NotificationFeedDto(int UnreadCount, IReadOnlyList<UserNotificationDto> Items);
@@ -86,5 +87,10 @@ public sealed record CreateNotificationInput(
     Guid? BoardId = null,
     Guid? CardId = null,
     string? DeduplicationKey = null,
-    bool BridgeToWebPush = true
+    bool BridgeToWebPush = true,
+    string? GroupKey = null,
+    string? GroupContextLabel = null,
+    string? GroupItemLabel = null,
+    string? GroupActionUrl = null,
+    int GroupCount = 1
 );

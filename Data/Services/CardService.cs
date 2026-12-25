@@ -722,7 +722,11 @@ public sealed class CardService(
                     $"/boards/{boardId}/cards/{card.CardKey}",
                     boardId,
                     card.Id,
-                    $"assign-create:{card.Id}:{assigneeId}"
+                    $"assign-create:{card.Id}:{assigneeId}",
+                    GroupKey: $"assign:{boardId}",
+                    GroupContextLabel: board.Title,
+                    GroupItemLabel: $"{card.CardKey} {card.Title}",
+                    GroupActionUrl: $"/boards/{boardId}"
                 ),
                 cancellationToken
             );
@@ -1384,7 +1388,11 @@ public sealed class CardService(
                     $"/boards/{boardId}/cards/{card.CardKey}",
                     boardId,
                     card.Id,
-                    $"assign-upd:{card.Id}:{assigneeId}:{assignStamp}"
+                    $"assign-upd:{card.Id}:{assigneeId}:{assignStamp}",
+                    GroupKey: $"assign:{boardId}",
+                    GroupContextLabel: board.Title,
+                    GroupItemLabel: $"{card.CardKey} {card.Title}",
+                    GroupActionUrl: $"/boards/{boardId}"
                 ),
                 cancellationToken
             );
@@ -2671,7 +2679,11 @@ public sealed class CardService(
                             $"/boards/{boardId}/cards/{card.CardKey}",
                             boardId,
                             card.Id,
-                            $"mention:{comment.Id}:{member.UserId}"
+                            $"mention:{comment.Id}:{member.UserId}",
+                            GroupKey: $"mention:{card.Id}",
+                            GroupContextLabel: card.CardKey,
+                            GroupItemLabel: $"{username}: {comment.BodyMarkdown}",
+                            GroupActionUrl: $"/boards/{boardId}/cards/{card.CardKey}"
                         ),
                         cancellationToken
                     );
@@ -2697,7 +2709,11 @@ public sealed class CardService(
                         $"/boards/{boardId}/cards/{card.CardKey}",
                         boardId,
                         card.Id,
-                        $"comment:{comment.Id}:{assigneeId}"
+                        $"comment:{comment.Id}:{assigneeId}",
+                        GroupKey: $"comment:{card.Id}",
+                        GroupContextLabel: card.CardKey,
+                        GroupItemLabel: $"{username}: {comment.BodyMarkdown}",
+                        GroupActionUrl: $"/boards/{boardId}/cards/{card.CardKey}"
                     ),
                     cancellationToken
                 );
@@ -3567,18 +3583,24 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        foreach (var transition in bulkMovedTransitions)
-        {
-            await TriggerColumnMoveHooksAsync(
-                boardId,
-                transition.CardId,
-                userId,
-                transition.ToColumnId,
-                transition.ToStage,
-                transition.EnteredDone,
-                cancellationToken
-            );
-        }
+        await notificationService.RunBatchedAsync(
+            async () =>
+            {
+                foreach (var transition in bulkMovedTransitions)
+                {
+                    await TriggerColumnMoveHooksAsync(
+                        boardId,
+                        transition.CardId,
+                        userId,
+                        transition.ToColumnId,
+                        transition.ToStage,
+                        transition.EnteredDone,
+                        cancellationToken
+                    );
+                }
+            },
+            cancellationToken
+        );
 
         foreach (var fileKey in fileKeysToDelete)
         {
@@ -4634,35 +4656,45 @@ public sealed class CardService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        foreach (var transition in bulkMovedTransitions)
-        {
-            await TriggerColumnMoveHooksAsync(
-                boardId,
-                transition.CardId,
-                userId,
-                transition.ToColumnId,
-                transition.ToStage,
-                transition.EnteredDone,
-                cancellationToken
-            );
-        }
+        await notificationService.RunBatchedAsync(
+            async () =>
+            {
+                foreach (var transition in bulkMovedTransitions)
+                {
+                    await TriggerColumnMoveHooksAsync(
+                        boardId,
+                        transition.CardId,
+                        userId,
+                        transition.ToColumnId,
+                        transition.ToStage,
+                        transition.EnteredDone,
+                        cancellationToken
+                    );
+                }
 
-        foreach (var note in pendingAssigneeNotifications)
-        {
-            await notificationService.NotifyAsync(
-                new CreateNotificationInput(
-                    note.AssigneeId,
-                    NotificationType.CardAssigned,
-                    $"Assigned to {note.CardKey}",
-                    $"You were assigned to {note.Title}.",
-                    $"/boards/{boardId}/cards/{note.CardKey}",
-                    boardId,
-                    note.CardId,
-                    $"assign-bulk-edit:{note.CardId}:{note.AssigneeId}:{now.UtcDateTime:yyyyMMddHH}"
-                ),
-                cancellationToken
-            );
-        }
+                foreach (var note in pendingAssigneeNotifications)
+                {
+                    await notificationService.NotifyAsync(
+                        new CreateNotificationInput(
+                            note.AssigneeId,
+                            NotificationType.CardAssigned,
+                            $"Assigned to {note.CardKey}",
+                            $"You were assigned to {note.Title}.",
+                            $"/boards/{boardId}/cards/{note.CardKey}",
+                            boardId,
+                            note.CardId,
+                            $"assign-bulk-edit:{note.CardId}:{note.AssigneeId}:{now.UtcDateTime:yyyyMMddHH}",
+                            GroupKey: $"assign:{boardId}",
+                            GroupContextLabel: board.Title,
+                            GroupItemLabel: $"{note.CardKey} {note.Title}",
+                            GroupActionUrl: $"/boards/{boardId}"
+                        ),
+                        cancellationToken
+                    );
+                }
+            },
+            cancellationToken
+        );
 
         await KanbanAccessHelper.NotifyBoardEventAsync(
             dbContext,
@@ -4786,71 +4818,77 @@ public sealed class CardService(
                     .ToDictionaryAsync(p => p.UserId, p => p.TimeZoneId, cancellationToken);
 
         var requeuedCount = 0;
-        foreach (var card in dueCards)
-        {
-            var boardTimeZone = CardRecurrenceHelper.ResolveTimeZone(
-                card.Board.TimeZoneId,
-                ownerTimeZones.GetValueOrDefault(card.Board.OwnerId)
-            );
-            if (card.Column.Stage == ColumnStage.Done)
+        await notificationService.RunBatchedAsync(
+            async () =>
             {
-                var targetColumn = ResolveRequeueTargetColumn(
-                    card.Board.Columns,
-                    card.RecurrenceTargetColumnId,
-                    card.WorkItemType
-                );
-
-                if (targetColumn is null)
+                foreach (var card in dueCards)
                 {
-                    card.NextRequeueAt =
-                        card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
-                            ? CardRecurrenceHelper.AdvanceSchedulePast(
-                                card.RecurrenceFrequency,
-                                card.RecurrenceIntervalDays,
-                                card.RecurrenceIntervalUnit,
-                                card.RecurrenceIntervalValue,
-                                card.RecurrenceDaysOfWeek,
-                                card.RecurrenceDayOfMonth,
-                                card.NextRequeueAt ?? now,
-                                now,
-                                boardTimeZone
-                            )
-                            : null;
-                    await dbContext.SaveChangesAsync(cancellationToken);
-                    continue;
-                }
+                    var boardTimeZone = CardRecurrenceHelper.ResolveTimeZone(
+                        card.Board.TimeZoneId,
+                        ownerTimeZones.GetValueOrDefault(card.Board.OwnerId)
+                    );
+                    if (card.Column.Stage == ColumnStage.Done)
+                    {
+                        var targetColumn = ResolveRequeueTargetColumn(
+                            card.Board.Columns,
+                            card.RecurrenceTargetColumnId,
+                            card.WorkItemType
+                        );
 
-                await RequeueCardInternalAsync(
-                    card,
-                    targetColumn,
-                    card.Board.OwnerId,
-                    now,
-                    resetDueFixedToNextSlot: true,
-                    isAutomatic: true,
-                    cancellationToken,
-                    boardTimeZone
-                );
-                requeuedCount++;
-            }
-            else
-            {
-                card.NextRequeueAt =
-                    card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
-                        ? CardRecurrenceHelper.AdvanceSchedulePast(
-                            card.RecurrenceFrequency,
-                            card.RecurrenceIntervalDays,
-                            card.RecurrenceIntervalUnit,
-                            card.RecurrenceIntervalValue,
-                            card.RecurrenceDaysOfWeek,
-                            card.RecurrenceDayOfMonth,
-                            card.NextRequeueAt ?? now,
+                        if (targetColumn is null)
+                        {
+                            card.NextRequeueAt =
+                                card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
+                                    ? CardRecurrenceHelper.AdvanceSchedulePast(
+                                        card.RecurrenceFrequency,
+                                        card.RecurrenceIntervalDays,
+                                        card.RecurrenceIntervalUnit,
+                                        card.RecurrenceIntervalValue,
+                                        card.RecurrenceDaysOfWeek,
+                                        card.RecurrenceDayOfMonth,
+                                        card.NextRequeueAt ?? now,
+                                        now,
+                                        boardTimeZone
+                                    )
+                                    : null;
+                            await dbContext.SaveChangesAsync(cancellationToken);
+                            continue;
+                        }
+
+                        await RequeueCardInternalAsync(
+                            card,
+                            targetColumn,
+                            card.Board.OwnerId,
                             now,
+                            resetDueFixedToNextSlot: true,
+                            isAutomatic: true,
+                            cancellationToken,
                             boardTimeZone
-                        )
-                        : null;
-                await dbContext.SaveChangesAsync(cancellationToken);
-            }
-        }
+                        );
+                        requeuedCount++;
+                    }
+                    else
+                    {
+                        card.NextRequeueAt =
+                            card.RecurrenceMode == CardRecurrenceMode.FixedSchedule
+                                ? CardRecurrenceHelper.AdvanceSchedulePast(
+                                    card.RecurrenceFrequency,
+                                    card.RecurrenceIntervalDays,
+                                    card.RecurrenceIntervalUnit,
+                                    card.RecurrenceIntervalValue,
+                                    card.RecurrenceDaysOfWeek,
+                                    card.RecurrenceDayOfMonth,
+                                    card.NextRequeueAt ?? now,
+                                    now,
+                                    boardTimeZone
+                                )
+                                : null;
+                        await dbContext.SaveChangesAsync(cancellationToken);
+                    }
+                }
+            },
+            cancellationToken
+        );
 
         return requeuedCount;
     }
