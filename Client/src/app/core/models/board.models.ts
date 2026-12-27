@@ -164,6 +164,7 @@ export interface BoardFeatureSettingsDto {
   readonly defaultCardSortDirection?: BoardCardSortDirection | null;
   readonly defaultViewMode?: 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null;
   readonly doneCardRetentionDays?: number | null;
+  readonly includeUnassignedInFocus?: boolean;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;

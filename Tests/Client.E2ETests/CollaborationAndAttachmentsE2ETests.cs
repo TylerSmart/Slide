@@ -241,6 +241,93 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
         await Expect(dependentCard.GetByTestId("card-blocked-badge")).ToHaveCountAsync(0);
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task SharedBoard_IncludeUnassignedInFocus_ShowsUnassignedItemsForCollaboratorInFocusAndYourWork()
+    {
+        await RegisterAndLoginAsync();
+
+        var (_, collabPage) = await CreateIsolatedPageAsync("focus-collab");
+        var (collabUser, _) = await RegisterInPageAsync(collabPage);
+
+        await CreateBoardAsync("Household Shared", "HSH");
+
+        // Add an unassigned overdue card
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await QuickAddCardAsync(firstCol, "Take out recycling");
+
+        var overdueIso = DateTime.UtcNow.AddDays(-2).ToString("yyyy-MM-dd");
+        await firstCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Take out recycling" })
+            .Locator("a.card-title-link")
+            .ClickAsync();
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
+        var dueInput = drawer.Locator("input[formcontrolname='dueDate']");
+        await dueInput.FillAsync(overdueIso);
+        await dueInput.BlurAsync();
+        await drawer.GetByTestId("save-card-btn").ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Saved HSH-1" })
+            )
+            .ToBeVisibleAsync();
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        // Invite collaborator as Editor
+        await Page.GetByTestId("share-board-btn").ClickAsync();
+        var shareDialog = Page.GetByTestId("board-share-dialog");
+        await Expect(shareDialog).ToBeVisibleAsync();
+        await shareDialog.GetByTestId("invite-identifier-input").FillAsync(collabUser);
+        await shareDialog.GetByTestId("invite-member-btn").ClickAsync();
+        await Expect(
+                shareDialog.GetByTestId("board-member-row").Filter(new() { HasText = collabUser })
+            )
+            .ToBeVisibleAsync();
+        await shareDialog.Locator("button", new() { HasText = "Done" }).ClickAsync();
+        await Expect(shareDialog).Not.ToBeVisibleAsync();
+
+        // Before enabling Include unassigned items in Focus: collaborator sees nothing in Focus
+        await collabPage.GotoAsync($"{ServerUrl}/focus");
+        var focusPage = collabPage.GetByTestId("my-focus-page");
+        await Expect(focusPage).ToBeVisibleAsync();
+        await Expect(focusPage.GetByTestId("focus-bucket-overdue")).ToHaveCountAsync(0);
+        await Expect(focusPage).ToContainTextAsync("You're all caught up");
+
+        // Owner enables Include unassigned items in Focus in Project Settings (also verify 360px mobile layout)
+        await Page.GetByTestId("board-settings-btn").ClickAsync();
+        var settingsDialog = Page.Locator("app-board-dialog");
+        await Expect(settingsDialog).ToBeVisibleAsync();
+
+        await Page.SetViewportSizeAsync(360, 740);
+        var hasOverflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(hasOverflow, "Project settings dialog overflowed at 360px width.");
+        await Page.SetViewportSizeAsync(1280, 720);
+
+        await settingsDialog
+            .GetByTestId("feature-toggle-includeUnassignedInFocus")
+            .Locator("input")
+            .CheckAsync();
+        await settingsDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(settingsDialog).Not.ToBeVisibleAsync();
+
+        // Collaborator reloads /focus and sees the unassigned overdue chore
+        await collabPage.ReloadAsync();
+        await Expect(focusPage).ToBeVisibleAsync();
+        await Expect(focusPage.GetByTestId("focus-bucket-overdue"))
+            .ToContainTextAsync("Take out recycling");
+
+        // Collaborator also sees it on Your Work (/boards)
+        await collabPage.GotoAsync($"{ServerUrl}/boards");
+        await Expect(collabPage.Locator(".work-item-list"))
+            .ToContainTextAsync("Take out recycling");
+    }
+
     private async Task CreateBoardAsync(string title, string keyPrefix)
     {
         await Page.GetByTestId("new-board-btn").ClickAsync();

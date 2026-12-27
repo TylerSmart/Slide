@@ -162,14 +162,23 @@ public sealed class WorkspaceQueryService(
         var memberships = await dbContext
             .BoardMembers.AsNoTracking()
             .Where(m => m.UserId == userId && !m.Board.IsArchived)
-            .Select(m => m.BoardId)
+            .Select(m => new { m.BoardId, m.Board.FeatureSettingsJson })
             .ToListAsync(cancellationToken);
 
-        var boardIds = memberships.Distinct().ToHashSet();
+        var boardIds = memberships.Select(m => m.BoardId).Distinct().ToHashSet();
         if (boardIds.Count == 0)
         {
             return new MyFocusResponseDto([], [], [], [], activeTimer);
         }
+
+        var includeUnassignedBoardIds = memberships
+            .Where(m =>
+                BoardFeatureSettingsSerializer
+                    .Deserialize(m.FeatureSettingsJson)
+                    .IncludeUnassignedInFocus
+            )
+            .Select(m => m.BoardId)
+            .ToHashSet();
 
         var doneColumns = await dbContext
             .BoardColumns.AsNoTracking()
@@ -208,7 +217,11 @@ public sealed class WorkspaceQueryService(
                 && !c.Board.IsArchived
                 && !c.Column.IsArchived
                 && c.Column.Stage != ColumnStage.Done
-                && (c.Assignees.Any(a => a.UserId == userId) || c.Board.Members.Count == 1)
+                && (
+                    c.Assignees.Any(a => a.UserId == userId)
+                    || c.Board.Members.Count == 1
+                    || (includeUnassignedBoardIds.Contains(c.BoardId) && !c.Assignees.Any())
+                )
             )
             .ToListAsync(cancellationToken);
 

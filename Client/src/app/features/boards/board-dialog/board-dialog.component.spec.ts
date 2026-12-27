@@ -367,4 +367,62 @@ describe('BoardDialogComponent', () => {
       }),
     );
   });
+
+  it('toggles includeUnassignedInFocus via checkbox and presets', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-focus' }));
+
+    const checkbox = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="feature-toggle-includeUnassignedInFocus"] input',
+      ) as HTMLInputElement;
+
+    expect(checkbox()).toBeTruthy();
+    expect(checkbox().checked).toBe(false);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-chores"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(true);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-simple"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(false);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-chores"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(true);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-full"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(false);
+
+    checkbox().click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(true);
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Shared Focus Project';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Shared Focus Project',
+        featureSettings: expect.objectContaining({
+          includeUnassignedInFocus: true,
+        }),
+      }),
+    );
+  });
 });

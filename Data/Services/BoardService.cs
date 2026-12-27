@@ -44,6 +44,10 @@ public sealed class BoardService(
         var now = DateTimeOffset.UtcNow;
         var localToday = CardDueDateHelper.ResolveLocalToday(now, timezoneOffsetMinutes);
         var memberBoardIds = boards.Select(b => b.Id).ToHashSet();
+        var includeUnassignedBoardIds = boards
+            .Where(b => b.FeatureSettings?.IncludeUnassignedInFocus == true)
+            .Select(b => b.Id)
+            .ToHashSet();
 
         var candidateCards = await dbContext
             .Cards.AsNoTracking()
@@ -57,7 +61,11 @@ public sealed class BoardService(
                 && !c.Board.IsArchived
                 && !c.Column.IsArchived
                 && c.Column.Stage != ColumnStage.Done
-                && (c.Assignees.Any(a => a.UserId == userId) || c.Board.Members.Count == 1)
+                && (
+                    c.Assignees.Any(a => a.UserId == userId)
+                    || c.Board.Members.Count == 1
+                    || (includeUnassignedBoardIds.Contains(c.BoardId) && !c.Assignees.Any())
+                )
             )
             .ToListAsync(cancellationToken);
 

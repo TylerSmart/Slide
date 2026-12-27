@@ -536,6 +536,179 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
     }
 
     [TestMethod]
+    public async Task SharedBoard_IncludeUnassignedInFocus_ControlsFocusHubAndExcludesOthersAssignments()
+    {
+        var owner = await RegisterAndAuthenticateAsync(
+            _ownerClient,
+            "sfowner@example.com",
+            "sfowner"
+        );
+        var collab = await RegisterAndAuthenticateAsync(
+            _viewerClient,
+            "sfcollab@example.com",
+            "sfcollab"
+        );
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Household Shared", KeyPrefix: "HSH")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage != ColumnStage.Done);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/sharing/members",
+                new AddBoardMemberRequest(collab.Username, BoardRole.Editor)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var now = DateTimeOffset.UtcNow;
+        var overdueDue = new DateTimeOffset(
+            now.UtcDateTime.Date.AddDays(-1).AddHours(12),
+            TimeSpan.Zero
+        );
+        var todayDue = new DateTimeOffset(now.UtcDateTime.Date.AddHours(12), TimeSpan.Zero);
+
+        var unassignedCard = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Take out recycling",
+            overdueDue
+        );
+        var ownerCard = await (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Owner chore",
+                    DueDate: todayDue,
+                    AssigneeIds: [owner.Id]
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(ownerCard);
+
+        var collabCard = await (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Collab chore",
+                    DueDate: todayDue,
+                    AssigneeIds: [collab.Id]
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(collabCard);
+
+        var doneUnassignedCard = await CreateCardAsync(
+            board.Id,
+            doneCol.Id,
+            "Completed unassigned chore",
+            overdueDue
+        );
+
+        // Default (IncludeUnassignedInFocus = false): unassigned card hidden from both users
+        var ownerFocusBefore = await _ownerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        var collabFocusBefore = await _viewerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        var ownerHubBefore = await _ownerClient.GetFromJsonAsync<BoardHubSummaryDto>(
+            "/api/boards/hub?tzOffsetMinutes=0"
+        );
+        var collabHubBefore = await _viewerClient.GetFromJsonAsync<BoardHubSummaryDto>(
+            "/api/boards/hub?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(ownerFocusBefore);
+        Assert.IsNotNull(collabFocusBefore);
+        Assert.IsNotNull(ownerHubBefore);
+        Assert.IsNotNull(collabHubBefore);
+
+        var ownerIdsBefore = ownerFocusBefore
+            .Overdue.Concat(ownerFocusBefore.DueToday)
+            .Concat(ownerFocusBefore.Upcoming)
+            .Concat(ownerFocusBefore.InProgressAndOther)
+            .Select(c => c.CardId)
+            .ToList();
+        var collabIdsBefore = collabFocusBefore
+            .Overdue.Concat(collabFocusBefore.DueToday)
+            .Concat(collabFocusBefore.Upcoming)
+            .Concat(collabFocusBefore.InProgressAndOther)
+            .Select(c => c.CardId)
+            .ToList();
+
+        CollectionAssert.AreEquivalent(new[] { ownerCard.Id }, ownerIdsBefore);
+        CollectionAssert.AreEquivalent(new[] { collabCard.Id }, collabIdsBefore);
+        Assert.IsFalse(ownerHubBefore.FocusCards.Any(c => c.CardId == unassignedCard.Id));
+        Assert.IsFalse(collabHubBefore.FocusCards.Any(c => c.CardId == unassignedCard.Id));
+
+        // Enable IncludeUnassignedInFocus on the shared board
+        var enableResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}",
+            new UpdateBoardRequest(
+                Title: board.Title,
+                Description: board.Description,
+                KeyPrefix: board.KeyPrefix,
+                Icon: board.Icon,
+                AccentColor: board.AccentColor,
+                BackgroundType: board.BackgroundType,
+                BackgroundValue: board.BackgroundValue,
+                DefaultCardDensity: board.DefaultCardDensity,
+                FeatureSettings: (board.FeatureSettings ?? BoardFeatureSettingsDto.FullDefault) with
+                {
+                    IncludeUnassignedInFocus = true,
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, enableResp.StatusCode);
+
+        var ownerFocusAfter = await _ownerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        var collabFocusAfter = await _viewerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        var ownerHubAfter = await _ownerClient.GetFromJsonAsync<BoardHubSummaryDto>(
+            "/api/boards/hub?tzOffsetMinutes=0"
+        );
+        var collabHubAfter = await _viewerClient.GetFromJsonAsync<BoardHubSummaryDto>(
+            "/api/boards/hub?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(ownerFocusAfter);
+        Assert.IsNotNull(collabFocusAfter);
+        Assert.IsNotNull(ownerHubAfter);
+        Assert.IsNotNull(collabHubAfter);
+
+        var ownerIdsAfter = ownerFocusAfter
+            .Overdue.Concat(ownerFocusAfter.DueToday)
+            .Concat(ownerFocusAfter.Upcoming)
+            .Concat(ownerFocusAfter.InProgressAndOther)
+            .Select(c => c.CardId)
+            .ToList();
+        var collabIdsAfter = collabFocusAfter
+            .Overdue.Concat(collabFocusAfter.DueToday)
+            .Concat(collabFocusAfter.Upcoming)
+            .Concat(collabFocusAfter.InProgressAndOther)
+            .Select(c => c.CardId)
+            .ToList();
+
+        CollectionAssert.AreEquivalent(new[] { unassignedCard.Id, ownerCard.Id }, ownerIdsAfter);
+        CollectionAssert.AreEquivalent(new[] { unassignedCard.Id, collabCard.Id }, collabIdsAfter);
+        Assert.IsFalse(ownerIdsAfter.Contains(doneUnassignedCard.Id));
+        Assert.IsFalse(collabIdsAfter.Contains(doneUnassignedCard.Id));
+        Assert.IsTrue(ownerHubAfter.FocusCards.Any(c => c.CardId == unassignedCard.Id));
+        Assert.IsTrue(collabHubAfter.FocusCards.Any(c => c.CardId == unassignedCard.Id));
+        Assert.IsFalse(ownerHubAfter.FocusCards.Any(c => c.CardId == collabCard.Id));
+        Assert.IsFalse(collabHubAfter.FocusCards.Any(c => c.CardId == ownerCard.Id));
+    }
+
+    [TestMethod]
     public async Task BulkEditCards_UpdatesMultipleFieldsAtomically_PreservesUntouchedMixedFields_AndValidatesInvariants()
     {
         var owner = await RegisterAndAuthenticateAsync(

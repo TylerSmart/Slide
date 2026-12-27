@@ -345,6 +345,91 @@ public sealed class AnalyticsPortabilityAndCalendarIntegrationTests
         Assert.AreEqual(HttpStatusCode.NotFound, revokedResp.StatusCode);
     }
 
+    [TestMethod]
+    public async Task CalendarFeed_IncludeUnassignedInFocus_IncludesUnassignedDueCardsOnSharedBoards()
+    {
+        var owner = await RegisterAndAuthorizeAsync(
+            _ownerClient,
+            "ics-shared-owner@example.com",
+            "icsshown"
+        );
+        var collab = await RegisterAndAuthorizeAsync(
+            _otherClient,
+            "ics-shared-collab@example.com",
+            "icsshcol"
+        );
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Shared Chores ICS", KeyPrefix: "SCI")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/sharing/members",
+                new AddBoardMemberRequest(collab.Username, BoardRole.Editor)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var dueDate = DateTimeOffset.UtcNow.AddDays(2);
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(col.Id, Title: "Mow lawn", DueDate: dueDate)
+            )
+        ).EnsureSuccessStatusCode();
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    col.Id,
+                    Title: "Owner task",
+                    DueDate: dueDate,
+                    AssigneeIds: [owner.Id]
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var tokenResp = await _otherClient.PostAsync("/api/calendar/feed/token", null);
+        tokenResp.EnsureSuccessStatusCode();
+        var feedToken = await tokenResp.Content.ReadFromJsonAsync<CalendarFeedTokenDto>();
+        Assert.IsNotNull(feedToken?.FeedPath);
+
+        var beforeIcs = await _anonClient.GetStringAsync(feedToken.FeedPath);
+        Assert.DoesNotContain("Mow lawn", beforeIcs, StringComparison.Ordinal);
+        Assert.DoesNotContain("Owner task", beforeIcs, StringComparison.Ordinal);
+
+        (
+            await _ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}",
+                new UpdateBoardRequest(
+                    Title: board.Title,
+                    Description: board.Description,
+                    KeyPrefix: board.KeyPrefix,
+                    Icon: board.Icon,
+                    AccentColor: board.AccentColor,
+                    BackgroundType: board.BackgroundType,
+                    BackgroundValue: board.BackgroundValue,
+                    DefaultCardDensity: board.DefaultCardDensity,
+                    FeatureSettings: (
+                        board.FeatureSettings ?? BoardFeatureSettingsDto.FullDefault
+                    ) with
+                    {
+                        IncludeUnassignedInFocus = true,
+                    }
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var afterIcs = await _anonClient.GetStringAsync(feedToken.FeedPath);
+        Assert.Contains("Mow lawn", afterIcs, StringComparison.Ordinal);
+        Assert.DoesNotContain("Owner task", afterIcs, StringComparison.Ordinal);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

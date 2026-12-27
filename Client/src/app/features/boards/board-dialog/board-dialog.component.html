@@ -219,6 +219,20 @@
           }
         </div>
 
+        <div class="focus-sharing-setting">
+          <mat-checkbox
+            [checked]="!!featureSettings().includeUnassignedInFocus"
+            (change)="toggleFeature('includeUnassignedInFocus', $event.checked)"
+            data-testid="feature-toggle-includeUnassignedInFocus"
+          >
+            Include unassigned items in Focus
+          </mat-checkbox>
+          <p class="setting-hint">
+            Show unassigned open items from this project in every member's Focus, Your Work, email
+            digest, and calendar feed.
+          </p>
+        </div>
+
         @if (featureSettings().promptForResolutionOnDone) {
           <div class="resolution-settings" data-testid="board-resolution-settings">
             <div class="resolution-settings-header">

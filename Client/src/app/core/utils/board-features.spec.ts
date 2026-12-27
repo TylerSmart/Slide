@@ -39,10 +39,12 @@ describe('board-features utilities', () => {
     expect(partial.recurrence).toBe(true);
     expect(partial.storyPoints).toBe(true);
     expect(partial.treeView).toBe(true);
+    expect(partial.includeUnassignedInFocus).toBe(false);
   });
 
   it('provides expected presets for chores and simple tasks', () => {
     expect(DEFAULT_BOARD_FEATURES.promptForResolutionOnDone).toBe(true);
+    expect(DEFAULT_BOARD_FEATURES.includeUnassignedInFocus).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.recurrence).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.dates).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.activity).toBe(true);
@@ -52,12 +54,14 @@ describe('board-features utilities', () => {
     expect(MINIMAL_CHORES_FEATURES.priority).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.workItemTypes).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.treeView).toBe(false);
+    expect(MINIMAL_CHORES_FEATURES.includeUnassignedInFocus).toBe(true);
 
     expect(SIMPLE_TASKS_FEATURES.priority).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.recurrence).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.storyPoints).toBe(false);
     expect(SIMPLE_TASKS_FEATURES.calendarView).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.analyticsView).toBe(false);
+    expect(SIMPLE_TASKS_FEATURES.includeUnassignedInFocus).toBe(false);
   });
 
   it('formatRecurrenceCadence formats standard and custom intervals cleanly', () => {

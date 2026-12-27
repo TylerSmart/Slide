@@ -125,6 +125,28 @@
   gap: 0.2rem 0.65rem;
 }
 
+.focus-sharing-setting {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.15rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--mat-sys-outline-variant);
+}
+
+.setting-hint {
+  margin: 0 0 0 2rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+@media (max-width: 520px) {
+  .setting-hint {
+    margin-left: 0;
+  }
+}
+
 .resolution-settings {
   display: flex;
   flex-direction: column;

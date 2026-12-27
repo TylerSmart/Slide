@@ -60,6 +60,7 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.IsTrue(board.FeatureSettings.Labels);
         Assert.IsTrue(board.FeatureSettings.Assignees);
         Assert.IsFalse(board.FeatureSettings.PromptForResolutionOnDone);
+        Assert.IsTrue(board.FeatureSettings.IncludeUnassignedInFocus);
 
         Assert.IsGreaterThanOrEqualTo(6, board.Labels.Count);
         Assert.IsTrue(board.Labels.Any(l => l.Name == "Master Bathroom"));

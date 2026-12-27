@@ -238,10 +238,26 @@ public sealed class CardRecurrenceHelperTests
             BoardFeatureSettingsSerializer.Deserialize(fullJson)
         );
         Assert.IsTrue(BoardFeatureSettingsDto.FullDefault.PromptForResolutionOnDone);
+        Assert.IsFalse(BoardFeatureSettingsDto.FullDefault.IncludeUnassignedInFocus);
         Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Dates);
         Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Labels);
         Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.Assignees);
         Assert.IsFalse(BoardFeatureSettingsDto.MinimalChores.PromptForResolutionOnDone);
+        Assert.IsTrue(BoardFeatureSettingsDto.MinimalChores.IncludeUnassignedInFocus);
+
+        var legacyJson = BoardFeatureSettingsSerializer.Deserialize("{\"priority\":true}");
+        Assert.IsFalse(legacyJson.IncludeUnassignedInFocus);
+
+        var withFocusSharing = BoardFeatureSettingsDto.FullDefault with
+        {
+            IncludeUnassignedInFocus = true,
+        };
+        var withFocusSharingJson = BoardFeatureSettingsSerializer.Serialize(withFocusSharing);
+        Assert.IsTrue(
+            BoardFeatureSettingsSerializer
+                .Deserialize(withFocusSharingJson)
+                .IncludeUnassignedInFocus
+        );
     }
 
     [TestMethod]

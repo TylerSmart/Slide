@@ -28,7 +28,8 @@ public sealed record BoardFeatureSettingsDto(
     string? DefaultCardSortField = null,
     string? DefaultCardSortDirection = null,
     string? DefaultViewMode = null,
-    int? DoneCardRetentionDays = BoardFeatureSettingsDto.DefaultDoneCardRetentionDays
+    int? DoneCardRetentionDays = BoardFeatureSettingsDto.DefaultDoneCardRetentionDays,
+    bool IncludeUnassignedInFocus = false
 )
 {
     public const int DefaultInitialColumnCardLimit = 15;
@@ -172,7 +173,8 @@ public sealed record BoardFeatureSettingsDto(
             DefaultCardSortField: null,
             DefaultCardSortDirection: null,
             DefaultViewMode: null,
-            DoneCardRetentionDays: DefaultDoneCardRetentionDays
+            DoneCardRetentionDays: DefaultDoneCardRetentionDays,
+            IncludeUnassignedInFocus: true
         );
 }
 

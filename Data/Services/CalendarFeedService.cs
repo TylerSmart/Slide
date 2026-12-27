@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using App.Core.Boards;
 using App.Core.Calendar;
 using App.Core.Exceptions;
 using App.Data.Entities;
@@ -93,17 +94,26 @@ public sealed class CalendarFeedService(AppDbContext dbContext) : ICalendarFeedS
             ?? throw new NotFoundException("Calendar feed token was not found or revoked.");
 
         var userId = feedToken.UserId;
-        var accessibleBoardIds = await dbContext
+        var accessibleBoards = await dbContext
             .BoardMembers.AsNoTracking()
             .Where(m => m.UserId == userId && !m.Board.IsArchived)
-            .Select(m => m.BoardId)
-            .Distinct()
+            .Select(m => new { m.BoardId, m.Board.FeatureSettingsJson })
             .ToListAsync(cancellationToken);
 
+        var accessibleBoardIds = accessibleBoards.Select(b => b.BoardId).Distinct().ToList();
         if (accessibleBoardIds.Count == 0)
         {
             return IcsCalendarFormatter.Format([]);
         }
+
+        var includeUnassignedBoardIds = accessibleBoards
+            .Where(b =>
+                BoardFeatureSettingsSerializer
+                    .Deserialize(b.FeatureSettingsJson)
+                    .IncludeUnassignedInFocus
+            )
+            .Select(b => b.BoardId)
+            .ToHashSet();
 
         var memberCounts = await dbContext
             .BoardMembers.AsNoTracking()
@@ -130,6 +140,7 @@ public sealed class CalendarFeedService(AppDbContext dbContext) : ICalendarFeedS
             .Where(c =>
                 c.Assignees.Any(a => a.UserId == userId)
                 || memberCounts.GetValueOrDefault(c.BoardId) == 1
+                || (includeUnassignedBoardIds.Contains(c.BoardId) && c.Assignees.Count == 0)
             )
             .Select(c => new CalendarFeedCardItem(
                 c.Id,

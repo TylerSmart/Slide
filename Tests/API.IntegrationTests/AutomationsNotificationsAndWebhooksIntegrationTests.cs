@@ -6,6 +6,7 @@ using App.Core.Authentication;
 using App.Core.Automations;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Core.Email;
 using App.Core.Notifications;
 using App.Core.Push;
 using Microsoft.AspNetCore.TestHost;
@@ -18,6 +19,30 @@ namespace App.API.IntegrationTests;
 [TestClass]
 public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
 {
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public bool IsConfigured => true;
+
+        public ConcurrentQueue<(
+            string ToEmail,
+            string Subject,
+            string HtmlBody,
+            string TextBody
+        )> Sent { get; } = new();
+
+        public Task<bool> SendAsync(
+            string toEmail,
+            string subject,
+            string htmlBody,
+            string textBody,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Sent.Enqueue((toEmail, subject, htmlBody, textBody));
+            return Task.FromResult(true);
+        }
+    }
+
     private sealed class RecordingWebhookSender : IWebhookSender
     {
         public ConcurrentQueue<(
@@ -1394,6 +1419,129 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         Assert.AreEqual(5, autoItems[0].GroupCount);
         StringAssert.Contains(autoItems[0].Title, "Automation: Due Ping (5 items)");
         Assert.HasCount(pushesBeforeAuto + 1, recordingPush.Sent);
+    }
+
+    [TestMethod]
+    public async Task DigestService_IncludeUnassignedInFocus_IncludesUnassignedDueCardsForCollaborator()
+    {
+        var recordingEmail = new RecordingEmailSender();
+        using var factory = new AppWebApplicationFactory().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(recordingEmail);
+            });
+        });
+        using var ownerClient = factory.CreateClient();
+        using var collabClient = factory.CreateClient();
+
+        var owner = await RegisterAndAuthorizeAsync(
+            ownerClient,
+            "digest-owner@example.com",
+            "digowner"
+        );
+        var collab = await RegisterAndAuthorizeAsync(
+            collabClient,
+            "digest-collab@example.com",
+            "digcollab"
+        );
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Shared Digest Chores", KeyPrefix: "DGC")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage != ColumnStage.Done);
+
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/sharing/members",
+                new AddBoardMemberRequest(collab.Username, BoardRole.Editor)
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Mark board-shared notification as read so digest only fires when Focus has items
+        (
+            await collabClient.PostAsync("/api/notifications/read-all", null)
+        ).EnsureSuccessStatusCode();
+
+        (
+            await collabClient.PutAsJsonAsync(
+                "/api/notifications/preferences",
+                new UpdateNotificationPreferencesRequest(
+                    EnableEmailDigest: true,
+                    DigestFrequency: DigestFrequency.Daily,
+                    TimeZoneId: "UTC"
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var todayDue = new DateTimeOffset(
+            DateTimeOffset.UtcNow.UtcDateTime.Date.AddHours(12),
+            TimeSpan.Zero
+        );
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: "Water plants", DueDate: todayDue)
+            )
+        ).EnsureSuccessStatusCode();
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Owner only task",
+                    DueDate: todayDue,
+                    AssigneeIds: [owner.Id]
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var digestSvc = scope.ServiceProvider.GetRequiredService<IDigestService>();
+            Assert.AreEqual(0, await digestSvc.SendDueDigestsAsync());
+            Assert.IsEmpty(recordingEmail.Sent);
+        }
+
+        // Enable IncludeUnassignedInFocus -> collaborator digest now includes unassigned due card only
+        (
+            await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}",
+                new UpdateBoardRequest(
+                    Title: board.Title,
+                    Description: board.Description,
+                    KeyPrefix: board.KeyPrefix,
+                    Icon: board.Icon,
+                    AccentColor: board.AccentColor,
+                    BackgroundType: board.BackgroundType,
+                    BackgroundValue: board.BackgroundValue,
+                    DefaultCardDensity: board.DefaultCardDensity,
+                    FeatureSettings: (
+                        board.FeatureSettings ?? BoardFeatureSettingsDto.FullDefault
+                    ) with
+                    {
+                        IncludeUnassignedInFocus = true,
+                    }
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var digestSvc = scope.ServiceProvider.GetRequiredService<IDigestService>();
+            Assert.AreEqual(1, await digestSvc.SendDueDigestsAsync());
+        }
+
+        Assert.HasCount(1, recordingEmail.Sent);
+        Assert.IsTrue(recordingEmail.Sent.TryDequeue(out var sent));
+        Assert.AreEqual(collab.Email, sent.ToEmail);
+        StringAssert.Contains(sent.HtmlBody, "Water plants");
+        Assert.DoesNotContain("Owner only task", sent.HtmlBody, StringComparison.Ordinal);
     }
 
     private sealed record UnreadCountPayload(int UnreadCount);

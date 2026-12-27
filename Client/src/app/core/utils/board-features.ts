@@ -81,6 +81,7 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
+  includeUnassignedInFocus: false,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -110,6 +111,7 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
+  includeUnassignedInFocus: true,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -139,6 +141,7 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortField: null,
   defaultCardSortDirection: null,
   defaultViewMode: null,
+  includeUnassignedInFocus: false,
 };
 
 export function resolveBoardFeatures(
@@ -189,6 +192,7 @@ export function resolveBoardFeatures(
       s.calendarView ?? true,
       s.analyticsView ?? true,
     ),
+    includeUnassignedInFocus: s.includeUnassignedInFocus ?? false,
   };
 }
 
