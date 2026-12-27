@@ -58,6 +58,63 @@ public sealed class CollaborationAndAttachmentsE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
+    public async Task BoardSharing_LiveUserSearch_PopulatesMatchesAndHandlesMobileLayout()
+    {
+        var suffix = Guid.NewGuid().ToString("N")[..6];
+        var targetEmail = $"slidesearch_{suffix}@example.com";
+        var targetUser = $"sl_u_{suffix}";
+
+        await RegisterAndLoginAsync();
+
+        var (_, peerPage) = await CreateIsolatedPageAsync("peer");
+        await peerPage.GotoAsync($"{ServerUrl}/login");
+        await peerPage.Locator(".mat-mdc-tab", new() { HasText = "Create Account" }).ClickAsync();
+        var regForm = peerPage.Locator("form[aria-label='Create account form']");
+        await regForm.Locator("input[formcontrolname='username']").FillAsync(targetUser);
+        await regForm.Locator("input[formcontrolname='email']").FillAsync(targetEmail);
+        await regForm.Locator("input[formcontrolname='password']").FillAsync("AppSecret123!");
+        await regForm
+            .Locator("input[formcontrolname='confirmPassword']")
+            .FillAsync("AppSecret123!");
+        await regForm.Locator("button[type='submit']").ClickAsync();
+        await Expect(peerPage).ToHaveURLAsync(new Regex(".*/boards.*"), new() { Timeout = 15000 });
+
+        await CreateBoardAsync("Searchable Project", "SRCH");
+
+        await Page.GetByTestId("share-board-btn").ClickAsync();
+        var shareDialog = Page.GetByTestId("board-share-dialog");
+        await Expect(shareDialog).ToBeVisibleAsync();
+
+        var searchInput = shareDialog.GetByTestId("invite-identifier-input");
+        await searchInput.ClickAsync();
+        await searchInput.FillAsync($"slidesearch_{suffix}");
+
+        var option = Page.GetByTestId($"user-search-option-{targetUser}");
+        await Expect(option).ToBeVisibleAsync();
+        await option.ClickAsync();
+        await Expect(searchInput).ToHaveValueAsync(targetUser);
+
+        await shareDialog.GetByTestId("invite-member-btn").ClickAsync();
+        await Expect(
+                shareDialog.GetByTestId("board-member-row").Filter(new() { HasText = targetUser })
+            )
+            .ToBeVisibleAsync();
+
+        // Non-matching query displays empty state
+        await searchInput.FillAsync($"zzz_no_match_{suffix}");
+        await Expect(Page.GetByTestId("user-search-empty")).ToBeVisibleAsync();
+
+        // Mobile 360px overflow check
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(150);
+        var overflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(overflow, "Board share dialog overflowed horizontally at 360px.");
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
     public async Task RealtimeSync_TwoBrowserContexts_PropagatesCardCreationAndPresence()
     {
         await RegisterAndLoginAsync();

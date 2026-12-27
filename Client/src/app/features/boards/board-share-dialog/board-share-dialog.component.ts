@@ -26,6 +26,7 @@ import {
 } from '../../../core/models/board.models';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { BoardSharingService } from '../../../core/services/board-sharing/board-sharing.service';
+import { UserSearchFieldComponent } from '../../../shared/components/user-search-field/user-search-field.component';
 
 export interface BoardShareDialogData {
   readonly board: BoardDetailDto;
@@ -46,6 +47,7 @@ export interface BoardShareDialogData {
     MatProgressSpinnerModule,
     MatSelectModule,
     MatTooltipModule,
+    UserSearchFieldComponent,
   ],
   templateUrl: './board-share-dialog.component.html',
   styleUrl: './board-share-dialog.component.scss',
@@ -74,6 +76,9 @@ export class BoardShareDialogComponent implements OnInit {
 
   protected readonly isOwner = computed(() => this.data.board.role === BoardRoles.Owner);
   protected readonly currentUserId = computed(() => this.authService.currentUser()?.id ?? '');
+  protected readonly excludedUserIds = computed<readonly string[]>(() =>
+    this.members().map((m) => m.userId),
+  );
   protected readonly ownerCount = computed(
     () => this.members().filter((m) => m.role === BoardRoles.Owner).length,
   );

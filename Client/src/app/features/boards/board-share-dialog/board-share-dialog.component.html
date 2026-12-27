@@ -33,20 +33,15 @@
     } @else {
       @if (isOwner()) {
         <form [formGroup]="inviteForm" (ngSubmit)="inviteMember()" class="invite-form">
-          <mat-form-field
-            appearance="outline"
-            class="compact-mat-field invite-input"
-            subscriptSizing="dynamic"
-          >
-            <mat-label>Username or email</mat-label>
-            <input
-              matInput
-              cdkFocusInitial
-              formControlName="identifier"
-              placeholder="e.g. alice or alice@example.com"
-              data-testid="invite-identifier-input"
-            />
-          </mat-form-field>
+          <app-user-search-field
+            class="invite-input"
+            label="Username or email"
+            placeholder="Search by username or email..."
+            formControlName="identifier"
+            [compact]="true"
+            [excludeUserIds]="excludedUserIds()"
+            inputTestId="invite-identifier-input"
+          />
 
           <mat-form-field
             appearance="outline"
