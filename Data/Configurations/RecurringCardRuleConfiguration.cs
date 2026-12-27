@@ -1,3 +1,4 @@
+using App.Core.Boards;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -16,6 +17,12 @@ public sealed class RecurringCardRuleConfiguration : IEntityTypeConfiguration<Re
         builder.Property(x => x.Name).IsRequired().HasMaxLength(120);
         builder.Property(x => x.TitlePattern).IsRequired().HasMaxLength(300);
         builder.Property(x => x.DescriptionMarkdown).HasMaxLength(20000);
+        builder.Property(x => x.IntervalUnit).HasDefaultValue(RecurrenceIntervalUnit.Days);
+        builder.Property(x => x.IntervalValue).HasDefaultValue(1);
+        builder.Property(x => x.DaysOfWeek).HasDefaultValue(0);
+        builder
+            .Property(x => x.MonthlyPattern)
+            .HasDefaultValue(RecurrenceMonthlyPattern.DayOfMonth);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 

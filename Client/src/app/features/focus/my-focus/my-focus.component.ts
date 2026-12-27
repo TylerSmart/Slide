@@ -154,7 +154,7 @@ export class MyFocusComponent implements OnInit {
   }
 
   protected startCardTimer(item: FocusCardItemDto): void {
-    if (this.busyCardId()) {
+    if (!item.timeTrackingEnabled || this.busyCardId()) {
       return;
     }
 

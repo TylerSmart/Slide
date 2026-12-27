@@ -10,6 +10,10 @@ import {
   CardRecurrenceModes,
   ColumnStages,
   CustomFieldTypes,
+  RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPatterns,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
 import { CardService } from '../../../core/services/card/card.service';
@@ -282,5 +286,62 @@ describe('BulkEditDialogComponent', () => {
     expect(callArg.updateDueDate).toBeUndefined();
     expect(callArg.updateStoryPoints).toBeUndefined();
     expect(mockDialogRef.close).toHaveBeenCalledWith({ affectedCount: 2 });
+  });
+
+  it('submits monthly ordinal weekday recurrence fields on bulk edit', async () => {
+    const { component } = await setup();
+    mockCardService.bulkEditCards.mockReturnValue(
+      of({ affectedCount: 2, affectedCardIds: ['c-1', 'c-2'] }),
+    );
+
+    component['onRecurrenceFrequencyChange'](CardRecurrenceFrequencies.Monthly);
+    component['onRecurrenceMonthlyPatternChange'](RecurrenceMonthlyPatterns.OrdinalWeekday);
+    component['onRecurrenceMonthlyOrdinalChange'](RecurrenceMonthlyOrdinals.First);
+    component['onRecurrenceMonthlyDayTypeChange'](RecurrenceMonthlyDayTypes.Sunday);
+    component['submit']();
+
+    expect(mockCardService.bulkEditCards).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        updateRecurrence: true,
+        recurrenceFrequency: CardRecurrenceFrequencies.Monthly,
+        recurrenceDayOfMonth: null,
+        recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        recurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        recurrenceMonthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      }),
+    );
+  });
+
+  it('submits Google Calendar Every weekday and Custom biweekly rules via recurrence picker', async () => {
+    const { component } = await setup();
+    mockCardService.bulkEditCards.mockReturnValue(
+      of({ affectedCount: 2, affectedCardIds: ['c-1', 'c-2'] }),
+    );
+
+    component['onRecurrencePickerChange']({
+      frequency: CardRecurrenceFrequencies.Custom,
+      intervalDays: 14,
+      intervalUnit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeek: 20, // Tue + Thu
+      dayOfMonth: null,
+      monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+      monthlyOrdinal: null,
+      monthlyDayType: null,
+    });
+    expect(component['recurrencePreviewLabel']()).toBe('Every 2 weeks on Tue, Thu');
+
+    component['submit']();
+    expect(mockCardService.bulkEditCards).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        updateRecurrence: true,
+        recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+        recurrenceIntervalUnit: RecurrenceIntervalUnits.Weeks,
+        recurrenceIntervalValue: 2,
+        recurrenceDaysOfWeek: 20,
+      }),
+    );
   });
 });

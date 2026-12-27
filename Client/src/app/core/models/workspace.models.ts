@@ -53,6 +53,7 @@ export interface FocusCardItemDto {
   readonly isBlocked: boolean;
   readonly totalTrackedSeconds: number;
   readonly hasRunningTimer: boolean;
+  readonly timeTrackingEnabled: boolean;
 }
 
 export interface MyFocusResponseDto {

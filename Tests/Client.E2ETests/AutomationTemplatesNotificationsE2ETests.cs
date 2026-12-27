@@ -291,13 +291,16 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
         var targetInitialDue = DateTime.Now.Date.AddDays(10);
         var formattedInputDue = targetInitialDue.ToString("M/d/yyyy");
 
-        // Card A: Weekly, Fixed schedule, immediate ON, due today+10d -> next due today+17d
+        // Card A: Weekly on due date weekday, Fixed schedule, immediate ON, due today+10d -> next due today+17d
         await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
         var createDialog = Page.GetByTestId("create-card-dialog");
         await Expect(createDialog).ToBeVisibleAsync();
         await createDialog.GetByTestId("create-card-title-input").FillAsync("Fixed Schedule Chore");
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync(formattedInputDue);
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
         await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^Weekly on ") })
+            .ClickAsync();
 
         // Confirm only 2 options in Requeue timing dropdown
         await createDialog.GetByTestId("create-card-recurrence-mode-select").ClickAsync();
@@ -310,23 +313,25 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             .GetByRole(AriaRole.Switch);
         await Expect(createImmediateSwitch).ToBeCheckedAsync();
 
-        await createDialog.GetByTestId("create-card-due-date-input").FillAsync(formattedInputDue);
-        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
         await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
             .ToContainTextAsync("First occurrence");
         await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
         await Expect(createDialog).Not.ToBeVisibleAsync();
 
-        // Card B: Weekly, After completion, immediate ON, same due date today+10d -> next due today+7d
+        // Card B: Every 7 days (Custom), After completion, immediate ON, same due date today+10d -> next due today+7d
         await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
         await Expect(createDialog).ToBeVisibleAsync();
         await createDialog
             .GetByTestId("create-card-title-input")
             .FillAsync("After Completion Chore");
-        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
         await createDialog.GetByTestId("create-card-due-date-input").FillAsync(formattedInputDue);
         await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+        await createDialog.GetByTestId("recurrence-interval-value-input").FillAsync("7");
+        await createDialog.GetByTestId("recurrence-interval-unit-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^days?$") })
+            .ClickAsync();
         await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
             .ToContainTextAsync("if completed today");
         await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
@@ -546,6 +551,283 @@ public sealed class AutomationTemplatesNotificationsE2ETests : E2ETestBase
             1,
             overflow,
             $"Project settings dialog overflowed at 360px width: {overflow}px."
+        );
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task MonthlyRecurrencePatterns_FirstSundayAndLastDay_WorkForCardsAndRecurringRules()
+    {
+        await RegisterAndLoginAsync();
+
+        // Create Household Chores board (recurrence enabled)
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
+        await Page.GetByTestId("new-from-template-btn").ClickAsync();
+        var picker = Page.Locator("app-board-template-picker-dialog");
+        await Expect(picker).ToBeVisibleAsync();
+        await picker.GetByTestId("template-option-household-chores").ClickAsync();
+        await picker.GetByTestId("template-board-title-input").FillAsync("Monthly Cadence Lab");
+        await picker.GetByTestId("template-board-prefix-input").FillAsync("MTC");
+        await picker.GetByTestId("create-from-template-submit").ClickAsync();
+        await Expect(picker).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        // 1. Create a card anchored to Tue Jan 12, 2027 repeating on the 1st Sunday of every month via Custom...
+        var todoCol = Page.GetByTestId("kanban-column").First;
+        await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Swap HVAC Filter");
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("1/12/2027");
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+
+        await createDialog.GetByTestId("recurrence-interval-unit-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^months?$") })
+            .ClickAsync();
+
+        await createDialog.GetByTestId("recurrence-monthly-pattern-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on another weekday..." })
+            .ClickAsync();
+
+        await createDialog.GetByTestId("recurrence-monthly-ordinal-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "First" }).ClickAsync();
+
+        await createDialog.GetByTestId("recurrence-monthly-day-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Sunday" }).ClickAsync();
+
+        await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
+            .ToContainTextAsync("Monthly on the 1st Sunday");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        var createdCard = todoCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Swap HVAC Filter" });
+        await Expect(createdCard).ToBeVisibleAsync();
+        await Expect(createdCard).ToContainTextAsync("Monthly on the 1st Sunday");
+
+        // Open card drawer -> verify view mode -> switch to Last day of month -> save -> verify 360px
+        await createdCard.Locator("a.card-title-link").ClickAsync();
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("view-meta-recurrence"))
+            .ToContainTextAsync("Monthly on the 1st Sunday");
+
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
+        await drawer.GetByTestId("drawer-recurrence-monthly-pattern-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last day" })
+            .ClickAsync();
+        await Expect(drawer.GetByTestId("drawer-recurrence-preview"))
+            .ToContainTextAsync("Monthly on the last day");
+        await drawer.GetByTestId("save-card-btn").ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Saved MTC-" })
+            )
+            .ToBeVisibleAsync();
+
+        await Page.SetViewportSizeAsync(360, 740);
+        var drawerOverflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            drawerOverflow,
+            $"Monthly recurrence drawer overflowed at 360px width: {drawerOverflow}px."
+        );
+        await Page.SetViewportSizeAsync(1280, 720);
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        // 2. Create a Board Recurring Card Rule with Monthly -> 1st Sunday and run it now
+        await Page.GetByTestId("board-automations-btn").ClickAsync();
+        var autoDialog = Page.Locator("app-board-automation-dialog");
+        await Expect(autoDialog).ToBeVisibleAsync();
+        await autoDialog.GetByRole(AriaRole.Tab, new() { Name = "Recurring Cards" }).ClickAsync();
+
+        await autoDialog.GetByTestId("rec-name-input").FillAsync("First Sunday Smoke Test");
+        await autoDialog.GetByTestId("rec-title-pattern-input").FillAsync("Smoke Check {{date}}");
+        await autoDialog.GetByTestId("rec-frequency-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+        await autoDialog.GetByTestId("rec-interval-unit-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^months?$") })
+            .ClickAsync();
+        await autoDialog.GetByTestId("rec-monthly-pattern-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on another weekday..." })
+            .ClickAsync();
+        await autoDialog.GetByTestId("rec-monthly-ordinal-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "First" }).ClickAsync();
+        await autoDialog.GetByTestId("rec-monthly-day-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Sunday" }).ClickAsync();
+
+        await Expect(autoDialog.GetByTestId("rec-monthly-preview"))
+            .ToContainTextAsync("Monthly on the 1st Sunday");
+        await autoDialog.GetByTestId("create-recurring-rule-submit").ClickAsync();
+
+        var ruleRow = autoDialog
+            .GetByTestId("recurring-rule-row")
+            .Filter(new() { HasText = "First Sunday Smoke Test" });
+        await Expect(ruleRow).ToBeVisibleAsync();
+        await Expect(ruleRow).ToContainTextAsync("Monthly on the 1st Sunday");
+
+        await ruleRow.GetByTestId("run-recurring-rule-btn").ClickAsync();
+        await Expect(
+                Page.Locator("mat-snack-bar-container, .mdc-snackbar")
+                    .Filter(new() { HasText = "Spawned MTC-" })
+            )
+            .ToBeVisibleAsync();
+
+        await autoDialog.GetByTestId("close-automations-dialog").ClickAsync();
+        await Expect(autoDialog).Not.ToBeVisibleAsync();
+        await Expect(todoCol.GetByTestId("kanban-card").Filter(new() { HasText = "Smoke Check " }))
+            .ToBeVisibleAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task GoogleCalendarRecurrence_PresetsFourthAndLastWeekdaysAndCustom_WorkAcrossDesktopAndMobile()
+    {
+        await RegisterAndLoginAsync();
+
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
+        await Page.GetByTestId("new-from-template-btn").ClickAsync();
+        var picker = Page.Locator("app-board-template-picker-dialog");
+        await Expect(picker).ToBeVisibleAsync();
+        await picker.GetByTestId("template-option-household-chores").ClickAsync();
+        await picker.GetByTestId("template-board-title-input").FillAsync("GCal Cadence Lab");
+        await picker.GetByTestId("template-board-prefix-input").FillAsync("GCAL");
+        await picker.GetByTestId("create-from-template-submit").ClickAsync();
+        await Expect(picker).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+
+        var todoCol = Page.GetByTestId("kanban-column").First;
+        await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+
+        // 1. Anchor 2/24/2026 (4th & last Tuesday of Feb 2026) -> BOTH fourth and last options appear
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("2/24/2026");
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Does not repeat" }))
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Daily" })).ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Weekly on Tuesday" }))
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the 24th" }))
+            .ToBeVisibleAsync();
+        await Expect(Page.GetByRole(AriaRole.Option, new() { Name = "Every weekday (Mon - Fri)" }))
+            .ToBeVisibleAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+
+        await createDialog.GetByTestId("recurrence-interval-unit-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^months?$") })
+            .ClickAsync();
+        await createDialog.GetByTestId("recurrence-monthly-pattern-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+
+        // 2. Anchor 12/22/2026 (4th Tuesday, NOT last) -> only fourth appears
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("12/22/2026");
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the fourth Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToHaveCountAsync(0);
+        await Page.Keyboard.PressAsync("Escape");
+
+        // 3. Anchor 12/29/2026 (5th/last Tuesday) -> only last appears, never fourth/fifth
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("12/29/2026");
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { Name = "Monthly on the last Tuesday" })
+            )
+            .ToBeVisibleAsync();
+        await Expect(
+                Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("fourth|fifth") })
+            )
+            .ToHaveCountAsync(0);
+
+        // Select Every weekday (Mon - Fri) and submit
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Every weekday (Mon - Fri)" })
+            .ClickAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Weekday Standup");
+        await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
+            .ToContainTextAsync("Every weekday (Mon - Fri)");
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+        await Expect(
+                todoCol.GetByTestId("kanban-card").Filter(new() { HasText = "Weekday Standup" })
+            )
+            .ToContainTextAsync("Every weekday (Mon - Fri)");
+
+        // 4. Create card with Custom every 2 weeks + Sun & Thu pills and verify 360px mobile layout
+        await todoCol.GetByTestId("quick-add-trigger").ClickAsync();
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Biweekly Trash");
+        await createDialog.GetByTestId("create-card-due-date-input").FillAsync("12/27/2026"); // Sunday
+        await createDialog.GetByTestId("create-card-due-date-input").BlurAsync();
+        await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "Custom..." }).ClickAsync();
+        await createDialog.GetByTestId("recurrence-interval-value-input").FillAsync("2");
+        await createDialog.GetByTestId("recurrence-weekday-4").ClickAsync(); // Thursday
+        await Expect(createDialog.GetByTestId("create-card-recurrence-preview"))
+            .ToContainTextAsync("Every 2 weeks on Sun, Thu");
+
+        await Page.SetViewportSizeAsync(360, 740);
+        var dialogOverflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            dialogOverflow,
+            $"Create card Custom recurrence overflowed at 360px width: {dialogOverflow}px."
+        );
+        await Page.SetViewportSizeAsync(1280, 720);
+
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+        var biweeklyCard = todoCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Biweekly Trash" });
+        await Expect(biweeklyCard).ToContainTextAsync("Every 2 weeks on Sun, Thu");
+
+        await biweeklyCard.Locator("a.card-title-link").ClickAsync();
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
+        await Expect(drawer.GetByTestId("drawer-recurrence-custom-panel")).ToBeVisibleAsync();
+        await Page.SetViewportSizeAsync(360, 740);
+        var drawerOverflow = await Page.EvaluateAsync<int>(
+            "() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)"
+        );
+        Assert.IsLessThanOrEqualTo(
+            1,
+            drawerOverflow,
+            $"Drawer Custom recurrence overflowed at 360px width: {drawerOverflow}px."
         );
     }
 

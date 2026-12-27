@@ -129,7 +129,10 @@ public sealed record CardSummaryDto(
     bool RecurrenceRequeueImmediately = false,
     bool IsFlagged = false,
     string? FlagNote = null,
-    DateTimeOffset? FlaggedAt = null
+    DateTimeOffset? FlaggedAt = null,
+    RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record CardDetailDto(
@@ -191,7 +194,10 @@ public sealed record CardDetailDto(
     bool RecurrenceRequeueImmediately = false,
     bool IsFlagged = false,
     string? FlagNote = null,
-    DateTimeOffset? FlaggedAt = null
+    DateTimeOffset? FlaggedAt = null,
+    RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record CreateCardRequest(
@@ -219,7 +225,10 @@ public sealed record CreateCardRequest(
     [Range(1, 3650)] int RecurrenceIntervalValue = 1,
     [Range(0, 127)] int RecurrenceDaysOfWeek = 0,
     [Range(1, 31)] int? RecurrenceDayOfMonth = null,
-    bool RecurrenceRequeueImmediately = false
+    bool RecurrenceRequeueImmediately = false,
+    RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record UpdateCardRequest(
@@ -246,7 +255,10 @@ public sealed record UpdateCardRequest(
     [Range(1, 3650)] int RecurrenceIntervalValue = 1,
     [Range(0, 127)] int RecurrenceDaysOfWeek = 0,
     [Range(1, 31)] int? RecurrenceDayOfMonth = null,
-    bool RecurrenceRequeueImmediately = false
+    bool RecurrenceRequeueImmediately = false,
+    RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );
 
 public sealed record ColumnCardsPageDto(

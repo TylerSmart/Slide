@@ -128,7 +128,14 @@ public sealed record BackupRecurringRuleDto(
     RecurrenceFrequency Frequency,
     int IntervalDays,
     DateTimeOffset NextRunAt,
-    bool IsEnabled
+    bool IsEnabled,
+    int? DayOfMonth = null,
+    RecurrenceMonthlyPattern MonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? MonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? MonthlyDayType = null,
+    RecurrenceIntervalUnit IntervalUnit = RecurrenceIntervalUnit.Days,
+    int IntervalValue = 1,
+    int DaysOfWeek = 0
 );
 
 public sealed record BackupAutomationRuleDto(

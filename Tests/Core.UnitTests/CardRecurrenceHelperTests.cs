@@ -679,4 +679,465 @@ public sealed class CardRecurrenceHelperTests
             BoardFeatureSettingsDto.NormalizeDefaultViewMode("analytics", true, true, false)
         );
     }
+
+    [TestMethod]
+    public void MonthlyPatterns_OrdinalWeekdayAndLastDayOfMonth_CalculateAndFormatAccurately()
+    {
+        // 1st Sunday of the month: Jan 3 -> Feb 7 -> Mar 7 -> Apr 4 -> May 2, 2027
+        var firstSunday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            dayOfMonth: null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.First,
+            RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.IsTrue(CardRecurrenceHelper.IsCalendarPinned(firstSunday));
+        Assert.AreEqual(
+            "Monthly on the 1st Sunday",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal.First,
+                RecurrenceMonthlyDayType.Sunday
+            )
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 7),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstSunday, new DateOnly(2027, 1, 3))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 7),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstSunday, new DateOnly(2027, 2, 7))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 4, 4),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstSunday, new DateOnly(2027, 3, 7))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 5, 2),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstSunday, new DateOnly(2027, 4, 4))
+        );
+        // Same-month upcoming: Jan 1, 2027 -> Jan 3, 2027
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 3),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                firstSunday,
+                CardRecurrenceMode.AfterCompletion,
+                explicitAnchorDate: null,
+                referenceDate: new DateOnly(2027, 1, 1)
+            )
+        );
+
+        // 2nd Tuesday, 3rd Wednesday, 4th Thursday
+        var secondTue = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Second,
+            RecurrenceMonthlyDayType.Tuesday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 9),
+            CardRecurrenceHelper.CalculateNextOccurrence(secondTue, new DateOnly(2027, 1, 12))
+        );
+        var thirdWed = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Third,
+            RecurrenceMonthlyDayType.Wednesday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 17),
+            CardRecurrenceHelper.CalculateNextOccurrence(thirdWed, new DateOnly(2027, 1, 20))
+        );
+        var fourthThu = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Fourth,
+            RecurrenceMonthlyDayType.Thursday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 25),
+            CardRecurrenceHelper.CalculateNextOccurrence(fourthThu, new DateOnly(2027, 1, 28))
+        );
+
+        // Last Sunday in 5-Sunday month (Jan 2027 has Sundays 3, 10, 17, 24, 31)
+        var lastSunday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Last,
+            RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 31),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                lastSunday,
+                CardRecurrenceMode.FixedSchedule,
+                explicitAnchorDate: null,
+                referenceDate: new DateOnly(2027, 1, 10)
+            )
+        );
+        // Last Friday of Jan 2027 (Jan 29) -> Feb 2027 (Feb 26)
+        var lastFriday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Last,
+            RecurrenceMonthlyDayType.Friday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 26),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastFriday, new DateOnly(2027, 1, 29))
+        );
+        Assert.AreEqual(
+            "Monthly on the last Friday",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal.Last,
+                RecurrenceMonthlyDayType.Friday
+            )
+        );
+
+        // Last day of month across 31 / 28 / 29 (leap year) / 30 day months
+        var lastDay = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.LastDayOfMonth
+        );
+        Assert.AreEqual(
+            "Monthly on the last day",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                null,
+                RecurrenceMonthlyPattern.LastDayOfMonth
+            )
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastDay, new DateOnly(2027, 1, 31))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 31),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastDay, new DateOnly(2027, 2, 28))
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 4, 30),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastDay, new DateOnly(2027, 3, 31))
+        );
+        Assert.AreEqual(
+            new DateOnly(2028, 2, 29),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastDay, new DateOnly(2028, 1, 31))
+        );
+
+        // First & last Weekday (Mon-Fri)
+        var firstWeekday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.First,
+            RecurrenceMonthlyDayType.Weekday
+        );
+        // May 1, 2027 is Saturday -> 1st weekday is Mon May 3
+        Assert.AreEqual(
+            new DateOnly(2027, 5, 3),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstWeekday, new DateOnly(2027, 4, 1))
+        );
+        Assert.AreEqual(
+            "Monthly on the 1st weekday",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Monthly,
+                30,
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal.First,
+                RecurrenceMonthlyDayType.Weekday
+            )
+        );
+        var lastWeekday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Last,
+            RecurrenceMonthlyDayType.Weekday
+        );
+        // Jan 31, 2027 is Sunday -> last weekday is Fri Jan 29
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 29),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastWeekday, new DateOnly(2026, 12, 31))
+        );
+
+        // First & last WeekendDay (Sat-Sun)
+        var firstWeekend = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.First,
+            RecurrenceMonthlyDayType.WeekendDay
+        );
+        // Feb 1, 2027 is Monday -> 1st weekend day is Sat Feb 6
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 6),
+            CardRecurrenceHelper.CalculateNextOccurrence(firstWeekend, new DateOnly(2027, 1, 2))
+        );
+        var lastWeekend = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Last,
+            RecurrenceMonthlyDayType.WeekendDay
+        );
+        // Feb 28, 2027 is Sunday -> last weekend day is Feb 28
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(lastWeekend, new DateOnly(2027, 1, 31))
+        );
+
+        // Every 2 months on 1st Sunday:
+        var biMonthly = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Custom,
+            60,
+            RecurrenceIntervalUnit.Months,
+            2,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.First,
+            RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.AreEqual(
+            "Every 2 months on the 1st Sunday",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Custom,
+                60,
+                RecurrenceIntervalUnit.Months,
+                2,
+                0,
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal.First,
+                RecurrenceMonthlyDayType.Sunday
+            )
+        );
+        // AfterCompletion with interval > 1 does NOT collapse to same month
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 7),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                biMonthly,
+                CardRecurrenceMode.AfterCompletion,
+                explicitAnchorDate: null,
+                referenceDate: new DateOnly(2027, 1, 1)
+            )
+        );
+        // FixedSchedule with explicit anchor preserves parity across early & late completions
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 7),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                biMonthly,
+                CardRecurrenceMode.FixedSchedule,
+                explicitAnchorDate: new DateOnly(2027, 1, 3),
+                referenceDate: new DateOnly(2027, 1, 1)
+            )
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 5, 2),
+            CardRecurrenceHelper.CalculateNextOccurrenceAfter(
+                biMonthly,
+                CardRecurrenceMode.FixedSchedule,
+                explicitAnchorDate: new DateOnly(2027, 1, 3),
+                referenceDate: new DateOnly(2027, 3, 10)
+            )
+        );
+
+        // Yearly OrdinalWeekday (4th Thursday of Nov: Nov 26, 2026 -> Nov 25, 2027)
+        var thanksgiving = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Yearly,
+            365,
+            RecurrenceIntervalUnit.Years,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Fourth,
+            RecurrenceMonthlyDayType.Thursday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 11, 25),
+            CardRecurrenceHelper.CalculateNextOccurrence(thanksgiving, new DateOnly(2026, 11, 26))
+        );
+        Assert.AreEqual(
+            "Yearly on the 4th Thursday",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Yearly,
+                365,
+                RecurrenceIntervalUnit.Years,
+                1,
+                0,
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal.Fourth,
+                RecurrenceMonthlyDayType.Thursday
+            )
+        );
+
+        // Yearly LastDayOfMonth in February (2024-02-29 -> 2025-02-28 -> 2028-02-29)
+        var yearlyLastDay = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Yearly,
+            365,
+            RecurrenceIntervalUnit.Years,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.LastDayOfMonth
+        );
+        Assert.AreEqual(
+            new DateOnly(2025, 2, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(yearlyLastDay, new DateOnly(2024, 2, 29))
+        );
+        Assert.AreEqual(
+            new DateOnly(2028, 2, 29),
+            CardRecurrenceHelper.CalculateNextOccurrence(yearlyLastDay, new DateOnly(2027, 2, 28))
+        );
+    }
+
+    [TestMethod]
+    public void EveryWeekdayMask62_FormatsAndAdvancesAcrossWeekends_AndFourthVsLastSundayDistinguishes()
+    {
+        const int weekdaysMask = 62; // Mon|Tue|Wed|Thu|Fri
+        var weekdays = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Weekly,
+            7,
+            RecurrenceIntervalUnit.Weeks,
+            1,
+            daysOfWeekMask: weekdaysMask,
+            dayOfMonth: null
+        );
+        Assert.AreEqual(
+            "Every weekday (Mon - Fri)",
+            CardRecurrenceHelper.FormatCadenceLabel(
+                CardRecurrenceFrequency.Weekly,
+                7,
+                RecurrenceIntervalUnit.Weeks,
+                1,
+                weekdaysMask,
+                null
+            )
+        );
+        // Mon Dec 21 -> Tue Dec 22
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 22),
+            CardRecurrenceHelper.CalculateNextOccurrence(weekdays, new DateOnly(2026, 12, 21))
+        );
+        // Fri Dec 25 -> Mon Dec 28
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(weekdays, new DateOnly(2026, 12, 25))
+        );
+        // Sat Dec 26 -> Mon Dec 28
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(weekdays, new DateOnly(2026, 12, 26))
+        );
+        // Sun Dec 27 -> Mon Dec 28
+        Assert.AreEqual(
+            new DateOnly(2026, 12, 28),
+            CardRecurrenceHelper.CalculateNextOccurrence(weekdays, new DateOnly(2026, 12, 27))
+        );
+
+        // 4th Sunday vs Last Sunday in Jan 2027 (Sundays: 3, 10, 17, 24, 31)
+        var fourthSunday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Fourth,
+            RecurrenceMonthlyDayType.Sunday
+        );
+        var lastSunday = CardRecurrenceHelper.NormalizeSchedule(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            RecurrenceMonthlyOrdinal.Last,
+            RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 24),
+            CardRecurrenceHelper.ResolveDateInMonth(2027, 1, fourthSunday, 1)
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 1, 31),
+            CardRecurrenceHelper.ResolveDateInMonth(2027, 1, lastSunday, 1)
+        );
+    }
 }

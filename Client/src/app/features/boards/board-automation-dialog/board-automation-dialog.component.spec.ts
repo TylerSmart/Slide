@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import {
   AutomationActionTypes,
   AutomationTriggerTypes,
+  RecurrenceFrequencies,
 } from '../../../core/models/automation.models';
 import {
   BoardBackgroundTypes,
@@ -12,6 +13,10 @@ import {
   CardDensities,
   CardPriorities,
   ColumnStages,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPatterns,
+  RecurrenceIntervalUnits,
 } from '../../../core/models/board.models';
 import { AutomationService } from '../../../core/services/automation/automation.service';
 import { TemplateService } from '../../../core/services/template/template.service';
@@ -189,5 +194,109 @@ describe('BoardAutomationDialogComponent', () => {
         modifiedAt: '2026-12-17T00:00:00Z',
       }),
     ).toBe('Assign Actor (if unassigned)');
+  });
+
+  it('creates and formats a monthly OrdinalWeekday recurring rule', () => {
+    mockAutomationService.createRecurringRule.mockClear();
+    component.recurringForm.patchValue({
+      name: 'First Sunday Check',
+      titlePattern: 'Monthly Check {{date}}',
+      frequency: RecurrenceFrequencies.Monthly,
+      monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+      monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+      monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+    });
+    expect(component['recurringMonthlyPreview']()).toBe('Monthly on the 1st Sunday');
+
+    component['createRecurringRule']();
+    expect(mockAutomationService.createRecurringRule).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        name: 'First Sunday Check',
+        frequency: RecurrenceFrequencies.Monthly,
+        dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      }),
+    );
+
+    expect(
+      component['describeFrequency']({
+        id: 'r-1',
+        boardId: 'b-1',
+        name: 'First Sunday Check',
+        titlePattern: 'Monthly Check {{date}}',
+        descriptionMarkdown: null,
+        priority: CardPriorities.Medium,
+        targetColumnId: 'col-1',
+        targetColumnTitle: 'To Do',
+        targetSwimlaneId: null,
+        cardTemplateId: null,
+        sourceCardId: null,
+        frequency: RecurrenceFrequencies.Monthly,
+        intervalDays: 30,
+        dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+        nextRunAt: '2027-01-03T00:00:00Z',
+        lastRunAt: null,
+        isEnabled: true,
+        createdAt: '2026-12-17T00:00:00Z',
+        modifiedAt: '2026-12-17T00:00:00Z',
+      }),
+    ).toBe('Monthly on the 1st Sunday');
+  });
+
+  it('creates and formats Custom biweekly multi-weekday and Every weekday recurring rules', () => {
+    mockAutomationService.createRecurringRule.mockClear();
+    component.recurringForm.patchValue({
+      name: 'Biweekly Tue/Thu Rule',
+      titlePattern: 'Sync {{date}}',
+      frequency: RecurrenceFrequencies.Custom,
+      intervalUnit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 2,
+      daysOfWeek: 20, // Tue (4) + Thu (16)
+    });
+    expect(component['recurringMonthlyPreview']()).toBe('Every 2 weeks on Tue, Thu');
+
+    component['createRecurringRule']();
+    expect(mockAutomationService.createRecurringRule).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        name: 'Biweekly Tue/Thu Rule',
+        frequency: RecurrenceFrequencies.Custom,
+        intervalUnit: RecurrenceIntervalUnits.Weeks,
+        intervalValue: 2,
+        daysOfWeek: 20,
+      }),
+    );
+
+    expect(
+      component['describeFrequency']({
+        id: 'r-2',
+        boardId: 'b-1',
+        name: 'Weekday Rule',
+        titlePattern: 'Standup {{date}}',
+        descriptionMarkdown: null,
+        priority: CardPriorities.Medium,
+        targetColumnId: 'col-1',
+        targetColumnTitle: 'To Do',
+        targetSwimlaneId: null,
+        cardTemplateId: null,
+        sourceCardId: null,
+        frequency: RecurrenceFrequencies.Weekly,
+        intervalDays: 7,
+        intervalUnit: RecurrenceIntervalUnits.Weeks,
+        intervalValue: 1,
+        daysOfWeek: 62,
+        nextRunAt: '2027-01-04T00:00:00Z',
+        lastRunAt: null,
+        isEnabled: true,
+        createdAt: '2026-12-17T00:00:00Z',
+        modifiedAt: '2026-12-17T00:00:00Z',
+      }),
+    ).toBe('Every weekday (Mon - Fri)');
   });
 });

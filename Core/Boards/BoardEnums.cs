@@ -86,6 +86,35 @@ public enum RecurrenceIntervalUnit
     Years = 3,
 }
 
+public enum RecurrenceMonthlyPattern
+{
+    DayOfMonth = 0,
+    OrdinalWeekday = 1,
+    LastDayOfMonth = 2,
+}
+
+public enum RecurrenceMonthlyOrdinal
+{
+    First = 1,
+    Second = 2,
+    Third = 3,
+    Fourth = 4,
+    Last = 5,
+}
+
+public enum RecurrenceMonthlyDayType
+{
+    Sunday = 0,
+    Monday = 1,
+    Tuesday = 2,
+    Wednesday = 3,
+    Thursday = 4,
+    Friday = 5,
+    Saturday = 6,
+    Weekday = 7,
+    WeekendDay = 8,
+}
+
 public enum CardRecurrenceMode
 {
     AfterCompletion = 0,

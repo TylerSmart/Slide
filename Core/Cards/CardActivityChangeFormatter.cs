@@ -188,7 +188,13 @@ public static class CardActivityChangeFormatter
         CardRecurrenceMode newMode,
         bool newRequeueImmediately,
         Guid? newTargetColumnId,
-        bool newResetChecklists
+        bool newResetChecklists,
+        RecurrenceMonthlyPattern oldMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? oldMonthlyOrdinal = null,
+        RecurrenceMonthlyDayType? oldMonthlyDayType = null,
+        RecurrenceMonthlyPattern newMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? newMonthlyOrdinal = null,
+        RecurrenceMonthlyDayType? newMonthlyDayType = null
     )
     {
         if (
@@ -205,7 +211,10 @@ public static class CardActivityChangeFormatter
             oldUnit,
             oldIntervalValue,
             oldDaysOfWeek,
-            oldDayOfMonth
+            oldDayOfMonth,
+            oldMonthlyPattern,
+            oldMonthlyOrdinal,
+            oldMonthlyDayType
         );
         var newSchedule = CardRecurrenceHelper.NormalizeSchedule(
             newFrequency,
@@ -213,7 +222,10 @@ public static class CardActivityChangeFormatter
             newUnit,
             newIntervalValue,
             newDaysOfWeek,
-            newDayOfMonth
+            newDayOfMonth,
+            newMonthlyPattern,
+            newMonthlyOrdinal,
+            newMonthlyDayType
         );
 
         if (
@@ -234,7 +246,10 @@ public static class CardActivityChangeFormatter
             oldUnit,
             oldIntervalValue,
             oldDaysOfWeek,
-            oldDayOfMonth
+            oldDayOfMonth,
+            oldMonthlyPattern,
+            oldMonthlyOrdinal,
+            oldMonthlyDayType
         );
         var newCadence = CardRecurrenceHelper.FormatCadenceLabel(
             newFrequency,
@@ -242,7 +257,10 @@ public static class CardActivityChangeFormatter
             newUnit,
             newIntervalValue,
             newDaysOfWeek,
-            newDayOfMonth
+            newDayOfMonth,
+            newMonthlyPattern,
+            newMonthlyOrdinal,
+            newMonthlyDayType
         );
 
         if (oldFrequency == CardRecurrenceFrequency.None)
@@ -599,7 +617,13 @@ public static class CardActivityChangeFormatter
         CardRecurrenceMode newMode,
         bool newRequeueImmediately,
         Guid? newTargetColumnId,
-        bool newResetChecklists
+        bool newResetChecklists,
+        RecurrenceMonthlyPattern oldMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? oldMonthlyOrdinal = null,
+        RecurrenceMonthlyDayType? oldMonthlyDayType = null,
+        RecurrenceMonthlyPattern newMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? newMonthlyOrdinal = null,
+        RecurrenceMonthlyDayType? newMonthlyDayType = null
     )
     {
         if (
@@ -616,7 +640,10 @@ public static class CardActivityChangeFormatter
             oldUnit,
             oldIntervalValue,
             oldDaysOfWeek,
-            oldDayOfMonth
+            oldDayOfMonth,
+            oldMonthlyPattern,
+            oldMonthlyOrdinal,
+            oldMonthlyDayType
         );
         var newSchedule = CardRecurrenceHelper.NormalizeSchedule(
             newFrequency,
@@ -624,7 +651,10 @@ public static class CardActivityChangeFormatter
             newUnit,
             newIntervalValue,
             newDaysOfWeek,
-            newDayOfMonth
+            newDayOfMonth,
+            newMonthlyPattern,
+            newMonthlyOrdinal,
+            newMonthlyDayType
         );
 
         if (
@@ -647,7 +677,10 @@ public static class CardActivityChangeFormatter
             oldDaysOfWeek,
             oldDayOfMonth,
             oldMode,
-            oldRequeueImmediately
+            oldRequeueImmediately,
+            oldMonthlyPattern,
+            oldMonthlyOrdinal,
+            oldMonthlyDayType
         );
         var newDescriptor = FormatRecurrenceDescriptor(
             newFrequency,
@@ -657,7 +690,10 @@ public static class CardActivityChangeFormatter
             newDaysOfWeek,
             newDayOfMonth,
             newMode,
-            newRequeueImmediately
+            newRequeueImmediately,
+            newMonthlyPattern,
+            newMonthlyOrdinal,
+            newMonthlyDayType
         );
 
         if (
@@ -717,7 +753,10 @@ public static class CardActivityChangeFormatter
         int daysOfWeekMask,
         int? dayOfMonth,
         CardRecurrenceMode mode,
-        bool requeueImmediately
+        bool requeueImmediately,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -731,7 +770,10 @@ public static class CardActivityChangeFormatter
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
         var modeLabel = mode switch
         {

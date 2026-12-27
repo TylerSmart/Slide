@@ -1,6 +1,13 @@
-import type { CardPriority, ColumnStage } from './board.models';
+import type {
+  CardPriority,
+  ColumnStage,
+  RecurrenceIntervalUnit,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyPattern,
+} from './board.models';
 
-export type RecurrenceFrequency = 0 | 1 | 2 | 3 | 4;
+export type RecurrenceFrequency = 0 | 1 | 2 | 3 | 4 | 5;
 
 export const RecurrenceFrequencies = {
   Daily: 0 as RecurrenceFrequency,
@@ -8,6 +15,7 @@ export const RecurrenceFrequencies = {
   Monthly: 2 as RecurrenceFrequency,
   CustomDays: 3 as RecurrenceFrequency,
   OnMoveToDone: 4 as RecurrenceFrequency,
+  Custom: 5 as RecurrenceFrequency,
 } as const;
 
 export type AutomationTriggerType = 0 | 1 | 2 | 3 | 4;
@@ -54,6 +62,13 @@ export interface RecurringCardRuleDto {
   readonly sourceCardId: string | null;
   readonly frequency: RecurrenceFrequency;
   readonly intervalDays: number;
+  readonly intervalUnit?: RecurrenceIntervalUnit;
+  readonly intervalValue?: number;
+  readonly daysOfWeek?: number;
+  readonly dayOfMonth?: number | null;
+  readonly monthlyPattern?: RecurrenceMonthlyPattern;
+  readonly monthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly nextRunAt: string;
   readonly lastRunAt: string | null;
   readonly isEnabled: boolean;
@@ -72,6 +87,13 @@ export interface CreateRecurringCardRuleRequest {
   readonly sourceCardId?: string | null;
   readonly frequency: RecurrenceFrequency;
   readonly intervalDays: number;
+  readonly intervalUnit?: RecurrenceIntervalUnit;
+  readonly intervalValue?: number;
+  readonly daysOfWeek?: number;
+  readonly dayOfMonth?: number | null;
+  readonly monthlyPattern?: RecurrenceMonthlyPattern;
+  readonly monthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly nextRunAt?: string | null;
   readonly isEnabled?: boolean;
 }

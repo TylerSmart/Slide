@@ -402,4 +402,66 @@ public sealed class CardActivityChangeFormatterTests
         Assert.IsNull(CardActivityChangeFormatter.DeserializeChanges("{bad-json"));
         Assert.IsNull(CardActivityChangeFormatter.SerializeChanges([]));
     }
+
+    [TestMethod]
+    public void FormatRecurrenceChange_DetectsMonthlyPatternTransitions()
+    {
+        var dayToOrdinal = CardActivityChangeFormatter.FormatRecurrenceChange(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            15,
+            CardRecurrenceMode.FixedSchedule,
+            false,
+            null,
+            true,
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            CardRecurrenceMode.FixedSchedule,
+            false,
+            null,
+            true,
+            oldMonthlyPattern: RecurrenceMonthlyPattern.DayOfMonth,
+            newMonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+            newMonthlyOrdinal: RecurrenceMonthlyOrdinal.First,
+            newMonthlyDayType: RecurrenceMonthlyDayType.Sunday
+        );
+        Assert.AreEqual("Recurrence: Monthly on day 15 -> Monthly on the 1st Sunday", dayToOrdinal);
+
+        var ordinalToLastDay = CardActivityChangeFormatter.CreateRecurrenceChange(
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            CardRecurrenceMode.FixedSchedule,
+            false,
+            null,
+            true,
+            CardRecurrenceFrequency.Monthly,
+            30,
+            RecurrenceIntervalUnit.Months,
+            1,
+            0,
+            null,
+            CardRecurrenceMode.FixedSchedule,
+            false,
+            null,
+            true,
+            oldMonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+            oldMonthlyOrdinal: RecurrenceMonthlyOrdinal.First,
+            oldMonthlyDayType: RecurrenceMonthlyDayType.Sunday,
+            newMonthlyPattern: RecurrenceMonthlyPattern.LastDayOfMonth
+        );
+        Assert.IsNotNull(ordinalToLastDay);
+        Assert.AreEqual("Monthly on the 1st Sunday · Fixed schedule", ordinalToLastDay.OldValue);
+        Assert.AreEqual("Monthly on the last day · Fixed schedule", ordinalToLastDay.NewValue);
+    }
 }

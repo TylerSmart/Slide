@@ -117,6 +117,38 @@ export const RecurrenceIntervalUnits = {
   Years: 3 as RecurrenceIntervalUnit,
 } as const;
 
+export type RecurrenceMonthlyPattern = 0 | 1 | 2;
+
+export const RecurrenceMonthlyPatterns = {
+  DayOfMonth: 0 as RecurrenceMonthlyPattern,
+  OrdinalWeekday: 1 as RecurrenceMonthlyPattern,
+  LastDayOfMonth: 2 as RecurrenceMonthlyPattern,
+} as const;
+
+export type RecurrenceMonthlyOrdinal = 1 | 2 | 3 | 4 | 5;
+
+export const RecurrenceMonthlyOrdinals = {
+  First: 1 as RecurrenceMonthlyOrdinal,
+  Second: 2 as RecurrenceMonthlyOrdinal,
+  Third: 3 as RecurrenceMonthlyOrdinal,
+  Fourth: 4 as RecurrenceMonthlyOrdinal,
+  Last: 5 as RecurrenceMonthlyOrdinal,
+} as const;
+
+export type RecurrenceMonthlyDayType = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+export const RecurrenceMonthlyDayTypes = {
+  Sunday: 0 as RecurrenceMonthlyDayType,
+  Monday: 1 as RecurrenceMonthlyDayType,
+  Tuesday: 2 as RecurrenceMonthlyDayType,
+  Wednesday: 3 as RecurrenceMonthlyDayType,
+  Thursday: 4 as RecurrenceMonthlyDayType,
+  Friday: 5 as RecurrenceMonthlyDayType,
+  Saturday: 6 as RecurrenceMonthlyDayType,
+  Weekday: 7 as RecurrenceMonthlyDayType,
+  WeekendDay: 8 as RecurrenceMonthlyDayType,
+} as const;
+
 export type CardRecurrenceMode = 0 | 1;
 
 export const CardRecurrenceModes = {

@@ -3,6 +3,9 @@ import {
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
   CustomFieldTypes,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPatterns,
 } from '../models/board.models';
 import { CardSummaryDto } from '../models/card.models';
 import {
@@ -113,6 +116,34 @@ describe('bulk-edit-state utilities', () => {
       CardRecurrenceFrequencies.Weekly,
     );
     expect(analyzeRecurrenceField([c1, c3]).isMixed).toBe(true);
+
+    const m1 = makeCard({
+      id: 'm1',
+      recurrenceFrequency: CardRecurrenceFrequencies.Monthly,
+      recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+      recurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+      recurrenceMonthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
+    });
+    const m2 = makeCard({
+      id: 'm2',
+      recurrenceFrequency: CardRecurrenceFrequencies.Monthly,
+      recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+      recurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+      recurrenceMonthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
+    });
+    const m3 = makeCard({
+      id: 'm3',
+      recurrenceFrequency: CardRecurrenceFrequencies.Monthly,
+      recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.LastDayOfMonth,
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
+    });
+    expect(analyzeRecurrenceField([m1, m2]).isMixed).toBe(false);
+    expect(analyzeRecurrenceField([m1, m2]).common?.monthlyPattern).toBe(
+      RecurrenceMonthlyPatterns.OrdinalWeekday,
+    );
+    expect(analyzeRecurrenceField([m1, m3]).isMixed).toBe(true);
   });
 
   it('detects common vs mixed custom field values', () => {

@@ -31,6 +31,21 @@ public sealed class RecurringCardRule : IAuditable
 
     public int IntervalDays { get; set; } = 7;
 
+    public RecurrenceIntervalUnit IntervalUnit { get; set; } = RecurrenceIntervalUnit.Days;
+
+    public int IntervalValue { get; set; } = 1;
+
+    public int DaysOfWeek { get; set; }
+
+    public int? DayOfMonth { get; set; }
+
+    public RecurrenceMonthlyPattern MonthlyPattern { get; set; } =
+        RecurrenceMonthlyPattern.DayOfMonth;
+
+    public RecurrenceMonthlyOrdinal? MonthlyOrdinal { get; set; }
+
+    public RecurrenceMonthlyDayType? MonthlyDayType { get; set; }
+
     public DateTimeOffset NextRunAt { get; set; }
 
     public DateTimeOffset? LastRunAt { get; set; }

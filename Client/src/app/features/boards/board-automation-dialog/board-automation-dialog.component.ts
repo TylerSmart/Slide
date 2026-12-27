@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import {
@@ -18,7 +18,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
-import { catchError, forkJoin, of } from 'rxjs';
+import { catchError, forkJoin, of, startWith } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   AutomationActionType,
@@ -37,12 +37,25 @@ import {
   BoardDetailDto,
   CardPriorities,
   CardPriority,
+  CardRecurrenceFrequencies,
+  CardRecurrenceFrequency,
   ColumnStage,
   ColumnStages,
+  RecurrenceIntervalUnit,
+  RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPattern,
+  RecurrenceMonthlyPatterns,
 } from '../../../core/models/board.models';
 import type { CardTemplateDto } from '../../../core/models/template.models';
 import { AutomationService } from '../../../core/services/automation/automation.service';
 import { TemplateService } from '../../../core/services/template/template.service';
+import { formatRecurrenceCadence } from '../../../core/utils/board-features';
+import { RecurrenceRuleValue } from '../../../core/utils/recurrence-presets';
+import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 export interface BoardAutomationDialogData {
   readonly board: BoardDetailDto;
@@ -70,6 +83,7 @@ export interface BoardAutomationDialogResult {
     MatSelectModule,
     MatSlideToggleModule,
     MatTabsModule,
+    RecurrencePickerComponent,
   ],
   templateUrl: './board-automation-dialog.component.html',
   styleUrl: './board-automation-dialog.component.scss',
@@ -125,8 +139,36 @@ export class BoardAutomationDialogComponent implements OnInit {
     targetColumnId: [this.board.columns[0]?.id ?? '', [Validators.required]],
     frequency: [RecurrenceFrequencies.Weekly as RecurrenceFrequency],
     intervalDays: [7],
+    intervalUnit: [RecurrenceIntervalUnits.Weeks as RecurrenceIntervalUnit],
+    intervalValue: [1, [Validators.min(1), Validators.max(3650)]],
+    daysOfWeek: [1 << new Date().getDay()],
+    monthlyPattern: [RecurrenceMonthlyPatterns.DayOfMonth as RecurrenceMonthlyPattern],
+    dayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
+    monthlyOrdinal: [RecurrenceMonthlyOrdinals.First as RecurrenceMonthlyOrdinal],
+    monthlyDayType: [RecurrenceMonthlyDayTypes.Sunday as RecurrenceMonthlyDayType],
     cardTemplateId: [null as string | null],
     priority: [CardPriorities.Medium as CardPriority],
+  });
+
+  private readonly recurringFormSignal = toSignal(
+    this.recurringForm.valueChanges.pipe(startWith(this.recurringForm.getRawValue())),
+    { initialValue: this.recurringForm.getRawValue() },
+  );
+
+  protected readonly recurringPickerValue = computed<RecurrenceRuleValue>(() => {
+    this.recurringFormSignal();
+    const raw = this.recurringForm.getRawValue();
+    return {
+      frequency: this.mapRuleFreqToCardFreq(raw.frequency),
+      intervalDays: raw.intervalDays,
+      intervalUnit: raw.intervalUnit,
+      intervalValue: raw.intervalValue,
+      daysOfWeek: raw.daysOfWeek,
+      dayOfMonth: raw.dayOfMonth,
+      monthlyPattern: raw.monthlyPattern,
+      monthlyOrdinal: raw.monthlyOrdinal,
+      monthlyDayType: raw.monthlyDayType,
+    };
   });
 
   readonly automationForm = this.fb.nonNullable.group({
@@ -293,6 +335,26 @@ export class BoardAutomationDialogComponent implements OnInit {
     }
 
     const raw = this.recurringForm.getRawValue();
+    const isMonthly = raw.frequency === RecurrenceFrequencies.Monthly;
+    const isCustom = raw.frequency === RecurrenceFrequencies.Custom;
+    const isMonthlyOrYearlySchedule =
+      isMonthly ||
+      (isCustom &&
+        (raw.intervalUnit === RecurrenceIntervalUnits.Months ||
+          raw.intervalUnit === RecurrenceIntervalUnits.Years));
+    const isWeeklySchedule =
+      raw.frequency === RecurrenceFrequencies.Weekly ||
+      (isCustom && raw.intervalUnit === RecurrenceIntervalUnits.Weeks);
+
+    const rawDom =
+      raw.dayOfMonth === null || raw.dayOfMonth === undefined ? null : Number(raw.dayOfMonth);
+    const dayOfMonth =
+      isMonthlyOrYearlySchedule &&
+      raw.monthlyPattern === RecurrenceMonthlyPatterns.DayOfMonth &&
+      rawDom !== null &&
+      Number.isFinite(rawDom)
+        ? Math.min(31, Math.max(1, Math.round(rawDom)))
+        : null;
     this.busy.set(true);
     this.errorMessage.set(null);
 
@@ -305,6 +367,29 @@ export class BoardAutomationDialogComponent implements OnInit {
         cardTemplateId: raw.cardTemplateId || null,
         frequency: raw.frequency,
         intervalDays: Math.max(1, raw.intervalDays),
+        intervalUnit: isCustom
+          ? raw.intervalUnit
+          : isWeeklySchedule
+            ? RecurrenceIntervalUnits.Weeks
+            : isMonthly
+              ? RecurrenceIntervalUnits.Months
+              : RecurrenceIntervalUnits.Days,
+        intervalValue: isCustom ? Math.max(1, raw.intervalValue) : 1,
+        daysOfWeek: isWeeklySchedule ? raw.daysOfWeek : 0,
+        ...(isMonthlyOrYearlySchedule
+          ? {
+              dayOfMonth,
+              monthlyPattern: raw.monthlyPattern,
+              monthlyOrdinal:
+                raw.monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+                  ? raw.monthlyOrdinal
+                  : null,
+              monthlyDayType:
+                raw.monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+                  ? raw.monthlyDayType
+                  : null,
+            }
+          : {}),
         isEnabled: true,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -317,6 +402,13 @@ export class BoardAutomationDialogComponent implements OnInit {
             targetColumnId: this.board.columns[0]?.id ?? '',
             frequency: RecurrenceFrequencies.Weekly,
             intervalDays: 7,
+            intervalUnit: RecurrenceIntervalUnits.Weeks,
+            intervalValue: 1,
+            daysOfWeek: 1 << new Date().getDay(),
+            monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+            dayOfMonth: null,
+            monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+            monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
             cardTemplateId: null,
             priority: CardPriorities.Medium,
           });
@@ -369,6 +461,13 @@ export class BoardAutomationDialogComponent implements OnInit {
         sourceCardId: rule.sourceCardId,
         frequency: rule.frequency,
         intervalDays: rule.intervalDays,
+        intervalUnit: rule.intervalUnit ?? RecurrenceIntervalUnits.Days,
+        intervalValue: rule.intervalValue ?? 1,
+        daysOfWeek: rule.daysOfWeek ?? 0,
+        dayOfMonth: rule.dayOfMonth ?? null,
+        monthlyPattern: rule.monthlyPattern ?? RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: rule.monthlyOrdinal ?? null,
+        monthlyDayType: rule.monthlyDayType ?? null,
         isEnabled: !rule.isEnabled,
       })
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -588,20 +687,104 @@ export class BoardAutomationDialogComponent implements OnInit {
       });
   }
 
+  protected onRecurrencePickerChange(next: RecurrenceRuleValue): void {
+    this.recurringForm.patchValue({
+      frequency: this.mapCardFreqToRuleFreq(next.frequency),
+      intervalDays: next.intervalDays,
+      intervalUnit: next.intervalUnit,
+      intervalValue: next.intervalValue,
+      daysOfWeek: next.daysOfWeek,
+      dayOfMonth: next.dayOfMonth,
+      monthlyPattern: next.monthlyPattern,
+      monthlyOrdinal: next.monthlyOrdinal ?? RecurrenceMonthlyOrdinals.First,
+      monthlyDayType: next.monthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday,
+    });
+  }
+
+  protected onRecurrenceOnMoveToDone(): void {
+    this.recurringForm.patchValue({
+      frequency: RecurrenceFrequencies.OnMoveToDone,
+    });
+  }
+
+  protected recurringMonthlyPreview(): string {
+    this.recurringFormSignal();
+    const raw = this.recurringForm.getRawValue();
+    if (raw.frequency === RecurrenceFrequencies.OnMoveToDone) {
+      return 'On Move to Done';
+    }
+    return formatRecurrenceCadence(
+      this.mapRuleFreqToCardFreq(raw.frequency),
+      raw.intervalDays,
+      raw.intervalUnit,
+      raw.intervalValue,
+      raw.daysOfWeek,
+      raw.dayOfMonth,
+      raw.monthlyPattern,
+      raw.monthlyOrdinal,
+      raw.monthlyDayType,
+    );
+  }
+
   protected describeFrequency(rule: RecurringCardRuleDto): string {
-    switch (rule.frequency) {
+    if (rule.frequency === RecurrenceFrequencies.OnMoveToDone) {
+      return 'On Move to Done';
+    }
+    if (
+      rule.frequency === RecurrenceFrequencies.Daily ||
+      rule.frequency === RecurrenceFrequencies.Weekly ||
+      rule.frequency === RecurrenceFrequencies.Monthly ||
+      rule.frequency === RecurrenceFrequencies.Custom
+    ) {
+      return (
+        formatRecurrenceCadence(
+          this.mapRuleFreqToCardFreq(rule.frequency),
+          rule.intervalDays,
+          rule.intervalUnit ?? RecurrenceIntervalUnits.Days,
+          rule.intervalValue ?? 1,
+          rule.daysOfWeek ?? 0,
+          rule.dayOfMonth,
+          rule.monthlyPattern,
+          rule.monthlyOrdinal,
+          rule.monthlyDayType,
+        ) || 'Scheduled'
+      );
+    }
+    if (rule.frequency === RecurrenceFrequencies.CustomDays) {
+      return `Every ${rule.intervalDays}d`;
+    }
+    return 'Scheduled';
+  }
+
+  private mapRuleFreqToCardFreq(freq: RecurrenceFrequency): CardRecurrenceFrequency {
+    switch (freq) {
       case RecurrenceFrequencies.Daily:
-        return 'Daily';
+        return CardRecurrenceFrequencies.Daily;
       case RecurrenceFrequencies.Weekly:
-        return 'Weekly';
+        return CardRecurrenceFrequencies.Weekly;
       case RecurrenceFrequencies.Monthly:
-        return 'Monthly';
+        return CardRecurrenceFrequencies.Monthly;
       case RecurrenceFrequencies.CustomDays:
-        return `Every ${rule.intervalDays}d`;
-      case RecurrenceFrequencies.OnMoveToDone:
-        return 'On Move to Done';
+        return CardRecurrenceFrequencies.CustomDays;
+      case RecurrenceFrequencies.Custom:
+        return CardRecurrenceFrequencies.Custom;
       default:
-        return 'Scheduled';
+        return CardRecurrenceFrequencies.None;
+    }
+  }
+
+  private mapCardFreqToRuleFreq(freq: CardRecurrenceFrequency): RecurrenceFrequency {
+    switch (freq) {
+      case CardRecurrenceFrequencies.Daily:
+        return RecurrenceFrequencies.Daily;
+      case CardRecurrenceFrequencies.Weekly:
+        return RecurrenceFrequencies.Weekly;
+      case CardRecurrenceFrequencies.Monthly:
+        return RecurrenceFrequencies.Monthly;
+      case CardRecurrenceFrequencies.CustomDays:
+        return RecurrenceFrequencies.CustomDays;
+      default:
+        return RecurrenceFrequencies.Custom;
     }
   }
 

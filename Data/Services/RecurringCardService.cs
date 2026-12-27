@@ -55,7 +55,7 @@ public sealed class RecurringCardService(
         CancellationToken cancellationToken = default
     )
     {
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -75,9 +75,43 @@ public sealed class RecurringCardService(
             cancellationToken
         );
 
+        var normalizedSchedule = NormalizeRuleSchedule(
+            request.Frequency,
+            request.IntervalDays,
+            request.IntervalUnit,
+            request.IntervalValue,
+            request.DaysOfWeek,
+            request.DayOfMonth,
+            request.MonthlyPattern,
+            request.MonthlyOrdinal,
+            request.MonthlyDayType
+        );
+        var normalizedIntervalDays =
+            request.Frequency == RecurrenceFrequency.Custom
+                ? EstimateRuleIntervalDays(normalizedSchedule)
+                : Math.Clamp(request.IntervalDays, 1, 3650);
+        var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+            dbContext,
+            board,
+            cancellationToken
+        );
+
         var now = DateTimeOffset.UtcNow;
         var nextRunAt =
-            request.NextRunAt ?? CalculateNextRunAt(request.Frequency, request.IntervalDays, now);
+            request.NextRunAt
+            ?? CalculateNextRunAt(
+                request.Frequency,
+                normalizedIntervalDays,
+                normalizedSchedule.Unit,
+                normalizedSchedule.Interval,
+                normalizedSchedule.DaysOfWeekMask,
+                normalizedSchedule.DayOfMonth,
+                normalizedSchedule.MonthlyPattern,
+                normalizedSchedule.MonthlyOrdinal,
+                normalizedSchedule.MonthlyDayType,
+                now,
+                boardTimeZone
+            );
 
         var entity = new RecurringCardRule
         {
@@ -95,7 +129,14 @@ public sealed class RecurringCardService(
             SourceCardId = request.SourceCardId,
             CreatedByUserId = userId,
             Frequency = request.Frequency,
-            IntervalDays = Math.Clamp(request.IntervalDays, 1, 3650),
+            IntervalDays = normalizedIntervalDays,
+            IntervalUnit = normalizedSchedule.Unit,
+            IntervalValue = normalizedSchedule.Interval,
+            DaysOfWeek = normalizedSchedule.DaysOfWeekMask,
+            DayOfMonth = normalizedSchedule.DayOfMonth,
+            MonthlyPattern = normalizedSchedule.MonthlyPattern,
+            MonthlyOrdinal = normalizedSchedule.MonthlyOrdinal,
+            MonthlyDayType = normalizedSchedule.MonthlyDayType,
             NextRunAt = nextRunAt,
             IsEnabled = request.IsEnabled,
         };
@@ -113,7 +154,7 @@ public sealed class RecurringCardService(
         CancellationToken cancellationToken = default
     )
     {
-        await KanbanAccessHelper.RequireBoardAccessAsync(
+        var (board, _) = await KanbanAccessHelper.RequireBoardAccessAsync(
             dbContext,
             userId,
             boardId,
@@ -139,6 +180,32 @@ public sealed class RecurringCardService(
             cancellationToken
         );
 
+        var normalizedSchedule = NormalizeRuleSchedule(
+            request.Frequency,
+            request.IntervalDays,
+            request.IntervalUnit,
+            request.IntervalValue,
+            request.DaysOfWeek,
+            request.DayOfMonth,
+            request.MonthlyPattern,
+            request.MonthlyOrdinal,
+            request.MonthlyDayType
+        );
+        var normalizedIntervalDays =
+            request.Frequency == RecurrenceFrequency.Custom
+                ? EstimateRuleIntervalDays(normalizedSchedule)
+                : Math.Clamp(request.IntervalDays, 1, 3650);
+        var scheduleChanged =
+            entity.Frequency != request.Frequency
+            || entity.IntervalDays != normalizedIntervalDays
+            || entity.IntervalUnit != normalizedSchedule.Unit
+            || entity.IntervalValue != normalizedSchedule.Interval
+            || entity.DaysOfWeek != normalizedSchedule.DaysOfWeekMask
+            || entity.DayOfMonth != normalizedSchedule.DayOfMonth
+            || entity.MonthlyPattern != normalizedSchedule.MonthlyPattern
+            || entity.MonthlyOrdinal != normalizedSchedule.MonthlyOrdinal
+            || entity.MonthlyDayType != normalizedSchedule.MonthlyDayType;
+
         entity.Name = request.Name.Trim();
         entity.TitlePattern = request.TitlePattern.Trim();
         entity.DescriptionMarkdown = string.IsNullOrWhiteSpace(request.DescriptionMarkdown)
@@ -150,11 +217,39 @@ public sealed class RecurringCardService(
         entity.CardTemplateId = request.CardTemplateId;
         entity.SourceCardId = request.SourceCardId;
         entity.Frequency = request.Frequency;
-        entity.IntervalDays = Math.Clamp(request.IntervalDays, 1, 3650);
+        entity.IntervalDays = normalizedIntervalDays;
+        entity.IntervalUnit = normalizedSchedule.Unit;
+        entity.IntervalValue = normalizedSchedule.Interval;
+        entity.DaysOfWeek = normalizedSchedule.DaysOfWeekMask;
+        entity.DayOfMonth = normalizedSchedule.DayOfMonth;
+        entity.MonthlyPattern = normalizedSchedule.MonthlyPattern;
+        entity.MonthlyOrdinal = normalizedSchedule.MonthlyOrdinal;
+        entity.MonthlyDayType = normalizedSchedule.MonthlyDayType;
         entity.IsEnabled = request.IsEnabled;
         if (request.NextRunAt.HasValue)
         {
             entity.NextRunAt = request.NextRunAt.Value;
+        }
+        else if (scheduleChanged && entity.Frequency != RecurrenceFrequency.OnMoveToDone)
+        {
+            var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                board,
+                cancellationToken
+            );
+            entity.NextRunAt = CalculateNextRunAt(
+                entity.Frequency,
+                entity.IntervalDays,
+                entity.IntervalUnit,
+                entity.IntervalValue,
+                entity.DaysOfWeek,
+                entity.DayOfMonth,
+                entity.MonthlyPattern,
+                entity.MonthlyOrdinal,
+                entity.MonthlyDayType,
+                DateTimeOffset.UtcNow,
+                boardTimeZone
+            );
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -437,7 +532,24 @@ public sealed class RecurringCardService(
         rule.LastRunAt = now;
         if (advanceSchedule && rule.Frequency != RecurrenceFrequency.OnMoveToDone)
         {
-            rule.NextRunAt = CalculateNextRunAt(rule.Frequency, rule.IntervalDays, now);
+            var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
+                dbContext,
+                board,
+                cancellationToken
+            );
+            rule.NextRunAt = CalculateNextRunAt(
+                rule.Frequency,
+                rule.IntervalDays,
+                rule.IntervalUnit,
+                rule.IntervalValue,
+                rule.DaysOfWeek,
+                rule.DayOfMonth,
+                rule.MonthlyPattern,
+                rule.MonthlyOrdinal,
+                rule.MonthlyDayType,
+                now,
+                boardTimeZone
+            );
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -577,20 +689,168 @@ public sealed class RecurringCardService(
         return column.Title;
     }
 
+    internal static CardRecurrenceSchedule NormalizeRuleSchedule(
+        RecurrenceFrequency frequency,
+        int intervalDays,
+        RecurrenceIntervalUnit intervalUnit,
+        int intervalValue,
+        int daysOfWeek,
+        int? dayOfMonth,
+        RecurrenceMonthlyPattern monthlyPattern,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal,
+        RecurrenceMonthlyDayType? monthlyDayType
+    )
+    {
+        if (frequency == RecurrenceFrequency.OnMoveToDone)
+        {
+            return new CardRecurrenceSchedule(RecurrenceIntervalUnit.Days, 1, 0, null);
+        }
+
+        var mappedFrequency = frequency switch
+        {
+            RecurrenceFrequency.Daily => CardRecurrenceFrequency.Daily,
+            RecurrenceFrequency.Weekly => CardRecurrenceFrequency.Weekly,
+            RecurrenceFrequency.Monthly => CardRecurrenceFrequency.Monthly,
+            RecurrenceFrequency.CustomDays => CardRecurrenceFrequency.CustomDays,
+            RecurrenceFrequency.Custom => CardRecurrenceFrequency.Custom,
+            _ => CardRecurrenceFrequency.Weekly,
+        };
+
+        return CardRecurrenceHelper.NormalizeSchedule(
+            mappedFrequency,
+            intervalDays,
+            intervalUnit,
+            intervalValue,
+            daysOfWeek,
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
+        );
+    }
+
+    private static int EstimateRuleIntervalDays(CardRecurrenceSchedule schedule)
+    {
+        var approx = schedule.Unit switch
+        {
+            RecurrenceIntervalUnit.Weeks => (long)schedule.Interval * 7,
+            RecurrenceIntervalUnit.Months => (long)schedule.Interval * 30,
+            RecurrenceIntervalUnit.Years => (long)schedule.Interval * 365,
+            _ => schedule.Interval,
+        };
+        return (int)Math.Clamp(approx, 1, 3650);
+    }
+
     internal static DateTimeOffset CalculateNextRunAt(
         RecurrenceFrequency frequency,
         int intervalDays,
         DateTimeOffset from
     ) =>
-        frequency switch
+        CalculateNextRunAt(
+            frequency,
+            intervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            dayOfMonth: null,
+            RecurrenceMonthlyPattern.DayOfMonth,
+            monthlyOrdinal: null,
+            monthlyDayType: null,
+            from,
+            timeZone: null
+        );
+
+    internal static DateTimeOffset CalculateNextRunAt(
+        RecurrenceFrequency frequency,
+        int intervalDays,
+        int? dayOfMonth,
+        RecurrenceMonthlyPattern monthlyPattern,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal,
+        RecurrenceMonthlyDayType? monthlyDayType,
+        DateTimeOffset from,
+        TimeZoneInfo? timeZone = null
+    ) =>
+        CalculateNextRunAt(
+            frequency,
+            intervalDays,
+            RecurrenceIntervalUnit.Days,
+            1,
+            0,
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType,
+            from,
+            timeZone
+        );
+
+    internal static DateTimeOffset CalculateNextRunAt(
+        RecurrenceFrequency frequency,
+        int intervalDays,
+        RecurrenceIntervalUnit intervalUnit,
+        int intervalValue,
+        int daysOfWeek,
+        int? dayOfMonth,
+        RecurrenceMonthlyPattern monthlyPattern,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal,
+        RecurrenceMonthlyDayType? monthlyDayType,
+        DateTimeOffset from,
+        TimeZoneInfo? timeZone = null
+    )
+    {
+        if (frequency == RecurrenceFrequency.OnMoveToDone)
+        {
+            return from.AddYears(10);
+        }
+
+        var normalizedMask = daysOfWeek & 127;
+        var useCalendarHelper =
+            frequency == RecurrenceFrequency.Custom
+            || (frequency == RecurrenceFrequency.Weekly && normalizedMask != 0)
+            || (
+                frequency == RecurrenceFrequency.Monthly
+                && (dayOfMonth.HasValue || monthlyPattern != RecurrenceMonthlyPattern.DayOfMonth)
+            );
+
+        if (useCalendarHelper)
+        {
+            var mappedFrequency = frequency switch
+            {
+                RecurrenceFrequency.Daily => CardRecurrenceFrequency.Daily,
+                RecurrenceFrequency.Weekly => CardRecurrenceFrequency.Weekly,
+                RecurrenceFrequency.Monthly => CardRecurrenceFrequency.Monthly,
+                RecurrenceFrequency.CustomDays => CardRecurrenceFrequency.CustomDays,
+                RecurrenceFrequency.Custom => CardRecurrenceFrequency.Custom,
+                _ => CardRecurrenceFrequency.Weekly,
+            };
+            return CardRecurrenceHelper
+                .CalculateNextRequeueAt(
+                    mappedFrequency,
+                    intervalDays,
+                    intervalUnit,
+                    intervalValue,
+                    normalizedMask,
+                    dayOfMonth,
+                    from,
+                    explicitAnchor: null,
+                    mode: CardRecurrenceMode.FixedSchedule,
+                    timeZone: timeZone,
+                    monthlyPattern: monthlyPattern,
+                    monthlyOrdinal: monthlyOrdinal,
+                    monthlyDayType: monthlyDayType
+                )!
+                .Value;
+        }
+
+        return frequency switch
         {
             RecurrenceFrequency.Daily => from.AddDays(1),
             RecurrenceFrequency.Weekly => from.AddDays(7),
             RecurrenceFrequency.Monthly => from.AddMonths(1),
             RecurrenceFrequency.CustomDays => from.AddDays(Math.Max(1, intervalDays)),
-            RecurrenceFrequency.OnMoveToDone => from.AddYears(10),
             _ => from.AddDays(7),
         };
+    }
 
     private static IReadOnlyList<T> DeserializeList<T>(string json)
     {
@@ -623,6 +883,13 @@ public sealed class RecurringCardService(
             rule.LastRunAt,
             rule.IsEnabled,
             rule.CreatedAt,
-            rule.ModifiedAt
+            rule.ModifiedAt,
+            rule.DayOfMonth,
+            rule.MonthlyPattern,
+            rule.MonthlyOrdinal,
+            rule.MonthlyDayType,
+            rule.IntervalUnit,
+            rule.IntervalValue,
+            rule.DaysOfWeek
         );
 }

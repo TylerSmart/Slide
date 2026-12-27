@@ -868,6 +868,92 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
         Assert.AreEqual(start2, c2After.StartDate);
     }
 
+    [TestMethod]
+    public async Task MyFocus_ReportsTimeTrackingEnabledPerBoard_AndBulkEditPersistsMonthlyPatterns()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "focustime@example.com", "focustime");
+
+        var timedBoardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Timed Project",
+                KeyPrefix: "TIM",
+                FeatureSettings: BoardFeatureSettingsDto.FullDefault with
+                {
+                    TimeTracking = true,
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, timedBoardResp.StatusCode);
+        var timedBoard = await timedBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(timedBoard);
+
+        var untimedBoardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Chores Project",
+                KeyPrefix: "CHR",
+                FeatureSettings: BoardFeatureSettingsDto.MinimalChores
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, untimedBoardResp.StatusCode);
+        var untimedBoard = await untimedBoardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(untimedBoard);
+
+        var timedCard = await CreateCardAsync(
+            timedBoard.Id,
+            timedBoard.Columns[0].Id,
+            "Timed Task"
+        );
+        var untimedCard = await CreateCardAsync(
+            untimedBoard.Id,
+            untimedBoard.Columns[0].Id,
+            "Untimed Chore"
+        );
+
+        var focus = await _ownerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(focus);
+        var allFocusItems = focus
+            .Overdue.Concat(focus.DueToday)
+            .Concat(focus.Upcoming)
+            .Concat(focus.InProgressAndOther)
+            .ToList();
+
+        Assert.IsTrue(allFocusItems.Single(c => c.CardId == timedCard.Id).TimeTrackingEnabled);
+        Assert.IsFalse(allFocusItems.Single(c => c.CardId == untimedCard.Id).TimeTrackingEnabled);
+
+        // Bulk edit persists monthly OrdinalWeekday recurrence pattern
+        var bulkResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{untimedBoard.Id}/cards/bulk-edit",
+            new BulkEditCardsRequest(
+                [untimedCard.Id],
+                UpdateRecurrence: true,
+                RecurrenceFrequency: CardRecurrenceFrequency.Monthly,
+                RecurrenceIntervalUnit: RecurrenceIntervalUnit.Months,
+                RecurrenceIntervalValue: 1,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: true,
+                RecurrenceMonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinal.First,
+                RecurrenceMonthlyDayType: RecurrenceMonthlyDayType.Sunday
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, bulkResp.StatusCode);
+
+        var reloadedCard = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{untimedBoard.Id}/cards/{untimedCard.Id}"
+        );
+        Assert.IsNotNull(reloadedCard);
+        Assert.AreEqual(
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            reloadedCard.RecurrenceMonthlyPattern
+        );
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.First, reloadedCard.RecurrenceMonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Sunday, reloadedCard.RecurrenceMonthlyDayType);
+    }
+
     private async Task<CardDetailDto> CreateCardAsync(
         Guid boardId,
         Guid columnId,

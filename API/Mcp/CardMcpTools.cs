@@ -199,7 +199,10 @@ public sealed class CardMcpTools(
                     existing.RecurrenceIntervalValue,
                     existing.RecurrenceDaysOfWeek,
                     existing.RecurrenceDayOfMonth,
-                    existing.RecurrenceRequeueImmediately
+                    existing.RecurrenceRequeueImmediately,
+                    existing.RecurrenceMonthlyPattern,
+                    existing.RecurrenceMonthlyOrdinal,
+                    existing.RecurrenceMonthlyDayType
                 ),
                 cancellationToken
             );

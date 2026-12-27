@@ -21,7 +21,14 @@ public sealed record RecurringCardRuleDto(
     DateTimeOffset? LastRunAt,
     bool IsEnabled,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    int? DayOfMonth = null,
+    RecurrenceMonthlyPattern MonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? MonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? MonthlyDayType = null,
+    RecurrenceIntervalUnit IntervalUnit = RecurrenceIntervalUnit.Days,
+    int IntervalValue = 1,
+    int DaysOfWeek = 0
 );
 
 public sealed record CreateRecurringCardRuleRequest(
@@ -36,7 +43,14 @@ public sealed record CreateRecurringCardRuleRequest(
     RecurrenceFrequency Frequency = RecurrenceFrequency.Weekly,
     [Range(1, 3650)] int IntervalDays = 7,
     DateTimeOffset? NextRunAt = null,
-    bool IsEnabled = true
+    bool IsEnabled = true,
+    [Range(1, 31)] int? DayOfMonth = null,
+    RecurrenceMonthlyPattern MonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? MonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? MonthlyDayType = null,
+    RecurrenceIntervalUnit IntervalUnit = RecurrenceIntervalUnit.Days,
+    [Range(1, 3650)] int IntervalValue = 1,
+    [Range(0, 127)] int DaysOfWeek = 0
 );
 
 public sealed record UpdateRecurringCardRuleRequest(
@@ -51,7 +65,14 @@ public sealed record UpdateRecurringCardRuleRequest(
     RecurrenceFrequency Frequency = RecurrenceFrequency.Weekly,
     [Range(1, 3650)] int IntervalDays = 7,
     DateTimeOffset? NextRunAt = null,
-    bool IsEnabled = true
+    bool IsEnabled = true,
+    [Range(1, 31)] int? DayOfMonth = null,
+    RecurrenceMonthlyPattern MonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? MonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? MonthlyDayType = null,
+    RecurrenceIntervalUnit IntervalUnit = RecurrenceIntervalUnit.Days,
+    [Range(1, 3650)] int IntervalValue = 1,
+    [Range(0, 127)] int DaysOfWeek = 0
 );
 
 public sealed record BoardAutomationRuleDto(

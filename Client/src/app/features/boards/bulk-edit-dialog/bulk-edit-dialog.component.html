@@ -492,66 +492,21 @@
           <span class="mixed-badge" data-testid="bulk-field-mixed-recurrence">Mixed</span>
         }
       </div>
-      <div class="field-grid">
-        <mat-form-field appearance="outline" subscriptSizing="dynamic">
-          <mat-label>Cadence</mat-label>
-          <mat-select
-            [ngModel]="recurrenceFrequency()"
-            (ngModelChange)="onRecurrenceFrequencyChange($event)"
-            data-testid="bulk-edit-recurrence-select"
-          >
-            @if (recurrenceAnalysis.isMixed) {
-              <mat-option [value]="mixedSentinel">Mixed schedules (keep existing)</mat-option>
-            }
-            @for (opt of recurrenceOptions; track opt.value) {
-              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
 
-        @if (recurrenceFrequency() === recurrenceFreqConstants.Custom) {
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Every</mat-label>
-            <input
-              matInput
-              type="number"
-              min="1"
-              max="3650"
-              [ngModel]="recurrenceIntervalValue()"
-              (ngModelChange)="onRecurrenceIntervalValueChange($event)"
-            />
-          </mat-form-field>
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Unit</mat-label>
-            <mat-select
-              [ngModel]="recurrenceIntervalUnit()"
-              (ngModelChange)="onRecurrenceIntervalUnitChange($event)"
-            >
-              @for (u of recurrenceUnitOptions; track u.value) {
-                <mat-option [value]="u.value">{{ u.label }}</mat-option>
-              }
-            </mat-select>
-          </mat-form-field>
-        }
+      <app-recurrence-picker
+        [value]="recurrencePickerValue()"
+        [anchorDate]="dueDateAnchor()"
+        [allowMixed]="recurrenceAnalysis.isMixed"
+        [isMixed]="recurrenceFrequency() === mixedSentinel"
+        label="Cadence"
+        selectTestId="bulk-edit-recurrence-select"
+        testIdPrefix="bulk-edit-recurrence"
+        (valueChange)="onRecurrencePickerChange($event)"
+        (mixedSelected)="onRecurrenceMixedSelected()"
+      />
 
-        @if (
-          effectiveRecurrenceUnit() === recurrenceUnitConstants.Months ||
-          effectiveRecurrenceUnit() === recurrenceUnitConstants.Years
-        ) {
-          <mat-form-field appearance="outline" subscriptSizing="dynamic">
-            <mat-label>Day of month (1-31, optional)</mat-label>
-            <input
-              matInput
-              type="number"
-              min="1"
-              max="31"
-              [ngModel]="recurrenceDayOfMonth()"
-              (ngModelChange)="onRecurrenceDayOfMonthChange($event)"
-            />
-          </mat-form-field>
-        }
-
-        @if (isRecurringDraft()) {
+      @if (isRecurringDraft()) {
+        <div class="field-grid">
           <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Requeue timing</mat-label>
             <mat-select
@@ -579,30 +534,8 @@
               </mat-select>
             </mat-form-field>
           }
-        }
-      </div>
-
-      @if (effectiveRecurrenceUnit() === recurrenceUnitConstants.Weeks) {
-        <div class="weekday-picker" role="group" aria-label="Repeat on days of week">
-          <span class="field-caption">Repeat on</span>
-          <div class="weekday-pills">
-            @for (day of recurrenceWeekdays; track day.index) {
-              <button
-                type="button"
-                class="weekday-pill"
-                [class.selected]="isWeekdaySelected(day.bit)"
-                [attr.aria-label]="day.fullLabel"
-                [attr.aria-pressed]="isWeekdaySelected(day.bit)"
-                (click)="toggleWeekday(day.bit)"
-              >
-                {{ day.initial }}
-              </button>
-            }
-          </div>
         </div>
-      }
 
-      @if (isRecurringDraft()) {
         <div class="recurrence-toggles">
           <mat-slide-toggle
             [ngModel]="recurrenceRequeueImmediately()"

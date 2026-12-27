@@ -316,6 +316,190 @@ public sealed class TemplatesAndRecurrenceIntegrationTests
         Assert.AreEqual(HttpStatusCode.NoContent, delBoard.StatusCode);
     }
 
+    [TestMethod]
+    public async Task RecurringCardRules_MonthlyOrdinalWeekdayAndLastDayOfMonth_PersistAndSchedule()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "rec-monthly@example.com", "recmonthly");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Monthly Rules Board", KeyPrefix: "MRB")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var activeCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // Create rule for 1st Sunday of each month
+        var createResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "First Sunday Maintenance",
+                TitlePattern: "House Check {{date}}",
+                DescriptionMarkdown: "Check smoke detectors.",
+                Priority: CardPriority.Medium,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.Monthly,
+                IntervalDays: 30,
+                MonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+                MonthlyOrdinal: RecurrenceMonthlyOrdinal.First,
+                MonthlyDayType: RecurrenceMonthlyDayType.Sunday
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(created);
+        Assert.AreEqual(RecurrenceMonthlyPattern.OrdinalWeekday, created.MonthlyPattern);
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.First, created.MonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Sunday, created.MonthlyDayType);
+        Assert.AreEqual(DayOfWeek.Sunday, created.NextRunAt.UtcDateTime.DayOfWeek);
+        Assert.IsLessThanOrEqualTo(7, created.NextRunAt.UtcDateTime.Day);
+
+        // Update rule to Last day of month and confirm NextRunAt recalculates
+        var updateResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules/{created.Id}",
+            new UpdateRecurringCardRuleRequest(
+                Name: "Month-End Audit",
+                TitlePattern: "Month-End {{date}}",
+                DescriptionMarkdown: "Close books.",
+                Priority: CardPriority.High,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.Monthly,
+                IntervalDays: 30,
+                MonthlyPattern: RecurrenceMonthlyPattern.LastDayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateResp.StatusCode);
+        var updated = await updateResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(updated);
+        Assert.AreEqual(RecurrenceMonthlyPattern.LastDayOfMonth, updated.MonthlyPattern);
+        Assert.IsNull(updated.MonthlyOrdinal);
+        Assert.IsNull(updated.MonthlyDayType);
+        var expectedLastDay = DateTime.DaysInMonth(
+            updated.NextRunAt.UtcDateTime.Year,
+            updated.NextRunAt.UtcDateTime.Month
+        );
+        Assert.AreEqual(expectedLastDay, updated.NextRunAt.UtcDateTime.Day);
+
+        // Run now creates card and preserves rule schedule
+        var runNowResp = await _ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/recurring-rules/{updated.Id}/run-now",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.Created, runNowResp.StatusCode);
+        var spawned = await runNowResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(spawned);
+        Assert.Contains("Month-End ", spawned.Title);
+    }
+
+    [TestMethod]
+    public async Task RecurringCardRules_WeeklyWeekdaysAndCustomSchedules_PersistComputeNextRunAndSpawn()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "rec-custom@example.com", "reccustom");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Custom Rules Board", KeyPrefix: "CRB")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var activeCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // 1. Weekly with Every weekday (Mon-Fri = 62)
+        var weekdayResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "Weekday Standup",
+                TitlePattern: "Standup {{date}}",
+                DescriptionMarkdown: null,
+                Priority: CardPriority.Medium,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.Weekly,
+                IntervalDays: 7,
+                IntervalUnit: RecurrenceIntervalUnit.Weeks,
+                IntervalValue: 1,
+                DaysOfWeek: 62
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, weekdayResp.StatusCode);
+        var weekdayRule = await weekdayResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(weekdayRule);
+        Assert.AreEqual(RecurrenceFrequency.Weekly, weekdayRule.Frequency);
+        Assert.AreEqual(RecurrenceIntervalUnit.Weeks, weekdayRule.IntervalUnit);
+        Assert.AreEqual(1, weekdayRule.IntervalValue);
+        Assert.AreEqual(62, weekdayRule.DaysOfWeek);
+        Assert.AreNotEqual(DayOfWeek.Saturday, weekdayRule.NextRunAt.UtcDateTime.DayOfWeek);
+        Assert.AreNotEqual(DayOfWeek.Sunday, weekdayRule.NextRunAt.UtcDateTime.DayOfWeek);
+
+        // 2. Update to Custom: every 2 weeks on Tue (4) + Thu (16) = 20
+        var biweeklyUpdateResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules/{weekdayRule.Id}",
+            new UpdateRecurringCardRuleRequest(
+                Name: "Biweekly Sync",
+                TitlePattern: "Sync {{date}}",
+                DescriptionMarkdown: null,
+                Priority: CardPriority.High,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.Custom,
+                IntervalDays: 14,
+                IntervalUnit: RecurrenceIntervalUnit.Weeks,
+                IntervalValue: 2,
+                DaysOfWeek: 20
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, biweeklyUpdateResp.StatusCode);
+        var biweeklyRule =
+            await biweeklyUpdateResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(biweeklyRule);
+        Assert.AreEqual(RecurrenceFrequency.Custom, biweeklyRule.Frequency);
+        Assert.AreEqual(RecurrenceIntervalUnit.Weeks, biweeklyRule.IntervalUnit);
+        Assert.AreEqual(2, biweeklyRule.IntervalValue);
+        Assert.AreEqual(20, biweeklyRule.DaysOfWeek);
+        Assert.IsTrue(
+            biweeklyRule.NextRunAt.UtcDateTime.DayOfWeek is DayOfWeek.Tuesday or DayOfWeek.Thursday
+        );
+
+        // 3. Create Custom every 3 months on 2nd Friday and run now
+        var quarterlyResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/recurring-rules",
+            new CreateRecurringCardRuleRequest(
+                Name: "Quarterly Security Audit",
+                TitlePattern: "Quarterly Audit {{date}}",
+                DescriptionMarkdown: "Check access logs.",
+                Priority: CardPriority.Urgent,
+                TargetColumnId: activeCol.Id,
+                Frequency: RecurrenceFrequency.Custom,
+                IntervalDays: 90,
+                MonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+                MonthlyOrdinal: RecurrenceMonthlyOrdinal.Second,
+                MonthlyDayType: RecurrenceMonthlyDayType.Friday,
+                IntervalUnit: RecurrenceIntervalUnit.Months,
+                IntervalValue: 3
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, quarterlyResp.StatusCode);
+        var quarterlyRule = await quarterlyResp.Content.ReadFromJsonAsync<RecurringCardRuleDto>();
+        Assert.IsNotNull(quarterlyRule);
+        Assert.AreEqual(RecurrenceFrequency.Custom, quarterlyRule.Frequency);
+        Assert.AreEqual(RecurrenceIntervalUnit.Months, quarterlyRule.IntervalUnit);
+        Assert.AreEqual(3, quarterlyRule.IntervalValue);
+        Assert.AreEqual(RecurrenceMonthlyPattern.OrdinalWeekday, quarterlyRule.MonthlyPattern);
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.Second, quarterlyRule.MonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Friday, quarterlyRule.MonthlyDayType);
+        Assert.AreEqual(DayOfWeek.Friday, quarterlyRule.NextRunAt.UtcDateTime.DayOfWeek);
+        Assert.IsTrue(quarterlyRule.NextRunAt.UtcDateTime.Day is >= 8 and <= 14);
+
+        var runNowResp = await _ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/recurring-rules/{quarterlyRule.Id}/run-now",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.Created, runNowResp.StatusCode);
+        var spawned = await runNowResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(spawned);
+        Assert.Contains("Quarterly Audit ", spawned.Title);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

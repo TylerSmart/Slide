@@ -404,6 +404,48 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
+    public async Task MyFocus_HidesTimerButtonForProjectsWithoutTimeTrackingEnabled()
+    {
+        await RegisterAndLoginAsync();
+
+        // Project 1: Timing enabled (default)
+        await CreateBoardAsync("Timed Work", "TMD");
+        await QuickAddCardAsync(Page.GetByTestId("kanban-column").First, "Tracked Task");
+
+        // Project 2: Household Chores template (TimeTracking disabled)
+        await Page.GotoAsync($"{ServerUrl}/boards");
+        await Page.GetByTestId("hub-more-menu-btn").ClickAsync();
+        await Page.GetByTestId("new-from-template-btn").ClickAsync();
+        var picker = Page.Locator("app-board-template-picker-dialog");
+        await Expect(picker).ToBeVisibleAsync();
+        await picker.GetByTestId("template-option-household-chores").ClickAsync();
+        await picker.GetByTestId("template-board-title-input").FillAsync("Untimed Chores");
+        await picker.GetByTestId("template-board-prefix-input").FillAsync("UTM");
+        await picker.GetByTestId("create-from-template-submit").ClickAsync();
+        await Expect(picker).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+        await QuickAddCardAsync(Page.GetByTestId("kanban-column").First, "Empty Dishwasher");
+
+        // Open My Focus and verify timer button visibility per project setting
+        await Page.GetByTestId("nav-focus-link").ClickAsync();
+        var focusPage = Page.GetByTestId("my-focus-page");
+        await Expect(focusPage).ToBeVisibleAsync();
+
+        var timedCard = focusPage.Locator(".focus-card-row[data-card-key='TMD-1']");
+        var untimedCard = focusPage.Locator(".focus-card-row[data-card-key='UTM-1']");
+        await Expect(timedCard).ToBeVisibleAsync();
+        await Expect(untimedCard).ToBeVisibleAsync();
+
+        await Expect(timedCard.GetByTestId("focus-start-timer-btn")).ToBeVisibleAsync();
+        await Expect(untimedCard.GetByTestId("focus-start-timer-btn")).ToHaveCountAsync(0);
+        await Expect(untimedCard.GetByTestId("focus-mark-done-btn")).ToBeVisibleAsync();
+
+        await Page.SetViewportSizeAsync(360, 740);
+        await ExpectNoHorizontalOverflowAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
     public async Task UrlStatePersistence_AcrossRefreshAndCardDrawer_PreservesViewsFiltersAndHub()
     {
         await RegisterAndLoginAsync();
@@ -658,7 +700,8 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
         await Page.GetByRole(AriaRole.Option, new() { Name = "Urgent" }).ClickAsync();
         await createDialog.GetByTestId("create-card-recurrence-select").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Weekly" }).ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { NameRegex = new Regex("^Weekly on ") })
+            .ClickAsync();
         await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
         await Expect(createDialog).Not.ToBeVisibleAsync();
 

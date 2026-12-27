@@ -1,5 +1,6 @@
 import { A11yModule } from '@angular/cdk/a11y';
 import { Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -18,6 +19,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { startWith } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
@@ -34,21 +36,26 @@ import {
   ProjectBoardDto,
   RecurrenceIntervalUnit,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPattern,
+  RecurrenceMonthlyPatterns,
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardDetailDto, CardSummaryDto } from '../../../core/models/card.models';
 import { CardService } from '../../../core/services/card/card.service';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
-  CARD_RECURRENCE_OPTIONS,
-  RECURRENCE_UNIT_OPTIONS,
-  RECURRENCE_WEEKDAYS,
   formatRecurrenceCadence,
   formatRecurrencePreviewDetails,
   resolveBoardFeatures,
 } from '../../../core/utils/board-features';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import { RecurrenceRuleValue } from '../../../core/utils/recurrence-presets';
 import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
+import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 export interface CreateCardDialogData {
   readonly board: BoardDetailDto;
@@ -102,6 +109,7 @@ const PRIORITY_OPTIONS: readonly {
     MatSelectModule,
     MatSlideToggleModule,
     MarkdownEditorComponent,
+    RecurrencePickerComponent,
   ],
   templateUrl: './create-card-dialog.component.html',
   styleUrl: './create-card-dialog.component.scss',
@@ -118,12 +126,8 @@ export class CreateCardDialogComponent {
 
   protected readonly features = resolveBoardFeatures(this.data.board);
   protected readonly priorityOptions = PRIORITY_OPTIONS;
-  protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
-  protected readonly recurrenceUnitOptions = RECURRENCE_UNIT_OPTIONS;
-  protected readonly recurrenceWeekdays = RECURRENCE_WEEKDAYS;
   protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
-  protected readonly recurrenceUnitConstants = RecurrenceIntervalUnits;
 
   protected readonly nonDoneColumns: readonly BoardColumnDto[] = [...this.data.board.columns]
     .filter((c) => !c.isArchived && c.stage !== ColumnStages.Done)
@@ -223,37 +227,50 @@ export class CreateCardDialogComponent {
     recurrenceIntervalValue: [1, [Validators.min(1), Validators.max(3650)]],
     recurrenceDaysOfWeek: [0],
     recurrenceDayOfMonth: [null as number | null, [Validators.min(1), Validators.max(31)]],
+    recurrenceMonthlyPattern: [RecurrenceMonthlyPatterns.DayOfMonth as RecurrenceMonthlyPattern],
+    recurrenceMonthlyOrdinal: [RecurrenceMonthlyOrdinals.First as RecurrenceMonthlyOrdinal],
+    recurrenceMonthlyDayType: [RecurrenceMonthlyDayTypes.Sunday as RecurrenceMonthlyDayType],
     recurrenceMode: [CardRecurrenceModes.AfterCompletion as CardRecurrenceMode],
     recurrenceRequeueImmediately: [true],
   });
 
-  protected get effectiveRecurrenceUnit(): RecurrenceIntervalUnit | null {
-    const freq = this.form.controls.recurrenceFrequency.value;
-    switch (freq) {
-      case CardRecurrenceFrequencies.Daily:
-      case CardRecurrenceFrequencies.CustomDays:
-        return RecurrenceIntervalUnits.Days;
-      case CardRecurrenceFrequencies.Weekly:
-      case CardRecurrenceFrequencies.Biweekly:
-        return RecurrenceIntervalUnits.Weeks;
-      case CardRecurrenceFrequencies.Monthly:
-        return RecurrenceIntervalUnits.Months;
-      case CardRecurrenceFrequencies.Yearly:
-        return RecurrenceIntervalUnits.Years;
-      case CardRecurrenceFrequencies.Custom:
-        return this.form.controls.recurrenceIntervalUnit.value;
-      default:
-        return null;
-    }
-  }
+  protected readonly dueDateAnchor = toSignal(
+    this.form.controls.dueDate.valueChanges.pipe(startWith(this.form.controls.dueDate.value)),
+    { initialValue: this.form.controls.dueDate.value },
+  );
+  private readonly formValueSignal = toSignal(
+    this.form.valueChanges.pipe(startWith(this.form.getRawValue())),
+    { initialValue: this.form.getRawValue() },
+  );
 
-  protected isWeekdaySelected(bit: number): boolean {
-    return (this.form.controls.recurrenceDaysOfWeek.value & bit) !== 0;
-  }
+  protected readonly recurrenceValue = computed<RecurrenceRuleValue>(() => {
+    this.formValueSignal();
+    const raw = this.form.getRawValue();
+    return {
+      frequency: raw.recurrenceFrequency,
+      intervalDays: raw.recurrenceIntervalDays,
+      intervalUnit: raw.recurrenceIntervalUnit,
+      intervalValue: raw.recurrenceIntervalValue,
+      daysOfWeek: raw.recurrenceDaysOfWeek,
+      dayOfMonth: raw.recurrenceDayOfMonth,
+      monthlyPattern: raw.recurrenceMonthlyPattern,
+      monthlyOrdinal: raw.recurrenceMonthlyOrdinal,
+      monthlyDayType: raw.recurrenceMonthlyDayType,
+    };
+  });
 
-  protected toggleWeekday(bit: number): void {
-    const current = this.form.controls.recurrenceDaysOfWeek.value;
-    this.form.controls.recurrenceDaysOfWeek.setValue(current ^ bit);
+  protected onRecurrenceChange(next: RecurrenceRuleValue): void {
+    this.form.patchValue({
+      recurrenceFrequency: next.frequency,
+      recurrenceIntervalDays: next.intervalDays,
+      recurrenceIntervalUnit: next.intervalUnit,
+      recurrenceIntervalValue: next.intervalValue,
+      recurrenceDaysOfWeek: next.daysOfWeek,
+      recurrenceDayOfMonth: next.dayOfMonth,
+      recurrenceMonthlyPattern: next.monthlyPattern,
+      recurrenceMonthlyOrdinal: next.monthlyOrdinal ?? RecurrenceMonthlyOrdinals.First,
+      recurrenceMonthlyDayType: next.monthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday,
+    });
   }
 
   protected get isRecurring(): boolean {
@@ -276,6 +293,9 @@ export class CreateCardDialogComponent {
       raw.recurrenceIntervalValue,
       raw.recurrenceDaysOfWeek,
       raw.recurrenceDayOfMonth,
+      raw.recurrenceMonthlyPattern,
+      raw.recurrenceMonthlyOrdinal,
+      raw.recurrenceMonthlyDayType,
     );
   }
 
@@ -288,6 +308,9 @@ export class CreateCardDialogComponent {
       intervalValue: raw.recurrenceIntervalValue,
       daysOfWeekMask: raw.recurrenceDaysOfWeek,
       dayOfMonth: raw.recurrenceDayOfMonth,
+      monthlyPattern: raw.recurrenceMonthlyPattern,
+      monthlyOrdinal: raw.recurrenceMonthlyOrdinal,
+      monthlyDayType: raw.recurrenceMonthlyDayType,
       dueDate: raw.dueDate,
       mode: raw.recurrenceMode,
       requeueImmediately: raw.recurrenceRequeueImmediately,
@@ -383,7 +406,19 @@ export class CreateCardDialogComponent {
               recurrenceIntervalUnit: raw.recurrenceIntervalUnit,
               recurrenceIntervalValue,
               recurrenceDaysOfWeek: raw.recurrenceDaysOfWeek,
-              recurrenceDayOfMonth,
+              recurrenceDayOfMonth:
+                raw.recurrenceMonthlyPattern === RecurrenceMonthlyPatterns.DayOfMonth
+                  ? recurrenceDayOfMonth
+                  : null,
+              recurrenceMonthlyPattern: raw.recurrenceMonthlyPattern,
+              recurrenceMonthlyOrdinal:
+                raw.recurrenceMonthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+                  ? raw.recurrenceMonthlyOrdinal
+                  : null,
+              recurrenceMonthlyDayType:
+                raw.recurrenceMonthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+                  ? raw.recurrenceMonthlyDayType
+                  : null,
               recurrenceMode: raw.recurrenceMode,
               recurrenceRequeueImmediately: raw.recurrenceRequeueImmediately,
             }

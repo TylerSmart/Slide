@@ -3,6 +3,9 @@ import {
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPatterns,
 } from '../models/board.models';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
@@ -74,6 +77,9 @@ describe('board-features utilities', () => {
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.CustomDays, 5)).toBe('Every 5 days');
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Custom, 7, 1, 2, 4, null)).toBe(
       'Every 2 weeks on Tue',
+    );
+    expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Weekly, 7, 1, 1, 62, null)).toBe(
+      'Every weekday (Mon - Fri)',
     );
     expect(formatRecurrenceCadence(CardRecurrenceFrequencies.Monthly, 30, 2, 1, 0, 15)).toBe(
       'Monthly on day 15',
@@ -374,5 +380,148 @@ describe('board-features utilities', () => {
         featureSettings: { ...DEFAULT_BOARD_FEATURES, doneCardRetentionDays: 9999 },
       }),
     ).toBe(3650);
+  });
+
+  it('supports monthly OrdinalWeekday and LastDayOfMonth recurrence labels and dates', () => {
+    // 1st Sunday label and calculation
+    expect(
+      formatRecurrenceCadence(
+        CardRecurrenceFrequencies.Monthly,
+        30,
+        RecurrenceIntervalUnits.Months,
+        1,
+        0,
+        null,
+        RecurrenceMonthlyPatterns.OrdinalWeekday,
+        RecurrenceMonthlyOrdinals.First,
+        RecurrenceMonthlyDayTypes.Sunday,
+      ),
+    ).toBe('Monthly on the 1st Sunday');
+
+    expect(
+      formatRecurrenceCadence(
+        CardRecurrenceFrequencies.Monthly,
+        30,
+        RecurrenceIntervalUnits.Months,
+        1,
+        0,
+        null,
+        RecurrenceMonthlyPatterns.LastDayOfMonth,
+      ),
+    ).toBe('Monthly on the last day');
+
+    expect(
+      formatRecurrenceCadence(
+        CardRecurrenceFrequencies.Custom,
+        60,
+        RecurrenceIntervalUnits.Months,
+        2,
+        0,
+        null,
+        RecurrenceMonthlyPatterns.OrdinalWeekday,
+        RecurrenceMonthlyOrdinals.First,
+        RecurrenceMonthlyDayTypes.Weekday,
+      ),
+    ).toBe('Every 2 months on the 1st weekday');
+
+    // Jan 3, 2027 (1st Sun) -> Feb 7, 2027
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+        dueDate: new Date(2027, 0, 3),
+        referenceDate: new Date(2027, 0, 3),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2027, 1, 7));
+
+    // Same-month upcoming: Jan 1, 2027 -> Jan 3, 2027
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+        dueDate: null,
+        referenceDate: new Date(2027, 0, 1),
+        mode: CardRecurrenceModes.AfterCompletion,
+      }),
+    ).toEqual(new Date(2027, 0, 3));
+
+    // Last day of month: Jan 31, 2027 -> Feb 28, 2027; leap year Jan 31, 2028 -> Feb 29, 2028
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.LastDayOfMonth,
+        dueDate: new Date(2027, 0, 31),
+        referenceDate: new Date(2027, 0, 31),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2027, 1, 28));
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.LastDayOfMonth,
+        dueDate: new Date(2028, 0, 31),
+        referenceDate: new Date(2028, 0, 31),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2028, 1, 29));
+
+    // Every 2 months AfterCompletion does NOT collapse to same month
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Custom,
+        unit: RecurrenceIntervalUnits.Months,
+        intervalValue: 2,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+        dueDate: null,
+        referenceDate: new Date(2027, 0, 1),
+        mode: CardRecurrenceModes.AfterCompletion,
+      }),
+    ).toEqual(new Date(2027, 2, 7));
+
+    // First weekday of May 2027 is Mon May 3 (May 1 is Saturday)
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Weekday,
+        dueDate: new Date(2027, 3, 1),
+        referenceDate: new Date(2027, 3, 1),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2027, 4, 3));
+
+    // First weekend day of Feb 2027 is Sat Feb 6 (Feb 1 is Monday)
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Monthly,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        monthlyDayType: RecurrenceMonthlyDayTypes.WeekendDay,
+        dueDate: new Date(2027, 0, 2),
+        referenceDate: new Date(2027, 0, 2),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2027, 1, 6));
+
+    // Yearly 4th Thursday of Nov: Nov 26, 2026 -> Nov 25, 2027
+    expect(
+      calculateNextRecurrenceDate({
+        frequency: CardRecurrenceFrequencies.Yearly,
+        monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        monthlyOrdinal: RecurrenceMonthlyOrdinals.Fourth,
+        monthlyDayType: RecurrenceMonthlyDayTypes.Thursday,
+        dueDate: new Date(2026, 10, 26),
+        referenceDate: new Date(2026, 10, 26),
+        mode: CardRecurrenceModes.FixedSchedule,
+      }),
+    ).toEqual(new Date(2027, 10, 25));
   });
 });

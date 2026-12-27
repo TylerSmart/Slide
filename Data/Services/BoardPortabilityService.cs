@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using App.Core.Automations;
 using App.Core.Boards;
+using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Ordering;
 using App.Core.Portability;
@@ -579,6 +581,18 @@ public sealed class BoardPortabilityService(
                     ? srcCard.Id
                     : null;
 
+            var normalizedSchedule = RecurringCardService.NormalizeRuleSchedule(
+                rec.Frequency,
+                rec.IntervalDays,
+                rec.IntervalUnit,
+                rec.IntervalValue,
+                rec.DaysOfWeek,
+                rec.DayOfMonth,
+                rec.MonthlyPattern,
+                rec.MonthlyOrdinal,
+                rec.MonthlyDayType
+            );
+
             dbContext.RecurringCardRules.Add(
                 new RecurringCardRule
                 {
@@ -595,6 +609,13 @@ public sealed class BoardPortabilityService(
                     CreatedByUserId = userId,
                     Frequency = rec.Frequency,
                     IntervalDays = Math.Clamp(rec.IntervalDays, 1, 3650),
+                    IntervalUnit = normalizedSchedule.Unit,
+                    IntervalValue = normalizedSchedule.Interval,
+                    DaysOfWeek = normalizedSchedule.DaysOfWeekMask,
+                    DayOfMonth = normalizedSchedule.DayOfMonth,
+                    MonthlyPattern = normalizedSchedule.MonthlyPattern,
+                    MonthlyOrdinal = normalizedSchedule.MonthlyOrdinal,
+                    MonthlyDayType = normalizedSchedule.MonthlyDayType,
                     NextRunAt = rec.NextRunAt,
                     IsEnabled = rec.IsEnabled,
                 }
@@ -1198,7 +1219,14 @@ public sealed class BoardPortabilityService(
                 r.Frequency,
                 r.IntervalDays,
                 r.NextRunAt,
-                r.IsEnabled
+                r.IsEnabled,
+                r.DayOfMonth,
+                r.MonthlyPattern,
+                r.MonthlyOrdinal,
+                r.MonthlyDayType,
+                r.IntervalUnit,
+                r.IntervalValue,
+                r.DaysOfWeek
             ))
             .ToList();
 

@@ -31,6 +31,9 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
             .HasDefaultValue(RecurrenceIntervalUnit.Days);
         builder.Property(c => c.RecurrenceIntervalValue).HasDefaultValue(1);
         builder.Property(c => c.RecurrenceDaysOfWeek).HasDefaultValue(0);
+        builder
+            .Property(c => c.RecurrenceMonthlyPattern)
+            .HasDefaultValue(RecurrenceMonthlyPattern.DayOfMonth);
         builder.Property(c => c.RecurrenceResetChecklists).HasDefaultValue(true);
         builder.Property(c => c.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(c => c.ModifiedBy).IsRequired().HasMaxLength(256);

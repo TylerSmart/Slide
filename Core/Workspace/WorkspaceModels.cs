@@ -48,7 +48,8 @@ public sealed record FocusCardItemDto(
     decimal? StoryPoints,
     bool IsBlocked,
     int TotalTrackedSeconds,
-    bool HasRunningTimer
+    bool HasRunningTimer,
+    bool TimeTrackingEnabled = true
 );
 
 public sealed record MyFocusResponseDto(

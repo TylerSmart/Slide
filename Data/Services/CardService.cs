@@ -589,7 +589,10 @@ public sealed class CardService(
             request.RecurrenceIntervalUnit,
             request.RecurrenceIntervalValue,
             request.RecurrenceDaysOfWeek,
-            request.RecurrenceDayOfMonth
+            request.RecurrenceDayOfMonth,
+            request.RecurrenceMonthlyPattern,
+            request.RecurrenceMonthlyOrdinal,
+            request.RecurrenceMonthlyDayType
         );
         var recurrenceIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
             request.RecurrenceFrequency,
@@ -597,7 +600,10 @@ public sealed class CardService(
             request.RecurrenceIntervalUnit,
             request.RecurrenceIntervalValue,
             request.RecurrenceDaysOfWeek,
-            request.RecurrenceDayOfMonth
+            request.RecurrenceDayOfMonth,
+            request.RecurrenceMonthlyPattern,
+            request.RecurrenceMonthlyOrdinal,
+            request.RecurrenceMonthlyDayType
         );
         var boardTimeZone = await KanbanAccessHelper.ResolveBoardTimeZoneAsync(
             dbContext,
@@ -622,7 +628,10 @@ public sealed class CardService(
                                     now,
                                     explicitAnchor: null,
                                     mode: CardRecurrenceMode.AfterCompletion,
-                                    timeZone: boardTimeZone
+                                    timeZone: boardTimeZone,
+                                    monthlyPattern: recurrenceSchedule.MonthlyPattern,
+                                    monthlyOrdinal: recurrenceSchedule.MonthlyOrdinal,
+                                    monthlyDayType: recurrenceSchedule.MonthlyDayType
                                 )
                                 : null
                         )
@@ -636,7 +645,10 @@ public sealed class CardService(
                             now,
                             request.DueDate,
                             CardRecurrenceMode.FixedSchedule,
-                            boardTimeZone
+                            boardTimeZone,
+                            recurrenceSchedule.MonthlyPattern,
+                            recurrenceSchedule.MonthlyOrdinal,
+                            recurrenceSchedule.MonthlyDayType
                         )
                 );
 
@@ -668,6 +680,9 @@ public sealed class CardService(
             RecurrenceIntervalValue = recurrenceSchedule.Interval,
             RecurrenceDaysOfWeek = recurrenceSchedule.DaysOfWeekMask,
             RecurrenceDayOfMonth = recurrenceSchedule.DayOfMonth,
+            RecurrenceMonthlyPattern = recurrenceSchedule.MonthlyPattern,
+            RecurrenceMonthlyOrdinal = recurrenceSchedule.MonthlyOrdinal,
+            RecurrenceMonthlyDayType = recurrenceSchedule.MonthlyDayType,
             RecurrenceMode = request.RecurrenceMode,
             RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately,
             RecurrenceTargetColumnId = recurrenceTargetColumnId,
@@ -841,6 +856,9 @@ public sealed class CardService(
         var oldRecurrenceIntervalValue = card.RecurrenceIntervalValue;
         var oldRecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek;
         var oldRecurrenceDayOfMonth = card.RecurrenceDayOfMonth;
+        var oldRecurrenceMonthlyPattern = card.RecurrenceMonthlyPattern;
+        var oldRecurrenceMonthlyOrdinal = card.RecurrenceMonthlyOrdinal;
+        var oldRecurrenceMonthlyDayType = card.RecurrenceMonthlyDayType;
         var oldRecurrenceMode = card.RecurrenceMode;
         var oldRecurrenceRequeueImmediately = card.RecurrenceRequeueImmediately;
         var oldRecurrenceTargetColumnId = card.RecurrenceTargetColumnId;
@@ -857,7 +875,10 @@ public sealed class CardService(
             request.RecurrenceIntervalUnit,
             request.RecurrenceIntervalValue,
             request.RecurrenceDaysOfWeek,
-            request.RecurrenceDayOfMonth
+            request.RecurrenceDayOfMonth,
+            request.RecurrenceMonthlyPattern,
+            request.RecurrenceMonthlyOrdinal,
+            request.RecurrenceMonthlyDayType
         );
         var normalizedIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
             request.RecurrenceFrequency,
@@ -865,7 +886,10 @@ public sealed class CardService(
             request.RecurrenceIntervalUnit,
             request.RecurrenceIntervalValue,
             request.RecurrenceDaysOfWeek,
-            request.RecurrenceDayOfMonth
+            request.RecurrenceDayOfMonth,
+            request.RecurrenceMonthlyPattern,
+            request.RecurrenceMonthlyOrdinal,
+            request.RecurrenceMonthlyDayType
         );
         var recurrenceChanged =
             card.RecurrenceFrequency != request.RecurrenceFrequency
@@ -874,6 +898,9 @@ public sealed class CardService(
             || card.RecurrenceIntervalValue != normalizedSchedule.Interval
             || card.RecurrenceDaysOfWeek != normalizedSchedule.DaysOfWeekMask
             || card.RecurrenceDayOfMonth != normalizedSchedule.DayOfMonth
+            || card.RecurrenceMonthlyPattern != normalizedSchedule.MonthlyPattern
+            || card.RecurrenceMonthlyOrdinal != normalizedSchedule.MonthlyOrdinal
+            || card.RecurrenceMonthlyDayType != normalizedSchedule.MonthlyDayType
             || card.RecurrenceMode != request.RecurrenceMode
             || card.RecurrenceRequeueImmediately != request.RecurrenceRequeueImmediately
             || card.RecurrenceTargetColumnId != recurrenceTargetColumnId;
@@ -906,6 +933,9 @@ public sealed class CardService(
         card.RecurrenceIntervalValue = normalizedSchedule.Interval;
         card.RecurrenceDaysOfWeek = normalizedSchedule.DaysOfWeekMask;
         card.RecurrenceDayOfMonth = normalizedSchedule.DayOfMonth;
+        card.RecurrenceMonthlyPattern = normalizedSchedule.MonthlyPattern;
+        card.RecurrenceMonthlyOrdinal = normalizedSchedule.MonthlyOrdinal;
+        card.RecurrenceMonthlyDayType = normalizedSchedule.MonthlyDayType;
         card.RecurrenceMode = request.RecurrenceMode;
         card.RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately;
         card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
@@ -942,7 +972,10 @@ public sealed class CardService(
                                 card.CompletedAt ?? now,
                                 explicitAnchor: null,
                                 mode: CardRecurrenceMode.AfterCompletion,
-                                timeZone: boardTimeZone
+                                timeZone: boardTimeZone,
+                                monthlyPattern: card.RecurrenceMonthlyPattern,
+                                monthlyOrdinal: card.RecurrenceMonthlyOrdinal,
+                                monthlyDayType: card.RecurrenceMonthlyDayType
                             )
                             : null
                     )
@@ -956,7 +989,10 @@ public sealed class CardService(
                         now,
                         card.DueDate,
                         CardRecurrenceMode.FixedSchedule,
-                        boardTimeZone
+                        boardTimeZone,
+                        card.RecurrenceMonthlyPattern,
+                        card.RecurrenceMonthlyOrdinal,
+                        card.RecurrenceMonthlyDayType
                     );
         }
 
@@ -1269,7 +1305,13 @@ public sealed class CardService(
                 card.RecurrenceMode,
                 card.RecurrenceRequeueImmediately,
                 card.RecurrenceTargetColumnId,
-                card.RecurrenceResetChecklists
+                card.RecurrenceResetChecklists,
+                oldRecurrenceMonthlyPattern,
+                oldRecurrenceMonthlyOrdinal,
+                oldRecurrenceMonthlyDayType,
+                card.RecurrenceMonthlyPattern,
+                card.RecurrenceMonthlyOrdinal,
+                card.RecurrenceMonthlyDayType
             ),
             CardActivityChangeFormatter.CreateRecurrenceChange(
                 oldRecurrenceFrequency,
@@ -1291,7 +1333,13 @@ public sealed class CardService(
                 card.RecurrenceMode,
                 card.RecurrenceRequeueImmediately,
                 card.RecurrenceTargetColumnId,
-                card.RecurrenceResetChecklists
+                card.RecurrenceResetChecklists,
+                oldRecurrenceMonthlyPattern,
+                oldRecurrenceMonthlyOrdinal,
+                oldRecurrenceMonthlyDayType,
+                card.RecurrenceMonthlyPattern,
+                card.RecurrenceMonthlyOrdinal,
+                card.RecurrenceMonthlyDayType
             )
         );
 
@@ -3261,7 +3309,10 @@ public sealed class CardService(
                             now,
                             card.DueDate,
                             CardRecurrenceMode.FixedSchedule,
-                            bulkDueTimeZone
+                            bulkDueTimeZone,
+                            card.RecurrenceMonthlyPattern,
+                            card.RecurrenceMonthlyOrdinal,
+                            card.RecurrenceMonthlyDayType
                         );
                     }
 
@@ -3968,7 +4019,10 @@ public sealed class CardService(
                 request.RecurrenceIntervalUnit,
                 request.RecurrenceIntervalValue,
                 request.RecurrenceDaysOfWeek,
-                request.RecurrenceDayOfMonth
+                request.RecurrenceDayOfMonth,
+                request.RecurrenceMonthlyPattern,
+                request.RecurrenceMonthlyOrdinal,
+                request.RecurrenceMonthlyDayType
             );
             normalizedRecurrenceIntervalDays = CardRecurrenceHelper.EstimateIntervalDays(
                 request.RecurrenceFrequency,
@@ -3976,7 +4030,10 @@ public sealed class CardService(
                 request.RecurrenceIntervalUnit,
                 request.RecurrenceIntervalValue,
                 request.RecurrenceDaysOfWeek,
-                request.RecurrenceDayOfMonth
+                request.RecurrenceDayOfMonth,
+                request.RecurrenceMonthlyPattern,
+                request.RecurrenceMonthlyOrdinal,
+                request.RecurrenceMonthlyDayType
             );
         }
 
@@ -4396,6 +4453,9 @@ public sealed class CardService(
                 var oldIntervalValue = card.RecurrenceIntervalValue;
                 var oldDaysOfWeek = card.RecurrenceDaysOfWeek;
                 var oldDayOfMonth = card.RecurrenceDayOfMonth;
+                var oldMonthlyPattern = card.RecurrenceMonthlyPattern;
+                var oldMonthlyOrdinal = card.RecurrenceMonthlyOrdinal;
+                var oldMonthlyDayType = card.RecurrenceMonthlyDayType;
                 var oldMode = card.RecurrenceMode;
                 var oldImmediate = card.RecurrenceRequeueImmediately;
                 var oldTargetColId = card.RecurrenceTargetColumnId;
@@ -4407,6 +4467,9 @@ public sealed class CardService(
                 card.RecurrenceIntervalValue = normalizedRecurrenceSchedule.Interval;
                 card.RecurrenceDaysOfWeek = normalizedRecurrenceSchedule.DaysOfWeekMask;
                 card.RecurrenceDayOfMonth = normalizedRecurrenceSchedule.DayOfMonth;
+                card.RecurrenceMonthlyPattern = normalizedRecurrenceSchedule.MonthlyPattern;
+                card.RecurrenceMonthlyOrdinal = normalizedRecurrenceSchedule.MonthlyOrdinal;
+                card.RecurrenceMonthlyDayType = normalizedRecurrenceSchedule.MonthlyDayType;
                 card.RecurrenceMode = request.RecurrenceMode;
                 card.RecurrenceRequeueImmediately = request.RecurrenceRequeueImmediately;
                 card.RecurrenceTargetColumnId = recurrenceTargetColumnId;
@@ -4419,6 +4482,9 @@ public sealed class CardService(
                     || oldIntervalValue != card.RecurrenceIntervalValue
                     || oldDaysOfWeek != card.RecurrenceDaysOfWeek
                     || oldDayOfMonth != card.RecurrenceDayOfMonth
+                    || oldMonthlyPattern != card.RecurrenceMonthlyPattern
+                    || oldMonthlyOrdinal != card.RecurrenceMonthlyOrdinal
+                    || oldMonthlyDayType != card.RecurrenceMonthlyDayType
                     || oldMode != card.RecurrenceMode
                     || oldImmediate != card.RecurrenceRequeueImmediately
                     || oldTargetColId != card.RecurrenceTargetColumnId;
@@ -4454,7 +4520,10 @@ public sealed class CardService(
                                         card.CompletedAt ?? now,
                                         explicitAnchor: null,
                                         mode: CardRecurrenceMode.AfterCompletion,
-                                        timeZone: bulkEditTimeZone
+                                        timeZone: bulkEditTimeZone,
+                                        monthlyPattern: card.RecurrenceMonthlyPattern,
+                                        monthlyOrdinal: card.RecurrenceMonthlyOrdinal,
+                                        monthlyDayType: card.RecurrenceMonthlyDayType
                                     )
                                     : null
                             )
@@ -4468,7 +4537,10 @@ public sealed class CardService(
                                 now,
                                 card.DueDate,
                                 CardRecurrenceMode.FixedSchedule,
-                                bulkEditTimeZone
+                                bulkEditTimeZone,
+                                card.RecurrenceMonthlyPattern,
+                                card.RecurrenceMonthlyOrdinal,
+                                card.RecurrenceMonthlyDayType
                             );
                 }
 
@@ -4493,7 +4565,13 @@ public sealed class CardService(
                         card.RecurrenceMode,
                         card.RecurrenceRequeueImmediately,
                         card.RecurrenceTargetColumnId,
-                        card.RecurrenceResetChecklists
+                        card.RecurrenceResetChecklists,
+                        oldMonthlyPattern,
+                        oldMonthlyOrdinal,
+                        oldMonthlyDayType,
+                        card.RecurrenceMonthlyPattern,
+                        card.RecurrenceMonthlyOrdinal,
+                        card.RecurrenceMonthlyDayType
                     ),
                     CardActivityChangeFormatter.CreateRecurrenceChange(
                         oldFreq,
@@ -4515,7 +4593,13 @@ public sealed class CardService(
                         card.RecurrenceMode,
                         card.RecurrenceRequeueImmediately,
                         card.RecurrenceTargetColumnId,
-                        card.RecurrenceResetChecklists
+                        card.RecurrenceResetChecklists,
+                        oldMonthlyPattern,
+                        oldMonthlyOrdinal,
+                        oldMonthlyDayType,
+                        card.RecurrenceMonthlyPattern,
+                        card.RecurrenceMonthlyOrdinal,
+                        card.RecurrenceMonthlyDayType
                     )
                 );
             }
@@ -4542,7 +4626,10 @@ public sealed class CardService(
                     now,
                     card.DueDate,
                     CardRecurrenceMode.FixedSchedule,
-                    bulkEditDueTimeZone
+                    bulkEditDueTimeZone,
+                    card.RecurrenceMonthlyPattern,
+                    card.RecurrenceMonthlyOrdinal,
+                    card.RecurrenceMonthlyDayType
                 );
             }
 
@@ -4848,7 +4935,10 @@ public sealed class CardService(
                                         card.RecurrenceDayOfMonth,
                                         card.NextRequeueAt ?? now,
                                         now,
-                                        boardTimeZone
+                                        boardTimeZone,
+                                        card.RecurrenceMonthlyPattern,
+                                        card.RecurrenceMonthlyOrdinal,
+                                        card.RecurrenceMonthlyDayType
                                     )
                                     : null;
                             await dbContext.SaveChangesAsync(cancellationToken);
@@ -4880,7 +4970,10 @@ public sealed class CardService(
                                     card.RecurrenceDayOfMonth,
                                     card.NextRequeueAt ?? now,
                                     now,
-                                    boardTimeZone
+                                    boardTimeZone,
+                                    card.RecurrenceMonthlyPattern,
+                                    card.RecurrenceMonthlyOrdinal,
+                                    card.RecurrenceMonthlyDayType
                                 )
                                 : null;
                         await dbContext.SaveChangesAsync(cancellationToken);
@@ -4944,7 +5037,10 @@ public sealed class CardService(
                         card.RecurrenceDayOfMonth,
                         card.NextRequeueAt ?? card.DueDate ?? now,
                         now,
-                        boardTimeZone
+                        boardTimeZone,
+                        card.RecurrenceMonthlyPattern,
+                        card.RecurrenceMonthlyOrdinal,
+                        card.RecurrenceMonthlyDayType
                     )
                     : card.NextRequeueAt;
         }
@@ -4962,7 +5058,10 @@ public sealed class CardService(
                     now,
                     card.RecurrenceMode,
                     card.DueDate,
-                    boardTimeZone
+                    boardTimeZone,
+                    card.RecurrenceMonthlyPattern,
+                    card.RecurrenceMonthlyOrdinal,
+                    card.RecurrenceMonthlyDayType
                 )
                 : CardRecurrenceHelper.CalculateRequeuedDueDate(now, boardTimeZone);
 
@@ -4993,6 +5092,9 @@ public sealed class CardService(
             RecurrenceIntervalValue = card.RecurrenceIntervalValue,
             RecurrenceDaysOfWeek = card.RecurrenceDaysOfWeek,
             RecurrenceDayOfMonth = card.RecurrenceDayOfMonth,
+            RecurrenceMonthlyPattern = card.RecurrenceMonthlyPattern,
+            RecurrenceMonthlyOrdinal = card.RecurrenceMonthlyOrdinal,
+            RecurrenceMonthlyDayType = card.RecurrenceMonthlyDayType,
             RecurrenceMode = card.RecurrenceMode,
             RecurrenceRequeueImmediately = card.RecurrenceRequeueImmediately,
             RecurrenceTargetColumnId = card.RecurrenceTargetColumnId,
@@ -5065,7 +5167,10 @@ public sealed class CardService(
             card.RecurrenceIntervalUnit,
             card.RecurrenceIntervalValue,
             card.RecurrenceDaysOfWeek,
-            card.RecurrenceDayOfMonth
+            card.RecurrenceDayOfMonth,
+            card.RecurrenceMonthlyPattern,
+            card.RecurrenceMonthlyOrdinal,
+            card.RecurrenceMonthlyDayType
         );
         var originalSummary = isAutomatic
             ? $"Auto-requeued {card.CardKey} -> created {newCard.CardKey} in {targetColumn.Title} ({cadence})"
@@ -5242,7 +5347,10 @@ public sealed class CardService(
                     now,
                     explicitAnchor: null,
                     mode: CardRecurrenceMode.AfterCompletion,
-                    timeZone: timeZone
+                    timeZone: timeZone,
+                    monthlyPattern: card.RecurrenceMonthlyPattern,
+                    monthlyOrdinal: card.RecurrenceMonthlyOrdinal,
+                    monthlyDayType: card.RecurrenceMonthlyDayType
                 );
             }
             else if (!card.NextRequeueAt.HasValue || card.NextRequeueAt.Value <= now)
@@ -5256,7 +5364,10 @@ public sealed class CardService(
                     card.RecurrenceDayOfMonth,
                     card.NextRequeueAt ?? card.DueDate ?? now,
                     now,
-                    timeZone
+                    timeZone,
+                    card.RecurrenceMonthlyPattern,
+                    card.RecurrenceMonthlyOrdinal,
+                    card.RecurrenceMonthlyDayType
                 );
             }
         }
@@ -5278,7 +5389,10 @@ public sealed class CardService(
                     now,
                     card.DueDate,
                     CardRecurrenceMode.FixedSchedule,
-                    timeZone
+                    timeZone,
+                    card.RecurrenceMonthlyPattern,
+                    card.RecurrenceMonthlyOrdinal,
+                    card.RecurrenceMonthlyDayType
                 );
             }
         }

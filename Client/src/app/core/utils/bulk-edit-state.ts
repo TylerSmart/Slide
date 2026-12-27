@@ -8,6 +8,12 @@ import {
   CustomFieldTypes,
   RecurrenceIntervalUnit,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPattern,
+  RecurrenceMonthlyPatterns,
 } from '../models/board.models';
 import { CardSummaryDto } from '../models/card.models';
 
@@ -39,6 +45,9 @@ export interface NormalizedBulkRecurrence {
   readonly intervalValue: number;
   readonly daysOfWeek: number;
   readonly dayOfMonth: number | null;
+  readonly monthlyPattern: RecurrenceMonthlyPattern;
+  readonly monthlyOrdinal: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType: RecurrenceMonthlyDayType | null;
   readonly mode: CardRecurrenceMode;
   readonly requeueImmediately: boolean;
   readonly targetColumnId: string | null;
@@ -150,13 +159,31 @@ export function normalizeCardRecurrence(card: CardSummaryDto): NormalizedBulkRec
       intervalUnit === RecurrenceIntervalUnits.Weeks)
       ? (card.recurrenceDaysOfWeek ?? 0) & 127
       : 0;
-  const dayOfMonth =
+  const isMonthlyOrYearly =
     frequency === CardRecurrenceFrequencies.Monthly ||
     frequency === CardRecurrenceFrequencies.Yearly ||
     (frequency === CardRecurrenceFrequencies.Custom &&
       (intervalUnit === RecurrenceIntervalUnits.Months ||
-        intervalUnit === RecurrenceIntervalUnits.Years))
+        intervalUnit === RecurrenceIntervalUnits.Years));
+  const rawMonthlyPattern = isMonthlyOrYearly
+    ? (card.recurrenceMonthlyPattern ?? RecurrenceMonthlyPatterns.DayOfMonth)
+    : RecurrenceMonthlyPatterns.DayOfMonth;
+  const monthlyPattern =
+    rawMonthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday ||
+    rawMonthlyPattern === RecurrenceMonthlyPatterns.LastDayOfMonth
+      ? rawMonthlyPattern
+      : RecurrenceMonthlyPatterns.DayOfMonth;
+  const dayOfMonth =
+    isMonthlyOrYearly && monthlyPattern === RecurrenceMonthlyPatterns.DayOfMonth
       ? (card.recurrenceDayOfMonth ?? null)
+      : null;
+  const monthlyOrdinal =
+    isMonthlyOrYearly && monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+      ? (card.recurrenceMonthlyOrdinal ?? RecurrenceMonthlyOrdinals.First)
+      : null;
+  const monthlyDayType =
+    isMonthlyOrYearly && monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday
+      ? (card.recurrenceMonthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday)
       : null;
 
   if (frequency === CardRecurrenceFrequencies.None) {
@@ -167,6 +194,9 @@ export function normalizeCardRecurrence(card: CardSummaryDto): NormalizedBulkRec
       intervalValue: 1,
       daysOfWeek: 0,
       dayOfMonth: null,
+      monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+      monthlyOrdinal: null,
+      monthlyDayType: null,
       mode: CardRecurrenceModes.AfterCompletion,
       requeueImmediately: true,
       targetColumnId: null,
@@ -181,6 +211,9 @@ export function normalizeCardRecurrence(card: CardSummaryDto): NormalizedBulkRec
     intervalValue,
     daysOfWeek,
     dayOfMonth,
+    monthlyPattern,
+    monthlyOrdinal,
+    monthlyDayType,
     mode: card.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
     requeueImmediately: card.recurrenceRequeueImmediately ?? false,
     targetColumnId: card.recurrenceTargetColumnId ?? null,
@@ -195,6 +228,9 @@ function recurrencesEqual(a: NormalizedBulkRecurrence, b: NormalizedBulkRecurren
     a.intervalValue === b.intervalValue &&
     a.daysOfWeek === b.daysOfWeek &&
     a.dayOfMonth === b.dayOfMonth &&
+    a.monthlyPattern === b.monthlyPattern &&
+    a.monthlyOrdinal === b.monthlyOrdinal &&
+    a.monthlyDayType === b.monthlyDayType &&
     a.mode === b.mode &&
     a.requeueImmediately === b.requeueImmediately &&
     a.targetColumnId === b.targetColumnId &&

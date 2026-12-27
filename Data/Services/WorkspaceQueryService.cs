@@ -171,13 +171,16 @@ public sealed class WorkspaceQueryService(
             return new MyFocusResponseDto([], [], [], [], activeTimer);
         }
 
-        var includeUnassignedBoardIds = memberships
-            .Where(m =>
-                BoardFeatureSettingsSerializer
-                    .Deserialize(m.FeatureSettingsJson)
-                    .IncludeUnassignedInFocus
-            )
-            .Select(m => m.BoardId)
+        var boardFeaturesById = memberships
+            .GroupBy(m => m.BoardId)
+            .ToDictionary(
+                g => g.Key,
+                g => BoardFeatureSettingsSerializer.Deserialize(g.First().FeatureSettingsJson)
+            );
+
+        var includeUnassignedBoardIds = boardFeaturesById
+            .Where(kv => kv.Value.IncludeUnassignedInFocus)
+            .Select(kv => kv.Key)
             .ToHashSet();
 
         var doneColumns = await dbContext
@@ -254,7 +257,9 @@ public sealed class WorkspaceQueryService(
                 card.StoryPoints,
                 isBlocked,
                 totalTracked,
-                hasRunningTimer
+                hasRunningTimer,
+                TimeTrackingEnabled: boardFeaturesById.GetValueOrDefault(card.BoardId)?.TimeTracking
+                    ?? true
             );
 
             if (card.DueDate.HasValue)

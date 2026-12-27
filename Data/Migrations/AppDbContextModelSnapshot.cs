@@ -800,6 +800,17 @@ namespace App.Data.Migrations
                         .HasColumnType("int")
                         .HasDefaultValue(0);
 
+                    b.Property<int?>("RecurrenceMonthlyDayType")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("RecurrenceMonthlyOrdinal")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecurrenceMonthlyPattern")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<bool>("RecurrenceRequeueImmediately")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bit")
@@ -1924,6 +1935,14 @@ namespace App.Data.Migrations
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int?>("DayOfMonth")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DaysOfWeek")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("DescriptionMarkdown")
                         .HasMaxLength(20000)
                         .HasColumnType("nvarchar(max)");
@@ -1933,6 +1952,16 @@ namespace App.Data.Migrations
 
                     b.Property<int>("IntervalDays")
                         .HasColumnType("int");
+
+                    b.Property<int>("IntervalUnit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<int>("IntervalValue")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1);
 
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("bit");
@@ -1947,6 +1976,17 @@ namespace App.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("MonthlyDayType")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("MonthlyOrdinal")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MonthlyPattern")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("Name")
                         .IsRequired()

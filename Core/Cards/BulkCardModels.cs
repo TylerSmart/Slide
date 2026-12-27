@@ -58,5 +58,8 @@ public sealed record BulkEditCardsRequest(
     bool RecurrenceRequeueImmediately = false,
     Guid? RecurrenceTargetColumnId = null,
     bool RecurrenceResetChecklists = true,
-    IReadOnlyList<SetCardCustomFieldValueItem>? CustomFieldUpdates = null
+    IReadOnlyList<SetCardCustomFieldValueItem>? CustomFieldUpdates = null,
+    RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
 );

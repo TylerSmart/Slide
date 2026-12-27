@@ -7,6 +7,9 @@ import type {
   CardRecurrenceMode,
   ColumnStage,
   RecurrenceIntervalUnit,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyPattern,
 } from './board.models';
 
 export interface CardAssigneeDto {
@@ -208,6 +211,9 @@ export interface BulkEditCardsRequest {
   readonly recurrenceIntervalValue?: number;
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMonthlyPattern?: RecurrenceMonthlyPattern;
+  readonly recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
@@ -276,6 +282,9 @@ export interface CardSummaryDto {
   readonly recurrenceIntervalValue?: number;
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMonthlyPattern?: RecurrenceMonthlyPattern;
+  readonly recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
@@ -338,6 +347,9 @@ export interface CardDetailDto {
   readonly recurrenceIntervalValue?: number;
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMonthlyPattern?: RecurrenceMonthlyPattern;
+  readonly recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
@@ -371,6 +383,9 @@ export interface CreateCardRequest {
   readonly recurrenceIntervalValue?: number;
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMonthlyPattern?: RecurrenceMonthlyPattern;
+  readonly recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;
@@ -397,6 +412,9 @@ export interface UpdateCardRequest {
   readonly recurrenceIntervalValue?: number;
   readonly recurrenceDaysOfWeek?: number;
   readonly recurrenceDayOfMonth?: number | null;
+  readonly recurrenceMonthlyPattern?: RecurrenceMonthlyPattern;
+  readonly recurrenceMonthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly recurrenceMonthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly recurrenceMode?: CardRecurrenceMode;
   readonly recurrenceRequeueImmediately?: boolean;
   readonly recurrenceTargetColumnId?: string | null;

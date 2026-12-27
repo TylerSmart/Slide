@@ -1008,6 +1008,130 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         Assert.AreEqual(TimeSpan.Zero, nyLocal.TimeOfDay);
     }
 
+    [TestMethod]
+    public async Task CardRecurrence_MonthlyOrdinalWeekdayAndLastDayOfMonth_AdvanceCorrectly()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "monthly-pat@example.com", "monthlypat");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Monthly Chores", KeyPrefix: "MTH")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        // 1. 1st Sunday of the month (Jan 3, 2027 -> Feb 7, 2027)
+        var janFirstSunday = new DateTimeOffset(2027, 1, 3, 12, 0, 0, TimeSpan.Zero);
+        var createFirstSunResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Replace HVAC filter",
+                DueDate: janFirstSunday,
+                RecurrenceFrequency: CardRecurrenceFrequency.Monthly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: true,
+                RecurrenceMonthlyPattern: RecurrenceMonthlyPattern.OrdinalWeekday,
+                RecurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinal.First,
+                RecurrenceMonthlyDayType: RecurrenceMonthlyDayType.Sunday
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createFirstSunResp.StatusCode);
+        var firstSunCard = await createFirstSunResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(firstSunCard);
+        Assert.AreEqual(
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            firstSunCard.RecurrenceMonthlyPattern
+        );
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.First, firstSunCard.RecurrenceMonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Sunday, firstSunCard.RecurrenceMonthlyDayType);
+
+        var moveSunResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{firstSunCard.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveSunResp.StatusCode);
+
+        var boardAfterSun = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(boardAfterSun);
+        var nextSunCard = boardAfterSun.Cards.Single(c => c.Id != firstSunCard.Id);
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 7),
+            DateOnly.FromDateTime(nextSunCard.DueDate!.Value.UtcDateTime)
+        );
+        Assert.AreEqual(
+            RecurrenceMonthlyPattern.OrdinalWeekday,
+            nextSunCard.RecurrenceMonthlyPattern
+        );
+        Assert.AreEqual(RecurrenceMonthlyOrdinal.First, nextSunCard.RecurrenceMonthlyOrdinal);
+        Assert.AreEqual(RecurrenceMonthlyDayType.Sunday, nextSunCard.RecurrenceMonthlyDayType);
+
+        // 2. Last day of the month (Jan 31, 2027 -> Feb 28, 2027 -> Mar 31, 2027)
+        var janLastDay = new DateTimeOffset(2027, 1, 31, 12, 0, 0, TimeSpan.Zero);
+        var createLastDayResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                ColumnId: todoCol.Id,
+                Title: "Month-end budget review",
+                DueDate: janLastDay,
+                RecurrenceFrequency: CardRecurrenceFrequency.Monthly,
+                RecurrenceMode: CardRecurrenceMode.FixedSchedule,
+                RecurrenceRequeueImmediately: true,
+                RecurrenceMonthlyPattern: RecurrenceMonthlyPattern.LastDayOfMonth
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createLastDayResp.StatusCode);
+        var lastDayCard = await createLastDayResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(lastDayCard);
+        Assert.AreEqual(
+            RecurrenceMonthlyPattern.LastDayOfMonth,
+            lastDayCard.RecurrenceMonthlyPattern
+        );
+
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{lastDayCard.Id}/move",
+                new MoveCardRequest(doneCol.Id)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var boardAfterFeb = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(boardAfterFeb);
+        var febCard = boardAfterFeb.Cards.Single(c =>
+            c.Title == "Month-end budget review" && c.Id != lastDayCard.Id
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 2, 28),
+            DateOnly.FromDateTime(febCard.DueDate!.Value.UtcDateTime)
+        );
+
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{febCard.Id}/move",
+                new MoveCardRequest(doneCol.Id)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var boardAfterMar = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{board.Id}"
+        );
+        Assert.IsNotNull(boardAfterMar);
+        var marCard = boardAfterMar.Cards.Single(c =>
+            c.Title == "Month-end budget review" && c.Id != lastDayCard.Id && c.Id != febCard.Id
+        );
+        Assert.AreEqual(
+            new DateOnly(2027, 3, 31),
+            DateOnly.FromDateTime(marCard.DueDate!.Value.UtcDateTime)
+        );
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

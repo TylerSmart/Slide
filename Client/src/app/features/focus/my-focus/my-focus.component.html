@@ -101,7 +101,7 @@
                       @if (item.dueDate) {
                         <span>Due {{ item.dueDate | date: 'MMM d, y' }}</span>
                       }
-                      @if (item.totalTrackedSeconds > 0) {
+                      @if (item.timeTrackingEnabled && item.totalTrackedSeconds > 0) {
                         <span>Tracked: {{ formatDuration(item.totalTrackedSeconds) }}</span>
                       }
                     </div>
@@ -119,7 +119,7 @@
                         <mat-icon>stop</mat-icon>
                         <span>Stop</span>
                       </button>
-                    } @else {
+                    } @else if (item.timeTrackingEnabled) {
                       <button
                         mat-stroked-button
                         type="button"

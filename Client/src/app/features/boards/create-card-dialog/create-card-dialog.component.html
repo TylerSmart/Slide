@@ -317,118 +317,14 @@
 
       @if (features.recurrence) {
         <div class="recurrence-block" data-testid="create-card-recurrence-block">
-          <div class="recurrence-row">
-            <mat-form-field
-              appearance="outline"
-              class="compact-mat-field recurrence-field"
-              subscriptSizing="dynamic"
-            >
-              <mat-label>Repeat</mat-label>
-              <mat-select
-                formControlName="recurrenceFrequency"
-                data-testid="create-card-recurrence-select"
-              >
-                @for (opt of recurrenceOptions; track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-
-            @if (form.controls.recurrenceFrequency.value === recurrenceFreqConstants.Custom) {
-              <mat-form-field
-                appearance="outline"
-                class="compact-mat-field interval-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-label>Every</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  min="1"
-                  max="3650"
-                  formControlName="recurrenceIntervalValue"
-                  data-testid="create-card-interval-value-input"
-                />
-              </mat-form-field>
-              <mat-form-field
-                appearance="outline"
-                class="compact-mat-field unit-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-label>Unit</mat-label>
-                <mat-select
-                  formControlName="recurrenceIntervalUnit"
-                  data-testid="create-card-interval-unit-select"
-                >
-                  @for (u of recurrenceUnitOptions; track u.value) {
-                    <mat-option [value]="u.value">{{ u.label }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            } @else if (
-              form.controls.recurrenceFrequency.value === recurrenceFreqConstants.CustomDays
-            ) {
-              <mat-form-field
-                appearance="outline"
-                class="compact-mat-field interval-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-label>Every N days</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  min="1"
-                  max="3650"
-                  formControlName="recurrenceIntervalDays"
-                  data-testid="create-card-interval-input"
-                />
-              </mat-form-field>
-            }
-          </div>
-
-          @if (effectiveRecurrenceUnit === recurrenceUnitConstants.Weeks) {
-            <div class="weekday-picker" role="group" aria-label="Repeat on days of week">
-              <span class="recurrence-sub-label">Repeat on</span>
-              <div class="weekday-pills">
-                @for (day of recurrenceWeekdays; track day.index) {
-                  <button
-                    type="button"
-                    class="weekday-pill"
-                    [class.selected]="isWeekdaySelected(day.bit)"
-                    [attr.aria-label]="day.fullLabel"
-                    [attr.aria-pressed]="isWeekdaySelected(day.bit)"
-                    [attr.data-testid]="'recurrence-weekday-' + day.index"
-                    (click)="toggleWeekday(day.bit)"
-                  >
-                    {{ day.initial }}
-                  </button>
-                }
-              </div>
-            </div>
-          }
-
-          @if (
-            effectiveRecurrenceUnit === recurrenceUnitConstants.Months ||
-            effectiveRecurrenceUnit === recurrenceUnitConstants.Years
-          ) {
-            <div class="recurrence-row">
-              <mat-form-field
-                appearance="outline"
-                class="compact-mat-field dom-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-label>Day of month (1-31, optional)</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  min="1"
-                  max="31"
-                  formControlName="recurrenceDayOfMonth"
-                  data-testid="recurrence-day-of-month-input"
-                />
-              </mat-form-field>
-            </div>
-          }
+          <app-recurrence-picker
+            [value]="recurrenceValue()"
+            [anchorDate]="dueDateAnchor()"
+            [compact]="true"
+            selectTestId="create-card-recurrence-select"
+            testIdPrefix="recurrence"
+            (valueChange)="onRecurrenceChange($event)"
+          />
 
           @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
             <div class="recurrence-row">

@@ -7,6 +7,7 @@ public enum RecurrenceFrequency
     Monthly = 2,
     CustomDays = 3,
     OnMoveToDone = 4,
+    Custom = 5,
 }
 
 public enum AutomationTriggerType

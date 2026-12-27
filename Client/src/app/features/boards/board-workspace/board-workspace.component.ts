@@ -1943,6 +1943,9 @@ export class BoardWorkspaceComponent implements OnInit {
       card.recurrenceIntervalValue,
       card.recurrenceDaysOfWeek,
       card.recurrenceDayOfMonth,
+      card.recurrenceMonthlyPattern,
+      card.recurrenceMonthlyOrdinal,
+      card.recurrenceMonthlyDayType,
     );
     if (!this.cardIsInDoneStage(card)) {
       return cadence;
@@ -1962,6 +1965,9 @@ export class BoardWorkspaceComponent implements OnInit {
       card.recurrenceIntervalValue,
       card.recurrenceDaysOfWeek,
       card.recurrenceDayOfMonth,
+      card.recurrenceMonthlyPattern,
+      card.recurrenceMonthlyOrdinal,
+      card.recurrenceMonthlyDayType,
     );
     if (!cadence) {
       return '';
@@ -4129,6 +4135,9 @@ export class BoardWorkspaceComponent implements OnInit {
       recurrenceIntervalValue: detail.recurrenceIntervalValue ?? 1,
       recurrenceDaysOfWeek: detail.recurrenceDaysOfWeek ?? 0,
       recurrenceDayOfMonth: detail.recurrenceDayOfMonth ?? null,
+      recurrenceMonthlyPattern: detail.recurrenceMonthlyPattern ?? 0,
+      recurrenceMonthlyOrdinal: detail.recurrenceMonthlyOrdinal ?? null,
+      recurrenceMonthlyDayType: detail.recurrenceMonthlyDayType ?? null,
       recurrenceMode: detail.recurrenceMode ?? CardRecurrenceModes.AfterCompletion,
       recurrenceRequeueImmediately: detail.recurrenceRequeueImmediately ?? false,
       recurrenceTargetColumnId: detail.recurrenceTargetColumnId ?? null,

@@ -33,6 +33,12 @@ import {
   CustomFieldTypes,
   RecurrenceIntervalUnit,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPattern,
+  RecurrenceMonthlyPatterns,
 } from '../../../core/models/board.models';
 import {
   BulkEditCardsRequest,
@@ -42,9 +48,6 @@ import {
 import { CardService } from '../../../core/services/card/card.service';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
-  CARD_RECURRENCE_OPTIONS,
-  RECURRENCE_UNIT_OPTIONS,
-  RECURRENCE_WEEKDAYS,
   formatRecurrenceCadence,
   formatRecurrencePreviewDetails,
   resolveBoardFeatures,
@@ -62,6 +65,8 @@ import {
   analyzeTriStateCollection,
 } from '../../../core/utils/bulk-edit-state';
 import { compareOrdinal } from '../../../core/utils/ordinal';
+import { RecurrenceRuleValue } from '../../../core/utils/recurrence-presets';
+import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 export interface BulkEditDialogData {
   readonly board: BoardDetailDto;
@@ -122,6 +127,7 @@ interface CustomFieldBulkState {
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    RecurrencePickerComponent,
   ],
   templateUrl: './bulk-edit-dialog.component.html',
   styleUrl: './bulk-edit-dialog.component.scss',
@@ -136,12 +142,8 @@ export class BulkEditDialogComponent {
   protected readonly mixedSentinel = BULK_MIXED_SENTINEL;
   protected readonly coverColors = COVER_COLORS;
   protected readonly priorityOptions = PRIORITY_OPTIONS;
-  protected readonly recurrenceOptions = CARD_RECURRENCE_OPTIONS;
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
-  protected readonly recurrenceUnitOptions = RECURRENCE_UNIT_OPTIONS;
-  protected readonly recurrenceWeekdays = RECURRENCE_WEEKDAYS;
   protected readonly recurrenceFreqConstants = CardRecurrenceFrequencies;
-  protected readonly recurrenceUnitConstants = RecurrenceIntervalUnits;
   protected readonly recurrenceModeConstants = CardRecurrenceModes;
   protected readonly customFieldTypeConstants = CustomFieldTypes;
 
@@ -284,6 +286,15 @@ export class BulkEditDialogComponent {
   protected readonly recurrenceDayOfMonth = signal<number | null>(
     this.recurrenceAnalysis.common?.dayOfMonth ?? null,
   );
+  protected readonly recurrenceMonthlyPattern = signal<RecurrenceMonthlyPattern>(
+    this.recurrenceAnalysis.common?.monthlyPattern ?? RecurrenceMonthlyPatterns.DayOfMonth,
+  );
+  protected readonly recurrenceMonthlyOrdinal = signal<RecurrenceMonthlyOrdinal>(
+    this.recurrenceAnalysis.common?.monthlyOrdinal ?? RecurrenceMonthlyOrdinals.First,
+  );
+  protected readonly recurrenceMonthlyDayType = signal<RecurrenceMonthlyDayType>(
+    this.recurrenceAnalysis.common?.monthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday,
+  );
   protected readonly recurrenceMode = signal<CardRecurrenceMode>(
     this.recurrenceAnalysis.common?.mode ?? CardRecurrenceModes.AfterCompletion,
   );
@@ -329,27 +340,32 @@ export class BulkEditDialogComponent {
     return this.cards.every((c) => doneColIds.has(c.columnId));
   });
 
-  protected readonly effectiveRecurrenceUnit = computed<RecurrenceIntervalUnit | null>(() => {
-    const freq = this.recurrenceFrequency();
-    if (freq === BULK_MIXED_SENTINEL) {
+  protected readonly dueDateAnchor = computed<Date | null>(() => {
+    if (this.dueDateMode() === 'set') {
+      return this.dueDateValue();
+    }
+    if (this.dueDateMode() === 'clear') {
       return null;
     }
-    switch (freq) {
-      case CardRecurrenceFrequencies.Daily:
-      case CardRecurrenceFrequencies.CustomDays:
-        return RecurrenceIntervalUnits.Days;
-      case CardRecurrenceFrequencies.Weekly:
-      case CardRecurrenceFrequencies.Biweekly:
-        return RecurrenceIntervalUnits.Weeks;
-      case CardRecurrenceFrequencies.Monthly:
-        return RecurrenceIntervalUnits.Months;
-      case CardRecurrenceFrequencies.Yearly:
-        return RecurrenceIntervalUnits.Years;
-      case CardRecurrenceFrequencies.Custom:
-        return this.recurrenceIntervalUnit();
-      default:
-        return null;
-    }
+    return this.dueDateAnalysis.isMixed ? null : this.dueDateAnalysis.commonDate;
+  });
+
+  protected readonly recurrencePickerValue = computed<RecurrenceRuleValue>(() => {
+    const freq = this.recurrenceFrequency();
+    return {
+      frequency:
+        freq === BULK_MIXED_SENTINEL
+          ? CardRecurrenceFrequencies.None
+          : (freq as CardRecurrenceFrequency),
+      intervalDays: 7,
+      intervalUnit: this.recurrenceIntervalUnit(),
+      intervalValue: this.recurrenceIntervalValue(),
+      daysOfWeek: this.recurrenceDaysOfWeek(),
+      dayOfMonth: this.recurrenceDayOfMonth(),
+      monthlyPattern: this.recurrenceMonthlyPattern(),
+      monthlyOrdinal: this.recurrenceMonthlyOrdinal(),
+      monthlyDayType: this.recurrenceMonthlyDayType(),
+    };
   });
 
   protected readonly isRecurringDraft = computed(() => {
@@ -369,6 +385,9 @@ export class BulkEditDialogComponent {
       this.recurrenceIntervalValue(),
       this.recurrenceDaysOfWeek(),
       this.recurrenceDayOfMonth(),
+      this.recurrenceMonthlyPattern(),
+      this.recurrenceMonthlyOrdinal(),
+      this.recurrenceMonthlyDayType(),
     );
   });
 
@@ -384,6 +403,9 @@ export class BulkEditDialogComponent {
       intervalValue: this.recurrenceIntervalValue(),
       daysOfWeekMask: this.recurrenceDaysOfWeek(),
       dayOfMonth: this.recurrenceDayOfMonth(),
+      monthlyPattern: this.recurrenceMonthlyPattern(),
+      monthlyOrdinal: this.recurrenceMonthlyOrdinal(),
+      monthlyDayType: this.recurrenceMonthlyDayType(),
       dueDate:
         this.dueDateMode() === 'set'
           ? this.dueDateValue()
@@ -634,6 +656,32 @@ export class BulkEditDialogComponent {
     return current === 'all' ? 'All selected' : 'None';
   }
 
+  protected onRecurrencePickerChange(next: RecurrenceRuleValue): void {
+    const wasMixedOrNone =
+      this.recurrenceFrequency() === BULK_MIXED_SENTINEL ||
+      this.recurrenceAnalysis.isMixed ||
+      this.recurrenceAnalysis.common?.frequency === CardRecurrenceFrequencies.None;
+
+    this.recurrenceFrequency.set(next.frequency);
+    this.recurrenceIntervalUnit.set(next.intervalUnit);
+    this.recurrenceIntervalValue.set(next.intervalValue);
+    this.recurrenceDaysOfWeek.set(next.daysOfWeek);
+    this.recurrenceDayOfMonth.set(next.dayOfMonth);
+    this.recurrenceMonthlyPattern.set(next.monthlyPattern);
+    this.recurrenceMonthlyOrdinal.set(next.monthlyOrdinal ?? RecurrenceMonthlyOrdinals.First);
+    this.recurrenceMonthlyDayType.set(next.monthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday);
+    this.recurrenceDirty.set(true);
+
+    if (wasMixedOrNone && next.frequency !== CardRecurrenceFrequencies.None) {
+      this.recurrenceRequeueImmediately.set(true);
+    }
+  }
+
+  protected onRecurrenceMixedSelected(): void {
+    this.recurrenceFrequency.set(BULK_MIXED_SENTINEL);
+    this.recurrenceDirty.set(false);
+  }
+
   protected onRecurrenceFrequencyChange(
     value: CardRecurrenceFrequency | typeof BULK_MIXED_SENTINEL,
   ): void {
@@ -651,37 +699,18 @@ export class BulkEditDialogComponent {
     }
   }
 
-  protected onRecurrenceIntervalUnitChange(value: RecurrenceIntervalUnit): void {
-    this.recurrenceIntervalUnit.set(value);
+  protected onRecurrenceMonthlyPatternChange(value: RecurrenceMonthlyPattern): void {
+    this.recurrenceMonthlyPattern.set(value);
     this.recurrenceDirty.set(true);
   }
 
-  protected onRecurrenceIntervalValueChange(value: string | number): void {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      this.recurrenceIntervalValue.set(Math.min(3650, Math.max(1, Math.round(parsed))));
-      this.recurrenceDirty.set(true);
-    }
-  }
-
-  protected isWeekdaySelected(bit: number): boolean {
-    return (this.recurrenceDaysOfWeek() & bit) !== 0;
-  }
-
-  protected toggleWeekday(bit: number): void {
-    this.recurrenceDaysOfWeek.update((prev) => prev ^ bit);
+  protected onRecurrenceMonthlyOrdinalChange(value: RecurrenceMonthlyOrdinal): void {
+    this.recurrenceMonthlyOrdinal.set(value);
     this.recurrenceDirty.set(true);
   }
 
-  protected onRecurrenceDayOfMonthChange(value: string | number | null): void {
-    if (value === null || value === '' || value === undefined) {
-      this.recurrenceDayOfMonth.set(null);
-    } else {
-      const parsed = Number(value);
-      this.recurrenceDayOfMonth.set(
-        Number.isFinite(parsed) ? Math.min(31, Math.max(1, Math.round(parsed))) : null,
-      );
-    }
+  protected onRecurrenceMonthlyDayTypeChange(value: RecurrenceMonthlyDayType): void {
+    this.recurrenceMonthlyDayType.set(value);
     this.recurrenceDirty.set(true);
   }
 
@@ -933,7 +962,19 @@ export class BulkEditDialogComponent {
             recurrenceIntervalUnit: this.recurrenceIntervalUnit(),
             recurrenceIntervalValue: this.recurrenceIntervalValue(),
             recurrenceDaysOfWeek: this.recurrenceDaysOfWeek(),
-            recurrenceDayOfMonth: this.recurrenceDayOfMonth(),
+            recurrenceDayOfMonth:
+              this.recurrenceMonthlyPattern() === RecurrenceMonthlyPatterns.DayOfMonth
+                ? this.recurrenceDayOfMonth()
+                : null,
+            recurrenceMonthlyPattern: this.recurrenceMonthlyPattern(),
+            recurrenceMonthlyOrdinal:
+              this.recurrenceMonthlyPattern() === RecurrenceMonthlyPatterns.OrdinalWeekday
+                ? this.recurrenceMonthlyOrdinal()
+                : null,
+            recurrenceMonthlyDayType:
+              this.recurrenceMonthlyPattern() === RecurrenceMonthlyPatterns.OrdinalWeekday
+                ? this.recurrenceMonthlyDayType()
+                : null,
             recurrenceMode: this.recurrenceMode(),
             recurrenceRequeueImmediately: this.recurrenceRequeueImmediately(),
             recurrenceTargetColumnId: this.recurrenceTargetColumnId(),

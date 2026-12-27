@@ -12,6 +12,9 @@ import {
   CardRecurrenceModes,
   ColumnStages,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPatterns,
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
 import { CardService } from '../../../core/services/card/card.service';
@@ -419,6 +422,108 @@ describe('CreateCardDialogComponent', () => {
         recurrenceDaysOfWeek: 4,
         recurrenceMode: CardRecurrenceModes.FixedSchedule,
         recurrenceRequeueImmediately: true,
+      }),
+    );
+  });
+
+  it('previews and submits Monthly OrdinalWeekday (1st Sunday) schedule cleanly', async () => {
+    const choresBoard: BoardDetailDto = {
+      ...baseBoard,
+      featureSettings: MINIMAL_CHORES_FEATURES,
+    };
+    const { fixture, component } = await setup({
+      board: choresBoard,
+      initialColumnId: 'col-todo',
+    });
+
+    mockCardService.createCard.mockReturnValue(of(sampleCreatedCard(10, 'HVAC Filter')));
+    component['form'].patchValue({
+      title: 'HVAC Filter',
+      dueDate: new Date(2027, 0, 12), // Tuesday -> choosing 1st Sunday opens Custom -> another weekday
+      recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+      recurrenceIntervalUnit: RecurrenceIntervalUnits.Months,
+      recurrenceIntervalValue: 1,
+      recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+      recurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+      recurrenceMonthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      recurrenceMode: CardRecurrenceModes.FixedSchedule,
+      recurrenceRequeueImmediately: true,
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="recurrence-day-of-month-input"]'),
+    ).toBeNull();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="recurrence-monthly-ordinal-select"]'),
+    ).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="recurrence-monthly-day-select"]'),
+    ).toBeTruthy();
+    const preview = fixture.nativeElement.querySelector(
+      '[data-testid="create-card-recurrence-preview"]',
+    )?.textContent;
+    expect(preview).toContain('Monthly on the 1st Sunday');
+    expect(preview).toContain(formatRecurrenceDateShort(new Date(2027, 1, 7)));
+
+    component['submit']();
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        title: 'HVAC Filter',
+        recurrenceFrequency: CardRecurrenceFrequencies.Custom,
+        recurrenceIntervalUnit: RecurrenceIntervalUnits.Months,
+        recurrenceDayOfMonth: null,
+        recurrenceMonthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+        recurrenceMonthlyOrdinal: RecurrenceMonthlyOrdinals.First,
+        recurrenceMonthlyDayType: RecurrenceMonthlyDayTypes.Sunday,
+      }),
+    );
+  });
+
+  it('supports Google Calendar presets (Weekly on weekday, Monthly fourth/last, Every weekday)', async () => {
+    const choresBoard: BoardDetailDto = {
+      ...baseBoard,
+      featureSettings: MINIMAL_CHORES_FEATURES,
+    };
+    const { fixture, component } = await setup({
+      board: choresBoard,
+      initialColumnId: 'col-todo',
+    });
+
+    mockCardService.createCard.mockReturnValue(of(sampleCreatedCard(11, 'Standup')));
+    component['form'].patchValue({
+      title: 'Standup',
+      dueDate: new Date(2026, 1, 24), // Tue Feb 24, 2026 (4th & last Tuesday)
+    });
+    fixture.detectChanges();
+
+    // Select Every weekday (Mon - Fri) via recurrence-picker
+    component['onRecurrenceChange']({
+      frequency: CardRecurrenceFrequencies.Weekly,
+      intervalDays: 7,
+      intervalUnit: RecurrenceIntervalUnits.Weeks,
+      intervalValue: 1,
+      daysOfWeek: 62,
+      dayOfMonth: null,
+      monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+      monthlyOrdinal: null,
+      monthlyDayType: null,
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="create-card-recurrence-preview"]')
+        ?.textContent,
+    ).toContain('Every weekday (Mon - Fri)');
+
+    component['submit']();
+    expect(mockCardService.createCard).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        title: 'Standup',
+        recurrenceFrequency: CardRecurrenceFrequencies.Weekly,
+        recurrenceDaysOfWeek: 62,
       }),
     );
   });

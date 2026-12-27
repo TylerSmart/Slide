@@ -6,7 +6,10 @@ public readonly record struct CardRecurrenceSchedule(
     RecurrenceIntervalUnit Unit,
     int Interval,
     int DaysOfWeekMask,
-    int? DayOfMonth
+    int? DayOfMonth,
+    RecurrenceMonthlyPattern MonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+    RecurrenceMonthlyOrdinal? MonthlyOrdinal = null,
+    RecurrenceMonthlyDayType? MonthlyDayType = null
 );
 
 public static class CardRecurrenceHelper
@@ -40,11 +43,17 @@ public static class CardRecurrenceHelper
         RecurrenceIntervalUnit unit = RecurrenceIntervalUnit.Days,
         int intervalValue = 1,
         int daysOfWeekMask = 0,
-        int? dayOfMonth = null
+        int? dayOfMonth = null,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         var maskedDays = daysOfWeekMask & 127;
         int? clampedDay = dayOfMonth.HasValue ? Math.Clamp(dayOfMonth.Value, 1, 31) : null;
+
+        var (normalizedDay, normalizedPattern, normalizedOrdinal, normalizedDayType) =
+            NormalizeMonthlyFields(clampedDay, monthlyPattern, monthlyOrdinal, monthlyDayType);
 
         return frequency switch
         {
@@ -61,8 +70,24 @@ public static class CardRecurrenceHelper
                 maskedDays,
                 null
             ),
-            CardRecurrenceFrequency.Monthly => new(RecurrenceIntervalUnit.Months, 1, 0, clampedDay),
-            CardRecurrenceFrequency.Yearly => new(RecurrenceIntervalUnit.Years, 1, 0, clampedDay),
+            CardRecurrenceFrequency.Monthly => new(
+                RecurrenceIntervalUnit.Months,
+                1,
+                0,
+                normalizedDay,
+                normalizedPattern,
+                normalizedOrdinal,
+                normalizedDayType
+            ),
+            CardRecurrenceFrequency.Yearly => new(
+                RecurrenceIntervalUnit.Years,
+                1,
+                0,
+                normalizedDay,
+                normalizedPattern,
+                normalizedOrdinal,
+                normalizedDayType
+            ),
             CardRecurrenceFrequency.CustomDays => new(
                 RecurrenceIntervalUnit.Days,
                 Math.Clamp(legacyIntervalDays, 1, 3650),
@@ -74,10 +99,53 @@ public static class CardRecurrenceHelper
                 Math.Clamp(intervalValue, 1, 3650),
                 unit == RecurrenceIntervalUnit.Weeks ? maskedDays : 0,
                 unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years
-                    ? clampedDay
+                    ? normalizedDay
+                    : null,
+                unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years
+                    ? normalizedPattern
+                    : RecurrenceMonthlyPattern.DayOfMonth,
+                unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years
+                    ? normalizedOrdinal
+                    : null,
+                unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years
+                    ? normalizedDayType
                     : null
             ),
             _ => new(RecurrenceIntervalUnit.Days, 1, 0, null),
+        };
+    }
+
+    private static (
+        int? DayOfMonth,
+        RecurrenceMonthlyPattern Pattern,
+        RecurrenceMonthlyOrdinal? Ordinal,
+        RecurrenceMonthlyDayType? DayType
+    ) NormalizeMonthlyFields(
+        int? clampedDay,
+        RecurrenceMonthlyPattern monthlyPattern,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal,
+        RecurrenceMonthlyDayType? monthlyDayType
+    )
+    {
+        var safePattern = Enum.IsDefined(monthlyPattern)
+            ? monthlyPattern
+            : RecurrenceMonthlyPattern.DayOfMonth;
+
+        return safePattern switch
+        {
+            RecurrenceMonthlyPattern.LastDayOfMonth => (
+                null,
+                RecurrenceMonthlyPattern.LastDayOfMonth,
+                null,
+                null
+            ),
+            RecurrenceMonthlyPattern.OrdinalWeekday => (
+                null,
+                RecurrenceMonthlyPattern.OrdinalWeekday,
+                monthlyOrdinal is { } o && Enum.IsDefined(o) ? o : RecurrenceMonthlyOrdinal.First,
+                monthlyDayType is { } d && Enum.IsDefined(d) ? d : RecurrenceMonthlyDayType.Sunday
+            ),
+            _ => (clampedDay, RecurrenceMonthlyPattern.DayOfMonth, null, null),
         };
     }
 
@@ -87,7 +155,10 @@ public static class CardRecurrenceHelper
         RecurrenceIntervalUnit unit,
         int intervalValue,
         int daysOfWeekMask,
-        int? dayOfMonth
+        int? dayOfMonth,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         if (
@@ -104,7 +175,10 @@ public static class CardRecurrenceHelper
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
         var approx = schedule.Unit switch
         {
@@ -117,7 +191,96 @@ public static class CardRecurrenceHelper
     }
 
     public static bool IsCalendarPinned(CardRecurrenceSchedule schedule) =>
-        schedule.DaysOfWeekMask != 0 || schedule.DayOfMonth.HasValue;
+        schedule.DaysOfWeekMask != 0
+        || schedule.DayOfMonth.HasValue
+        || schedule.MonthlyPattern != RecurrenceMonthlyPattern.DayOfMonth;
+
+    public static DateOnly ResolveDateInMonth(
+        int year,
+        int month,
+        CardRecurrenceSchedule schedule,
+        int fallbackDay
+    )
+    {
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+
+        switch (schedule.MonthlyPattern)
+        {
+            case RecurrenceMonthlyPattern.LastDayOfMonth:
+                return new DateOnly(year, month, daysInMonth);
+
+            case RecurrenceMonthlyPattern.OrdinalWeekday:
+            {
+                var ordinal = schedule.MonthlyOrdinal ?? RecurrenceMonthlyOrdinal.First;
+                var dayType = schedule.MonthlyDayType ?? RecurrenceMonthlyDayType.Sunday;
+
+                if (
+                    dayType
+                    is >= RecurrenceMonthlyDayType.Sunday
+                        and <= RecurrenceMonthlyDayType.Saturday
+                )
+                {
+                    var targetDow = (int)dayType;
+                    if (ordinal == RecurrenceMonthlyOrdinal.Last)
+                    {
+                        var lastDate = new DateOnly(year, month, daysInMonth);
+                        var diff = ((int)lastDate.DayOfWeek - targetDow + 7) % 7;
+                        return lastDate.AddDays(-diff);
+                    }
+
+                    var firstDow = (int)new DateOnly(year, month, 1).DayOfWeek;
+                    var offset = (targetDow - firstDow + 7) % 7;
+                    var day = 1 + offset + ((int)ordinal - 1) * 7;
+                    return new DateOnly(year, month, Math.Min(day, daysInMonth));
+                }
+
+                var isWeekdayTarget = dayType == RecurrenceMonthlyDayType.Weekday;
+                if (ordinal == RecurrenceMonthlyOrdinal.Last)
+                {
+                    for (var d = daysInMonth; d >= 1; d--)
+                    {
+                        var candidate = new DateOnly(year, month, d);
+                        if (MatchesDayType(candidate.DayOfWeek, isWeekdayTarget))
+                        {
+                            return candidate;
+                        }
+                    }
+
+                    return new DateOnly(year, month, daysInMonth);
+                }
+
+                var targetCount = (int)ordinal;
+                var count = 0;
+                for (var d = 1; d <= daysInMonth; d++)
+                {
+                    var candidate = new DateOnly(year, month, d);
+                    if (MatchesDayType(candidate.DayOfWeek, isWeekdayTarget))
+                    {
+                        count++;
+                        if (count == targetCount)
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+
+                return new DateOnly(year, month, daysInMonth);
+            }
+
+            default:
+            {
+                var desiredDay = schedule.DayOfMonth ?? fallbackDay;
+                var clampedDay = Math.Min(Math.Clamp(desiredDay, 1, 31), daysInMonth);
+                return new DateOnly(year, month, clampedDay);
+            }
+        }
+    }
+
+    private static bool MatchesDayType(DayOfWeek dow, bool isWeekdayTarget)
+    {
+        var isWeekend = dow is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        return isWeekdayTarget ? !isWeekend : isWeekend;
+    }
 
     public static DateOnly CalculateNextOccurrence(
         CardRecurrenceSchedule schedule,
@@ -162,23 +325,18 @@ public static class CardRecurrenceHelper
                 var targetMonth = new DateOnly(anchorDate.Year, anchorDate.Month, 1).AddMonths(
                     interval
                 );
-                var desiredDay = schedule.DayOfMonth ?? anchorDate.Day;
-                var clampedDay = Math.Min(
-                    Math.Clamp(desiredDay, 1, 31),
-                    DateTime.DaysInMonth(targetMonth.Year, targetMonth.Month)
+                return ResolveDateInMonth(
+                    targetMonth.Year,
+                    targetMonth.Month,
+                    schedule,
+                    anchorDate.Day
                 );
-                return new DateOnly(targetMonth.Year, targetMonth.Month, clampedDay);
             }
 
             case RecurrenceIntervalUnit.Years:
             {
                 var targetYear = anchorDate.Year + interval;
-                var desiredDay = schedule.DayOfMonth ?? anchorDate.Day;
-                var clampedDay = Math.Min(
-                    Math.Clamp(desiredDay, 1, 31),
-                    DateTime.DaysInMonth(targetYear, anchorDate.Month)
-                );
-                return new DateOnly(targetYear, anchorDate.Month, clampedDay);
+                return ResolveDateInMonth(targetYear, anchorDate.Month, schedule, anchorDate.Day);
             }
 
             default:
@@ -206,18 +364,28 @@ public static class CardRecurrenceHelper
 
     private static DateOnly CalculateNextOccurrenceFromReference(
         CardRecurrenceSchedule schedule,
+        CardRecurrenceMode mode,
         DateOnly referenceDate
     )
     {
-        if (schedule.Unit == RecurrenceIntervalUnit.Months && schedule.DayOfMonth.HasValue)
-        {
-            var clampedThisMonth = Math.Min(
-                Math.Clamp(schedule.DayOfMonth.Value, 1, 31),
-                DateTime.DaysInMonth(referenceDate.Year, referenceDate.Month)
+        var isMonthlyPinned =
+            schedule.Unit == RecurrenceIntervalUnit.Months
+            && (
+                schedule.DayOfMonth.HasValue
+                || schedule.MonthlyPattern != RecurrenceMonthlyPattern.DayOfMonth
             );
-            if (referenceDate.Day < clampedThisMonth)
+
+        if (isMonthlyPinned && (schedule.Interval == 1 || mode == CardRecurrenceMode.FixedSchedule))
+        {
+            var thisMonth = ResolveDateInMonth(
+                referenceDate.Year,
+                referenceDate.Month,
+                schedule,
+                referenceDate.Day
+            );
+            if (referenceDate < thisMonth)
             {
-                return new DateOnly(referenceDate.Year, referenceDate.Month, clampedThisMonth);
+                return thisMonth;
             }
         }
 
@@ -233,7 +401,7 @@ public static class CardRecurrenceHelper
     {
         if (mode == CardRecurrenceMode.AfterCompletion || !explicitAnchorDate.HasValue)
         {
-            return CalculateNextOccurrenceFromReference(schedule, referenceDate);
+            return CalculateNextOccurrenceFromReference(schedule, mode, referenceDate);
         }
 
         var strictlyAfter =
@@ -331,7 +499,10 @@ public static class CardRecurrenceHelper
         DateTimeOffset from,
         DateTimeOffset? explicitAnchor = null,
         CardRecurrenceMode mode = CardRecurrenceMode.FixedSchedule,
-        TimeZoneInfo? timeZone = null
+        TimeZoneInfo? timeZone = null,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -346,7 +517,10 @@ public static class CardRecurrenceHelper
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
         var fromDate = ToLocalDate(from, tz);
         var anchorDate = explicitAnchor.HasValue
@@ -384,7 +558,10 @@ public static class CardRecurrenceHelper
         int? dayOfMonth,
         DateTimeOffset anchor,
         DateTimeOffset now,
-        TimeZoneInfo? timeZone = null
+        TimeZoneInfo? timeZone = null,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -399,7 +576,10 @@ public static class CardRecurrenceHelper
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
         var anchorDate = ToLocalDate(anchor, tz);
         var nowDate = ToLocalDate(now, tz);
@@ -442,7 +622,10 @@ public static class CardRecurrenceHelper
         DateTimeOffset completedAt,
         CardRecurrenceMode mode = CardRecurrenceMode.AfterCompletion,
         DateTimeOffset? explicitDueDate = null,
-        TimeZoneInfo? timeZone = null
+        TimeZoneInfo? timeZone = null,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         var tz = timeZone ?? TimeZoneInfo.Utc;
@@ -457,7 +640,10 @@ public static class CardRecurrenceHelper
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
         var fromDate = ToLocalDate(completedAt, tz);
         var anchorDate =
@@ -477,7 +663,10 @@ public static class CardRecurrenceHelper
         RecurrenceIntervalUnit unit,
         int intervalValue,
         int daysOfWeekMask,
-        int? dayOfMonth
+        int? dayOfMonth,
+        RecurrenceMonthlyPattern monthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
+        RecurrenceMonthlyOrdinal? monthlyOrdinal = null,
+        RecurrenceMonthlyDayType? monthlyDayType = null
     )
     {
         if (frequency == CardRecurrenceFrequency.None)
@@ -491,7 +680,10 @@ public static class CardRecurrenceHelper
             unit,
             intervalValue,
             daysOfWeekMask,
-            dayOfMonth
+            dayOfMonth,
+            monthlyPattern,
+            monthlyOrdinal,
+            monthlyDayType
         );
 
         var baseLabel = schedule.Unit switch
@@ -513,6 +705,11 @@ public static class CardRecurrenceHelper
 
         if (schedule.Unit == RecurrenceIntervalUnit.Weeks && schedule.DaysOfWeekMask != 0)
         {
+            if (schedule.Interval == 1 && schedule.DaysOfWeekMask == 62)
+            {
+                return "Every weekday (Mon - Fri)";
+            }
+
             var days = FormatWeekdayMask(schedule.DaysOfWeekMask);
             if (days.Length > 0)
             {
@@ -520,16 +717,58 @@ public static class CardRecurrenceHelper
             }
         }
 
-        if (
-            schedule.Unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years
-            && schedule.DayOfMonth.HasValue
-        )
+        if (schedule.Unit is RecurrenceIntervalUnit.Months or RecurrenceIntervalUnit.Years)
         {
-            return $"{baseLabel} on day {schedule.DayOfMonth.Value}";
+            if (schedule.MonthlyPattern == RecurrenceMonthlyPattern.LastDayOfMonth)
+            {
+                return $"{baseLabel} on the last day";
+            }
+
+            if (schedule.MonthlyPattern == RecurrenceMonthlyPattern.OrdinalWeekday)
+            {
+                var ordinalLabel = FormatMonthlyOrdinal(
+                    schedule.MonthlyOrdinal ?? RecurrenceMonthlyOrdinal.First
+                );
+                var dayLabel = FormatMonthlyDayType(
+                    schedule.MonthlyDayType ?? RecurrenceMonthlyDayType.Sunday
+                );
+                return $"{baseLabel} on the {ordinalLabel} {dayLabel}";
+            }
+
+            if (schedule.DayOfMonth.HasValue)
+            {
+                return $"{baseLabel} on day {schedule.DayOfMonth.Value}";
+            }
         }
 
         return baseLabel;
     }
+
+    private static string FormatMonthlyOrdinal(RecurrenceMonthlyOrdinal ordinal) =>
+        ordinal switch
+        {
+            RecurrenceMonthlyOrdinal.First => "1st",
+            RecurrenceMonthlyOrdinal.Second => "2nd",
+            RecurrenceMonthlyOrdinal.Third => "3rd",
+            RecurrenceMonthlyOrdinal.Fourth => "4th",
+            RecurrenceMonthlyOrdinal.Last => "last",
+            _ => "1st",
+        };
+
+    private static string FormatMonthlyDayType(RecurrenceMonthlyDayType dayType) =>
+        dayType switch
+        {
+            RecurrenceMonthlyDayType.Sunday => "Sunday",
+            RecurrenceMonthlyDayType.Monday => "Monday",
+            RecurrenceMonthlyDayType.Tuesday => "Tuesday",
+            RecurrenceMonthlyDayType.Wednesday => "Wednesday",
+            RecurrenceMonthlyDayType.Thursday => "Thursday",
+            RecurrenceMonthlyDayType.Friday => "Friday",
+            RecurrenceMonthlyDayType.Saturday => "Saturday",
+            RecurrenceMonthlyDayType.Weekday => "weekday",
+            RecurrenceMonthlyDayType.WeekendDay => "weekend day",
+            _ => "Sunday",
+        };
 
     public static string FormatWeekdayMask(int mask)
     {

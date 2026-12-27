@@ -717,6 +717,9 @@ export class BoardListViewComponent {
       card.recurrenceIntervalValue,
       card.recurrenceDaysOfWeek,
       card.recurrenceDayOfMonth,
+      card.recurrenceMonthlyPattern,
+      card.recurrenceMonthlyOrdinal,
+      card.recurrenceMonthlyDayType,
     );
     const countdown = formatRequeueCountdown(card.nextRequeueAt);
     return countdown ? `${cadence} · ${countdown}` : cadence;

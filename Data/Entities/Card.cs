@@ -57,6 +57,13 @@ public sealed class Card : IAuditable
 
     public int? RecurrenceDayOfMonth { get; set; }
 
+    public RecurrenceMonthlyPattern RecurrenceMonthlyPattern { get; set; } =
+        RecurrenceMonthlyPattern.DayOfMonth;
+
+    public RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal { get; set; }
+
+    public RecurrenceMonthlyDayType? RecurrenceMonthlyDayType { get; set; }
+
     public CardRecurrenceMode RecurrenceMode { get; set; } = CardRecurrenceMode.AfterCompletion;
 
     public bool RecurrenceRequeueImmediately { get; set; }

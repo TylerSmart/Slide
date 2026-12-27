@@ -1395,51 +1395,6 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-.weekday-picker {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.recurrence-sub-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--mat-sys-on-surface-variant);
-}
-
-.weekday-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.weekday-pill {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container);
-  color: var(--mat-sys-on-surface);
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-
-  &:hover {
-    background: var(--mat-sys-surface-container-high);
-  }
-
-  &.selected {
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
-    border-color: var(--mat-sys-primary);
-  }
-}
-
 @media (max-width: 600px) {
   .drawer-panel.is-expanded {
     inset: 0;

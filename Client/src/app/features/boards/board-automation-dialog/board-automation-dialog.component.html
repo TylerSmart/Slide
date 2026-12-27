@@ -284,16 +284,21 @@
                       data-testid="rec-title-pattern-input"
                     />
                   </mat-form-field>
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>Frequency</mat-label>
-                    <mat-select formControlName="frequency" data-testid="rec-frequency-select">
-                      <mat-option [value]="frequencies.Daily">Daily</mat-option>
-                      <mat-option [value]="frequencies.Weekly">Weekly</mat-option>
-                      <mat-option [value]="frequencies.Monthly">Monthly</mat-option>
-                      <mat-option [value]="frequencies.CustomDays">Custom Days</mat-option>
-                      <mat-option [value]="frequencies.OnMoveToDone">On Move to Done</mat-option>
-                    </mat-select>
-                  </mat-form-field>
+                  <div class="span-full">
+                    <app-recurrence-picker
+                      [value]="recurringPickerValue()"
+                      [allowNone]="false"
+                      [allowOnMoveToDone]="true"
+                      [isOnMoveToDone]="
+                        recurringForm.controls.frequency.value === frequencies.OnMoveToDone
+                      "
+                      label="Frequency"
+                      selectTestId="rec-frequency-select"
+                      testIdPrefix="rec"
+                      (valueChange)="onRecurrencePickerChange($event)"
+                      (moveToDoneSelected)="onRecurrenceOnMoveToDone()"
+                    />
+                  </div>
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Target Column</mat-label>
                     <mat-select formControlName="targetColumnId" data-testid="rec-column-select">
@@ -302,18 +307,6 @@
                       }
                     </mat-select>
                   </mat-form-field>
-                  @if (recurringForm.controls.frequency.value === frequencies.CustomDays) {
-                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                      <mat-label>Interval Days</mat-label>
-                      <input
-                        matInput
-                        type="number"
-                        min="1"
-                        max="3650"
-                        formControlName="intervalDays"
-                      />
-                    </mat-form-field>
-                  }
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Priority</mat-label>
                     <mat-select formControlName="priority">
@@ -336,6 +329,11 @@
                     </mat-form-field>
                   }
                 </div>
+                @if (recurringMonthlyPreview(); as preview) {
+                  <p class="empty-note" data-testid="rec-monthly-preview">
+                    Schedule: {{ preview }}
+                  </p>
+                }
                 <div class="form-submit-row">
                   <button
                     mat-flat-button

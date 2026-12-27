@@ -11,6 +11,12 @@ import {
   CardRecurrenceModes,
   RecurrenceIntervalUnit,
   RecurrenceIntervalUnits,
+  RecurrenceMonthlyDayType,
+  RecurrenceMonthlyDayTypes,
+  RecurrenceMonthlyOrdinal,
+  RecurrenceMonthlyOrdinals,
+  RecurrenceMonthlyPattern,
+  RecurrenceMonthlyPatterns,
 } from '../models/board.models';
 import { normalizeBoardSortDirection, normalizeBoardSortField } from './board-sort';
 
@@ -333,11 +339,116 @@ export const RECURRENCE_WEEKDAYS: readonly {
   { index: 6, bit: 64, initial: 'S', shortLabel: 'Sat', fullLabel: 'Saturday' },
 ];
 
+export const RECURRENCE_MONTHLY_PATTERN_OPTIONS: readonly {
+  readonly value: RecurrenceMonthlyPattern;
+  readonly label: string;
+}[] = [
+  { value: RecurrenceMonthlyPatterns.DayOfMonth, label: 'Day of month' },
+  { value: RecurrenceMonthlyPatterns.OrdinalWeekday, label: 'Weekday of month' },
+  { value: RecurrenceMonthlyPatterns.LastDayOfMonth, label: 'Last day of month' },
+];
+
+export const RECURRENCE_MONTHLY_ORDINAL_OPTIONS: readonly {
+  readonly value: RecurrenceMonthlyOrdinal;
+  readonly label: string;
+  readonly shortLabel: string;
+}[] = [
+  { value: RecurrenceMonthlyOrdinals.First, label: 'First', shortLabel: '1st' },
+  { value: RecurrenceMonthlyOrdinals.Second, label: 'Second', shortLabel: '2nd' },
+  { value: RecurrenceMonthlyOrdinals.Third, label: 'Third', shortLabel: '3rd' },
+  { value: RecurrenceMonthlyOrdinals.Fourth, label: 'Fourth', shortLabel: '4th' },
+  { value: RecurrenceMonthlyOrdinals.Last, label: 'Last', shortLabel: 'last' },
+];
+
+export const RECURRENCE_MONTHLY_DAY_TYPE_OPTIONS: readonly {
+  readonly value: RecurrenceMonthlyDayType;
+  readonly label: string;
+  readonly cadenceLabel: string;
+}[] = [
+  { value: RecurrenceMonthlyDayTypes.Sunday, label: 'Sunday', cadenceLabel: 'Sunday' },
+  { value: RecurrenceMonthlyDayTypes.Monday, label: 'Monday', cadenceLabel: 'Monday' },
+  { value: RecurrenceMonthlyDayTypes.Tuesday, label: 'Tuesday', cadenceLabel: 'Tuesday' },
+  { value: RecurrenceMonthlyDayTypes.Wednesday, label: 'Wednesday', cadenceLabel: 'Wednesday' },
+  { value: RecurrenceMonthlyDayTypes.Thursday, label: 'Thursday', cadenceLabel: 'Thursday' },
+  { value: RecurrenceMonthlyDayTypes.Friday, label: 'Friday', cadenceLabel: 'Friday' },
+  { value: RecurrenceMonthlyDayTypes.Saturday, label: 'Saturday', cadenceLabel: 'Saturday' },
+  {
+    value: RecurrenceMonthlyDayTypes.Weekday,
+    label: 'Weekday (Mon–Fri)',
+    cadenceLabel: 'weekday',
+  },
+  {
+    value: RecurrenceMonthlyDayTypes.WeekendDay,
+    label: 'Weekend day (Sat–Sun)',
+    cadenceLabel: 'weekend day',
+  },
+];
+
 export interface ResolvedRecurrenceSchedule {
   readonly unit: RecurrenceIntervalUnit;
   readonly interval: number;
   readonly daysOfWeekMask: number;
   readonly dayOfMonth: number | null;
+  readonly monthlyPattern: RecurrenceMonthlyPattern;
+  readonly monthlyOrdinal: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType: RecurrenceMonthlyDayType | null;
+}
+
+function normalizeMonthlyFields(
+  clampedDay: number | null,
+  monthlyPattern?: RecurrenceMonthlyPattern | null,
+  monthlyOrdinal?: RecurrenceMonthlyOrdinal | null,
+  monthlyDayType?: RecurrenceMonthlyDayType | null,
+): {
+  readonly dayOfMonth: number | null;
+  readonly monthlyPattern: RecurrenceMonthlyPattern;
+  readonly monthlyOrdinal: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType: RecurrenceMonthlyDayType | null;
+} {
+  const safePattern =
+    monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday ||
+    monthlyPattern === RecurrenceMonthlyPatterns.LastDayOfMonth
+      ? monthlyPattern
+      : RecurrenceMonthlyPatterns.DayOfMonth;
+
+  if (safePattern === RecurrenceMonthlyPatterns.LastDayOfMonth) {
+    return {
+      dayOfMonth: null,
+      monthlyPattern: RecurrenceMonthlyPatterns.LastDayOfMonth,
+      monthlyOrdinal: null,
+      monthlyDayType: null,
+    };
+  }
+
+  if (safePattern === RecurrenceMonthlyPatterns.OrdinalWeekday) {
+    const safeOrdinal =
+      monthlyOrdinal !== null &&
+      monthlyOrdinal !== undefined &&
+      monthlyOrdinal >= 1 &&
+      monthlyOrdinal <= 5
+        ? monthlyOrdinal
+        : RecurrenceMonthlyOrdinals.First;
+    const safeDayType =
+      monthlyDayType !== null &&
+      monthlyDayType !== undefined &&
+      monthlyDayType >= 0 &&
+      monthlyDayType <= 8
+        ? monthlyDayType
+        : RecurrenceMonthlyDayTypes.Sunday;
+    return {
+      dayOfMonth: null,
+      monthlyPattern: RecurrenceMonthlyPatterns.OrdinalWeekday,
+      monthlyOrdinal: safeOrdinal,
+      monthlyDayType: safeDayType,
+    };
+  }
+
+  return {
+    dayOfMonth: clampedDay,
+    monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+    monthlyOrdinal: null,
+    monthlyDayType: null,
+  };
 }
 
 export function resolveCardRecurrenceSchedule(
@@ -347,6 +458,9 @@ export function resolveCardRecurrenceSchedule(
   intervalValue?: number | null,
   daysOfWeekMask?: number | null,
   dayOfMonth?: number | null,
+  monthlyPattern?: RecurrenceMonthlyPattern | null,
+  monthlyOrdinal?: RecurrenceMonthlyOrdinal | null,
+  monthlyDayType?: RecurrenceMonthlyDayType | null,
 ): ResolvedRecurrenceSchedule {
   const mask = (daysOfWeekMask ?? 0) & 127;
   const clampedDay =
@@ -355,6 +469,12 @@ export function resolveCardRecurrenceSchedule(
       : null;
   const clampedInterval = Math.min(3650, Math.max(1, Math.round(intervalValue ?? 1)));
   const clampedLegacy = Math.min(3650, Math.max(1, Math.round(legacyIntervalDays ?? 7)));
+  const normalizedMonthly = normalizeMonthlyFields(
+    clampedDay,
+    monthlyPattern,
+    monthlyOrdinal,
+    monthlyDayType,
+  );
 
   switch (frequency) {
     case CardRecurrenceFrequencies.Daily:
@@ -363,6 +483,9 @@ export function resolveCardRecurrenceSchedule(
         interval: 1,
         daysOfWeekMask: 0,
         dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: null,
+        monthlyDayType: null,
       };
     case CardRecurrenceFrequencies.Weekly:
       return {
@@ -370,6 +493,9 @@ export function resolveCardRecurrenceSchedule(
         interval: 1,
         daysOfWeekMask: mask,
         dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: null,
+        monthlyDayType: null,
       };
     case CardRecurrenceFrequencies.Biweekly:
       return {
@@ -377,20 +503,23 @@ export function resolveCardRecurrenceSchedule(
         interval: 2,
         daysOfWeekMask: mask,
         dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: null,
+        monthlyDayType: null,
       };
     case CardRecurrenceFrequencies.Monthly:
       return {
         unit: RecurrenceIntervalUnits.Months,
         interval: 1,
         daysOfWeekMask: 0,
-        dayOfMonth: clampedDay,
+        ...normalizedMonthly,
       };
     case CardRecurrenceFrequencies.Yearly:
       return {
         unit: RecurrenceIntervalUnits.Years,
         interval: 1,
         daysOfWeekMask: 0,
-        dayOfMonth: clampedDay,
+        ...normalizedMonthly,
       };
     case CardRecurrenceFrequencies.CustomDays:
       return {
@@ -398,18 +527,27 @@ export function resolveCardRecurrenceSchedule(
         interval: clampedLegacy,
         daysOfWeekMask: 0,
         dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: null,
+        monthlyDayType: null,
       };
     case CardRecurrenceFrequencies.Custom: {
       const effectiveUnit = unit ?? RecurrenceIntervalUnits.Days;
+      const isMonthlyOrYearly =
+        effectiveUnit === RecurrenceIntervalUnits.Months ||
+        effectiveUnit === RecurrenceIntervalUnits.Years;
       return {
         unit: effectiveUnit,
         interval: clampedInterval,
         daysOfWeekMask: effectiveUnit === RecurrenceIntervalUnits.Weeks ? mask : 0,
-        dayOfMonth:
-          effectiveUnit === RecurrenceIntervalUnits.Months ||
-          effectiveUnit === RecurrenceIntervalUnits.Years
-            ? clampedDay
-            : null,
+        ...(isMonthlyOrYearly
+          ? normalizedMonthly
+          : {
+              dayOfMonth: null,
+              monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+              monthlyOrdinal: null,
+              monthlyDayType: null,
+            }),
       };
     }
     default:
@@ -418,6 +556,9 @@ export function resolveCardRecurrenceSchedule(
         interval: 1,
         daysOfWeekMask: 0,
         dayOfMonth: null,
+        monthlyPattern: RecurrenceMonthlyPatterns.DayOfMonth,
+        monthlyOrdinal: null,
+        monthlyDayType: null,
       };
   }
 }
@@ -426,6 +567,25 @@ export function formatWeekdayMask(mask: number): string {
   return RECURRENCE_WEEKDAYS.filter((day) => (mask & day.bit) !== 0)
     .map((day) => day.shortLabel)
     .join(', ');
+}
+
+export const SLIDE_WEEKDAYS_MASK = 62;
+
+export function formatOrdinalNumber(n: number): string {
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) {
+    return `${n}th`;
+  }
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
 }
 
 export const CARD_RECURRENCE_MODE_OPTIONS: readonly {
@@ -449,6 +609,9 @@ export function formatRecurrenceCadence(
   intervalValue?: number | null,
   daysOfWeekMask?: number | null,
   dayOfMonth?: number | null,
+  monthlyPattern?: RecurrenceMonthlyPattern | null,
+  monthlyOrdinal?: RecurrenceMonthlyOrdinal | null,
+  monthlyDayType?: RecurrenceMonthlyDayType | null,
 ): string {
   if (!frequency || frequency === CardRecurrenceFrequencies.None) {
     return '';
@@ -461,6 +624,9 @@ export function formatRecurrenceCadence(
     intervalValue,
     daysOfWeekMask,
     dayOfMonth,
+    monthlyPattern,
+    monthlyOrdinal,
+    monthlyDayType,
   );
 
   let baseLabel: string;
@@ -483,6 +649,9 @@ export function formatRecurrenceCadence(
   }
 
   if (schedule.unit === RecurrenceIntervalUnits.Weeks && schedule.daysOfWeekMask !== 0) {
+    if (schedule.interval === 1 && schedule.daysOfWeekMask === SLIDE_WEEKDAYS_MASK) {
+      return 'Every weekday (Mon - Fri)';
+    }
     const daysText = formatWeekdayMask(schedule.daysOfWeekMask);
     if (daysText) {
       return `${baseLabel} on ${daysText}`;
@@ -490,11 +659,26 @@ export function formatRecurrenceCadence(
   }
 
   if (
-    (schedule.unit === RecurrenceIntervalUnits.Months ||
-      schedule.unit === RecurrenceIntervalUnits.Years) &&
-    schedule.dayOfMonth !== null
+    schedule.unit === RecurrenceIntervalUnits.Months ||
+    schedule.unit === RecurrenceIntervalUnits.Years
   ) {
-    return `${baseLabel} on day ${schedule.dayOfMonth}`;
+    if (schedule.monthlyPattern === RecurrenceMonthlyPatterns.LastDayOfMonth) {
+      return `${baseLabel} on the last day`;
+    }
+
+    if (schedule.monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday) {
+      const ordinalOpt =
+        RECURRENCE_MONTHLY_ORDINAL_OPTIONS.find((o) => o.value === schedule.monthlyOrdinal) ??
+        RECURRENCE_MONTHLY_ORDINAL_OPTIONS[0];
+      const dayOpt =
+        RECURRENCE_MONTHLY_DAY_TYPE_OPTIONS.find((d) => d.value === schedule.monthlyDayType) ??
+        RECURRENCE_MONTHLY_DAY_TYPE_OPTIONS[0];
+      return `${baseLabel} on the ${ordinalOpt.shortLabel} ${dayOpt.cadenceLabel}`;
+    }
+
+    if (schedule.dayOfMonth !== null) {
+      return `${baseLabel} on day ${schedule.dayOfMonth}`;
+    }
   }
 
   return baseLabel;
@@ -530,6 +714,9 @@ export interface RecurrencePreviewInput {
   readonly intervalValue?: number | null;
   readonly daysOfWeekMask?: number | null;
   readonly dayOfMonth?: number | null;
+  readonly monthlyPattern?: RecurrenceMonthlyPattern | null;
+  readonly monthlyOrdinal?: RecurrenceMonthlyOrdinal | null;
+  readonly monthlyDayType?: RecurrenceMonthlyDayType | null;
   readonly dueDate?: Date | string | null;
   readonly referenceDate?: Date | null;
   readonly mode?: CardRecurrenceMode | null;
@@ -546,6 +733,69 @@ function addDaysLocal(date: Date, days: number): Date {
 
 function daysInMonth(year: number, monthIndex: number): number {
   return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+function matchesDayTypeLocal(dow: number, isWeekdayTarget: boolean): boolean {
+  const isWeekend = dow === 0 || dow === 6;
+  return isWeekdayTarget ? !isWeekend : isWeekend;
+}
+
+export function resolveDateInMonth(
+  year: number,
+  monthIndex: number,
+  schedule: ResolvedRecurrenceSchedule,
+  fallbackDay: number,
+): Date {
+  const totalDays = daysInMonth(year, monthIndex);
+
+  if (schedule.monthlyPattern === RecurrenceMonthlyPatterns.LastDayOfMonth) {
+    return new Date(year, monthIndex, totalDays);
+  }
+
+  if (schedule.monthlyPattern === RecurrenceMonthlyPatterns.OrdinalWeekday) {
+    const ordinal = schedule.monthlyOrdinal ?? RecurrenceMonthlyOrdinals.First;
+    const dayType = schedule.monthlyDayType ?? RecurrenceMonthlyDayTypes.Sunday;
+
+    if (dayType >= 0 && dayType <= 6) {
+      if (ordinal === RecurrenceMonthlyOrdinals.Last) {
+        const lastDate = new Date(year, monthIndex, totalDays);
+        const diff = (lastDate.getDay() - dayType + 7) % 7;
+        return addDaysLocal(lastDate, -diff);
+      }
+
+      const firstDow = new Date(year, monthIndex, 1).getDay();
+      const offset = (dayType - firstDow + 7) % 7;
+      const day = 1 + offset + (ordinal - 1) * 7;
+      return new Date(year, monthIndex, Math.min(day, totalDays));
+    }
+
+    const isWeekdayTarget = dayType === RecurrenceMonthlyDayTypes.Weekday;
+    if (ordinal === RecurrenceMonthlyOrdinals.Last) {
+      for (let d = totalDays; d >= 1; d--) {
+        const candidate = new Date(year, monthIndex, d);
+        if (matchesDayTypeLocal(candidate.getDay(), isWeekdayTarget)) {
+          return candidate;
+        }
+      }
+      return new Date(year, monthIndex, totalDays);
+    }
+
+    let count = 0;
+    for (let d = 1; d <= totalDays; d++) {
+      const candidate = new Date(year, monthIndex, d);
+      if (matchesDayTypeLocal(candidate.getDay(), isWeekdayTarget)) {
+        count++;
+        if (count === ordinal) {
+          return candidate;
+        }
+      }
+    }
+    return new Date(year, monthIndex, totalDays);
+  }
+
+  const desiredDay = schedule.dayOfMonth ?? fallbackDay;
+  const clampedDay = Math.min(Math.min(31, Math.max(1, desiredDay)), totalDays);
+  return new Date(year, monthIndex, clampedDay);
 }
 
 function parseAnchorDate(value: Date | string | null | undefined): Date | null {
@@ -594,23 +844,13 @@ export function calculateNextRecurrenceOccurrence(
       const totalMonths = anchor.getFullYear() * 12 + anchor.getMonth() + interval;
       const targetYear = Math.floor(totalMonths / 12);
       const targetMonth = totalMonths % 12;
-      const desiredDay = schedule.dayOfMonth ?? anchor.getDate();
-      const clampedDay = Math.min(
-        Math.min(31, Math.max(1, desiredDay)),
-        daysInMonth(targetYear, targetMonth),
-      );
-      return new Date(targetYear, targetMonth, clampedDay);
+      return resolveDateInMonth(targetYear, targetMonth, schedule, anchor.getDate());
     }
 
     case RecurrenceIntervalUnits.Years: {
       const targetYear = anchor.getFullYear() + interval;
       const targetMonth = anchor.getMonth();
-      const desiredDay = schedule.dayOfMonth ?? anchor.getDate();
-      const clampedDay = Math.min(
-        Math.min(31, Math.max(1, desiredDay)),
-        daysInMonth(targetYear, targetMonth),
-      );
-      return new Date(targetYear, targetMonth, clampedDay);
+      return resolveDateInMonth(targetYear, targetMonth, schedule, anchor.getDate());
     }
 
     default:
@@ -630,6 +870,9 @@ export function calculateNextRecurrenceDate(input: RecurrencePreviewInput): Date
     input.intervalValue,
     input.daysOfWeekMask,
     input.dayOfMonth,
+    input.monthlyPattern,
+    input.monthlyOrdinal,
+    input.monthlyDayType,
   );
   const reference = toLocalDay(
     input.referenceDate && !Number.isNaN(input.referenceDate.getTime())
@@ -641,13 +884,23 @@ export function calculateNextRecurrenceDate(input: RecurrencePreviewInput): Date
     mode === CardRecurrenceModes.FixedSchedule ? parseAnchorDate(input.dueDate) : null;
 
   if (!explicitAnchor) {
-    if (schedule.unit === RecurrenceIntervalUnits.Months && schedule.dayOfMonth !== null) {
-      const clampedThisMonth = Math.min(
-        Math.min(31, Math.max(1, schedule.dayOfMonth)),
-        daysInMonth(reference.getFullYear(), reference.getMonth()),
+    const isMonthlyPinned =
+      schedule.unit === RecurrenceIntervalUnits.Months &&
+      (schedule.dayOfMonth !== null ||
+        schedule.monthlyPattern !== RecurrenceMonthlyPatterns.DayOfMonth);
+
+    if (
+      isMonthlyPinned &&
+      (schedule.interval === 1 || mode === CardRecurrenceModes.FixedSchedule)
+    ) {
+      const thisMonth = resolveDateInMonth(
+        reference.getFullYear(),
+        reference.getMonth(),
+        schedule,
+        reference.getDate(),
       );
-      if (reference.getDate() < clampedThisMonth) {
-        return new Date(reference.getFullYear(), reference.getMonth(), clampedThisMonth);
+      if (reference.getTime() < thisMonth.getTime()) {
+        return thisMonth;
       }
     }
     return calculateNextRecurrenceOccurrence(schedule, reference);
