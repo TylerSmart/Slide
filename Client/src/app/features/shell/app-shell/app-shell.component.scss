@@ -1,12 +1,14 @@
 :host {
   display: block;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
 }
 
 .shell-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
   min-width: 0;
   max-width: 100%;
   background: var(--mat-sys-surface-container-lowest);
@@ -444,6 +446,8 @@
       calc(0.3rem + env(safe-area-inset-bottom)) max(0.35rem, env(safe-area-inset-left));
     border-top: 1px solid var(--mat-sys-outline-variant);
     background: var(--mat-sys-surface-container);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
   }
 
   .mobile-nav-tab {
