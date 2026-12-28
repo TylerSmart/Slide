@@ -2,13 +2,15 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { provideRouter } from '@angular/router';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { NotificationService } from '../../../core/services/notification/notification.service';
 import { ThemeService } from '../../../core/services/theme/theme.service';
+import { TimeTrackingService } from '../../../core/services/time-tracking/time-tracking.service';
+import { ActiveTimerDto } from '../../../core/models/card.models';
 import { AppShellComponent } from './app-shell.component';
 
 describe('AppShellComponent', () => {
@@ -55,7 +57,17 @@ describe('AppShellComponent', () => {
     checkForUpdateManually: vi.fn(),
   };
 
+  const mockActiveTimer = signal<ActiveTimerDto | null>(null);
+  const mockTimeTrackingService = {
+    activeTimer: mockActiveTimer.asReadonly(),
+    refreshActiveTimer: vi.fn().mockReturnValue(of(null)),
+    stopTimer: vi.fn().mockReturnValue(of({})),
+  };
+
   beforeEach(async () => {
+    mockActiveTimer.set(null);
+    mockTimeTrackingService.refreshActiveTimer.mockClear();
+    mockTimeTrackingService.stopTimer.mockClear();
     mockIsBackendUnreachable.set(false);
     mockIsRetryingConnection.set(false);
     mockCanShowInstallOption.set(false);
@@ -80,6 +92,7 @@ describe('AppShellComponent', () => {
         { provide: AccountService, useValue: mockAccountService },
         { provide: ThemeService, useValue: mockThemeService },
         { provide: PwaService, useValue: mockPwaService },
+        { provide: TimeTrackingService, useValue: mockTimeTrackingService },
         {
           provide: NotificationService,
           useValue: {
@@ -230,35 +243,78 @@ describe('AppShellComponent', () => {
     expect(document.querySelector('[data-testid="pwa-update-menu-item"]')).toBeTruthy();
   });
 
-  it('toggles the Spotlight command palette on repeat open calls and renders mobile bottom tabs', () => {
+  it('toggles the Spotlight command palette on repeat open calls and renders mobile bottom tabs', async () => {
     const mockClose = vi.fn();
+    const afterClosed$ = new Subject<void>();
     mockDialog.open.mockImplementation(() => {
       const paletteStub = Object.create(
         (component as unknown as { openCommandPalette: () => void }).constructor,
       );
       void paletteStub;
-      return { close: mockClose };
+      return { close: mockClose, afterClosed: () => afterClosed$.asObservable() };
     });
 
     (component as unknown as { openCommandPalette: () => void }).openCommandPalette();
+    await vi.waitFor(
+      () => {
+        expect(mockDialog.open).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 5000 },
+    );
 
-    expect(mockDialog.open).toHaveBeenCalledTimes(1);
     const openConfig = mockDialog.open.mock.calls[0]?.[1];
     expect(openConfig?.width).toBe('620px');
     expect(openConfig?.autoFocus).toBe(false);
     expect(openConfig?.panelClass).toEqual(['search-dialog-panel', 'command-palette-panel']);
 
-    const PaletteCtor = openConfig ? mockDialog.open.mock.calls[0][0] : null;
-    mockDialog.openDialogs.push({
-      componentInstance: Object.create(PaletteCtor.prototype),
-      close: mockClose,
-    });
-
     (component as unknown as { openCommandPalette: () => void }).openCommandPalette();
     expect(mockDialog.open).toHaveBeenCalledTimes(1);
     expect(mockClose).toHaveBeenCalledTimes(1);
 
+    afterClosed$.next();
+    afterClosed$.complete();
+
     const tabs = fixture.nativeElement.querySelectorAll('[data-testid="mobile-bottom-nav"] a');
     expect(tabs.length).toBe(3);
+  });
+
+  it('displays a global active timer pill and stops the timer on click', () => {
+    expect(mockTimeTrackingService.refreshActiveTimer).toHaveBeenCalledTimes(1);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="global-active-timer-pill"]'),
+    ).toBeNull();
+
+    mockActiveTimer.set({
+      entryId: 'e-1',
+      boardId: 'b-1',
+      boardTitle: 'Core',
+      cardId: 'c-1',
+      cardKey: 'CORE-9',
+      cardTitle: 'Fix latency',
+      startedAt: new Date(Date.now() - 65000).toISOString(),
+      note: null,
+    });
+    fixture.detectChanges();
+
+    const pill = fixture.nativeElement.querySelector('[data-testid="global-active-timer-pill"]');
+    expect(pill).toBeTruthy();
+    expect(pill.textContent).toContain('CORE-9');
+
+    mockTimeTrackingService.stopTimer.mockImplementation(() => {
+      mockActiveTimer.set(null);
+      return of({});
+    });
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="global-active-timer-stop-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(mockTimeTrackingService.stopTimer).toHaveBeenCalledWith('b-1', 'c-1', 'e-1');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="global-active-timer-pill"]'),
+    ).toBeNull();
   });
 });

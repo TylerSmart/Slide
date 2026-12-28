@@ -122,6 +122,33 @@
           </mat-select>
         </mat-form-field>
 
+        <mat-form-field appearance="outline" class="field-scopes" subscriptSizing="dynamic">
+          <mat-label>Scopes</mat-label>
+          <mat-icon matPrefix class="field-prefix-icon" aria-hidden="true">security</mat-icon>
+          <mat-select formControlName="scopes" data-testid="pat-scope-select">
+            @for (opt of scopeOptions; track opt.value) {
+              <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+
+        @if (availableBoards().length > 0) {
+          <mat-form-field appearance="outline" class="field-boards" subscriptSizing="dynamic">
+            <mat-label>Board Access (optional)</mat-label>
+            <mat-icon matPrefix class="field-prefix-icon" aria-hidden="true">view_kanban</mat-icon>
+            <mat-select
+              formControlName="allowedBoardIds"
+              multiple
+              placeholder="All accessible boards"
+              data-testid="pat-boards-select"
+            >
+              @for (b of availableBoards(); track b.id) {
+                <mat-option [value]="b.id">{{ b.title }} ({{ b.keyPrefix }})</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+
         <div class="form-actions">
           <button
             mat-flat-button
@@ -225,6 +252,18 @@
                 <div class="token-name-row">
                   <span class="token-name">{{ token.name }}</span>
                   <code class="token-prefix">{{ token.tokenPrefix }}...</code>
+                  <span class="status-badge badge-scope" data-testid="pat-scope-badge">
+                    {{ formatScopeLabel(token.scopes) }}
+                  </span>
+                  @if (token.allowedBoardIds && token.allowedBoardIds.length > 0) {
+                    <span
+                      class="status-badge badge-board-limit"
+                      data-testid="pat-board-scope-badge"
+                    >
+                      {{ token.allowedBoardIds.length }}
+                      {{ token.allowedBoardIds.length === 1 ? 'board' : 'boards' }}
+                    </span>
+                  }
 
                   @if (token.isRevoked || token.revokedAt) {
                     <span class="status-badge badge-revoked">Revoked</span>

@@ -23,10 +23,12 @@ import {
   APP_NAME,
   APP_STORAGE_PREFIX,
 } from '../../../app.branding';
+import { BoardSummaryDto } from '../../../core/models/board.models';
 import {
   CreatedPersonalAccessTokenDto,
   PersonalAccessTokenDto,
 } from '../../../core/models/personal-access-token.models';
+import { BoardService } from '../../../core/services/board/board.service';
 import { PersonalAccessTokenService } from '../../../core/services/personal-access-token/personal-access-token.service';
 import { McpOAuthClientsPanelComponent } from '../mcp-oauth-clients-panel/mcp-oauth-clients-panel.component';
 
@@ -41,6 +43,17 @@ export const EXPIRATION_OPTIONS: ExpirationOption[] = [
   { label: '30 days', days: 30 },
   { label: '90 days', days: 90 },
   { label: '1 year (365 days)', days: 365 },
+];
+
+export interface TokenScopeOption {
+  label: string;
+  value: string;
+}
+
+export const TOKEN_SCOPE_OPTIONS: TokenScopeOption[] = [
+  { label: 'Read & Write', value: 'read write' },
+  { label: 'Read-only', value: 'read' },
+  { label: 'Full Access (Admin)', value: 'read write admin' },
 ];
 
 @Component({
@@ -63,6 +76,7 @@ export const EXPIRATION_OPTIONS: ExpirationOption[] = [
 export class PersonalAccessTokensPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
   private readonly tokenService = inject(PersonalAccessTokenService);
+  private readonly boardService = inject(BoardService, { optional: true });
   private readonly snackBar = inject(MatSnackBar);
   private readonly tokenFormDir = viewChild<FormGroupDirective>('tokenFormDir');
 
@@ -71,10 +85,12 @@ export class PersonalAccessTokensPanelComponent implements OnInit {
   protected readonly mcpPlaceholder = APP_MCP_PLACEHOLDER;
   protected readonly mcpCapabilities = APP_MCP_CAPABILITIES;
   protected readonly expirationOptions = EXPIRATION_OPTIONS;
+  protected readonly scopeOptions = TOKEN_SCOPE_OPTIONS;
 
   protected readonly authMode = signal<'pat' | 'oauth'>('pat');
 
   protected readonly tokens = signal<PersonalAccessTokenDto[]>([]);
+  protected readonly availableBoards = signal<BoardSummaryDto[]>([]);
   protected readonly isLoading = signal<boolean>(true);
   protected readonly loadError = signal<string | null>(null);
 
@@ -110,10 +126,13 @@ export class PersonalAccessTokensPanelComponent implements OnInit {
   readonly tokenForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
     expirationDays: [0],
+    scopes: ['read write'],
+    allowedBoardIds: [[] as string[]],
   });
 
   ngOnInit(): void {
     this.loadTokens();
+    this.loadAvailableBoards();
   }
 
   setAuthMode(mode: 'pat' | 'oauth'): void {
@@ -146,35 +165,67 @@ export class PersonalAccessTokensPanelComponent implements OnInit {
       return;
     }
 
-    const { name, expirationDays } = this.tokenForm.getRawValue();
+    const { name, expirationDays, scopes, allowedBoardIds } = this.tokenForm.getRawValue();
     const expiresAt =
       expirationDays > 0 ? new Date(Date.now() + expirationDays * 86_400_000).toISOString() : null;
 
     this.isCreating.set(true);
-    this.tokenService.createToken({ name: name.trim(), expiresAt }).subscribe({
-      next: (result) => {
-        this.isCreating.set(false);
-        this.newlyCreatedToken.set(result);
-        this.tokens.update((list) => [
-          result.token,
-          ...list.filter((t) => t.id !== result.token.id),
-        ]);
-        const defaults = { name: '', expirationDays: 0 };
-        const formDir = this.tokenFormDir();
-        if (formDir) {
-          formDir.resetForm(defaults);
-        } else {
-          this.tokenForm.reset(defaults);
-        }
-        this.snackBar.open('Personal access token generated successfully.', 'Close', {
-          duration: 4000,
-        });
-      },
-      error: (err) => {
-        this.isCreating.set(false);
-        this.createError.set(
-          err?.error?.detail || err?.error?.title || 'Failed to create personal access token.',
-        );
+    this.tokenService
+      .createToken({
+        name: name.trim(),
+        expiresAt,
+        scopes,
+        allowedBoardIds: allowedBoardIds.length > 0 ? allowedBoardIds : null,
+      })
+      .subscribe({
+        next: (result) => {
+          this.isCreating.set(false);
+          this.newlyCreatedToken.set(result);
+          this.tokens.update((list) => [
+            result.token,
+            ...list.filter((t) => t.id !== result.token.id),
+          ]);
+          const defaults = {
+            name: '',
+            expirationDays: 0,
+            scopes: 'read write',
+            allowedBoardIds: [] as string[],
+          };
+          const formDir = this.tokenFormDir();
+          if (formDir) {
+            formDir.resetForm(defaults);
+          } else {
+            this.tokenForm.reset(defaults);
+          }
+          this.snackBar.open('Personal access token generated successfully.', 'Close', {
+            duration: 4000,
+          });
+        },
+        error: (err) => {
+          this.isCreating.set(false);
+          this.createError.set(
+            err?.error?.detail || err?.error?.title || 'Failed to create personal access token.',
+          );
+        },
+      });
+  }
+
+  protected formatScopeLabel(scopes: string | undefined): string {
+    const normalized = (scopes ?? 'read write').toLowerCase();
+    if (normalized.includes('admin')) {
+      return 'Full Access';
+    }
+    if (!normalized.includes('write')) {
+      return 'Read-only';
+    }
+    return 'Read & Write';
+  }
+
+  private loadAvailableBoards(): void {
+    this.boardService?.listBoards(false).subscribe({
+      next: (boards) => this.availableBoards.set(boards),
+      error: () => {
+        // Non-blocking: board scope selector falls back to empty list.
       },
     });
   }

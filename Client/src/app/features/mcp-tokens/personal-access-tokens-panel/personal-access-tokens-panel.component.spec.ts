@@ -191,4 +191,38 @@ describe('PersonalAccessTokensPanelComponent', () => {
     expect(mockOAuthService.getClients).toHaveBeenCalled();
     expect(compiled.querySelector('app-mcp-oauth-clients-panel')).toBeTruthy();
   });
+
+  it('passes selected scopes and board restrictions when creating a scoped PAT', () => {
+    const created: CreatedPersonalAccessTokenDto = {
+      token: {
+        ...sampleToken,
+        id: 'tok-scoped',
+        name: 'Read Bot',
+        scopes: 'read',
+        allowedBoardIds: ['b-1'],
+      },
+      plaintextToken: 'pat_scopedsecret',
+    };
+    mockTokenService.createToken.mockReturnValue(of(created));
+
+    component.tokenForm.controls.name.setValue('Read Bot');
+    component.tokenForm.controls.scopes.setValue('read');
+    component.tokenForm.controls.allowedBoardIds.setValue(['b-1']);
+    component.createToken();
+    fixture.detectChanges();
+
+    expect(mockTokenService.createToken).toHaveBeenCalledWith({
+      name: 'Read Bot',
+      expiresAt: null,
+      scopes: 'read',
+      allowedBoardIds: ['b-1'],
+    });
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('[data-testid="pat-scope-badge"]')?.textContent).toContain(
+      'Read-only',
+    );
+    expect(compiled.querySelector('[data-testid="pat-board-scope-badge"]')?.textContent).toContain(
+      '1 board',
+    );
+  });
 });

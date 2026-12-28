@@ -17,10 +17,14 @@
     <section class="active-timer-banner" role="status" data-testid="focus-active-timer-banner">
       <div class="timer-banner-info">
         <mat-icon class="pulse-icon" aria-hidden="true">timer</mat-icon>
-        <div>
+        <a
+          class="timer-banner-link"
+          [routerLink]="['/boards', timer.boardId, 'cards', timer.cardKey]"
+          data-testid="focus-active-timer-link"
+        >
           <strong>{{ timer.cardKey }}</strong> — {{ timer.cardTitle }}
           <span class="timer-board-name">({{ timer.boardTitle }})</span>
-        </div>
+        </a>
       </div>
       <div class="timer-banner-actions">
         <span class="elapsed-clock" data-testid="focus-active-timer-elapsed">
@@ -59,6 +63,63 @@
     </div>
   } @else {
     <div class="focus-buckets">
+      <section class="focus-bucket today-plan-section" data-testid="focus-bucket-today-plan">
+        <div class="bucket-title-row">
+          <h2 class="bucket-title">
+            <mat-icon aria-hidden="true">stars</mat-icon>
+            <span>Today's Plan</span>
+            <span class="bucket-count">{{ todayPlan().length }}</span>
+          </h2>
+          @if (todayPlan().length > 1) {
+            <span class="bucket-hint">Drag handle to prioritize your sequence</span>
+          }
+        </div>
+
+        @if (todayPlan().length === 0) {
+          <div class="today-plan-empty" data-testid="focus-today-plan-empty">
+            Star items below to pull them into Today's Plan and prioritize your day.
+          </div>
+        } @else {
+          <div
+            class="focus-cards-list today-plan-list"
+            cdkDropList
+            [cdkDropListData]="todayPlan()"
+            (cdkDropListDropped)="onTodayPlanDrop($event)"
+          >
+            @for (item of todayPlan(); track item.cardId) {
+              <article
+                class="focus-card-row today-plan-row"
+                [attr.data-card-key]="item.cardKey"
+                cdkDrag
+                [cdkDragData]="item"
+              >
+                <div
+                  class="board-stripe"
+                  [style.background-color]="item.boardAccentColor"
+                  aria-hidden="true"
+                ></div>
+
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="plan-drag-handle"
+                  cdkDragHandle
+                  aria-label="Drag to reorder in Today's Plan"
+                  matTooltip="Drag to prioritize"
+                  data-testid="focus-plan-drag-handle"
+                >
+                  <mat-icon>drag_indicator</mat-icon>
+                </button>
+
+                <ng-container
+                  *ngTemplateOutlet="focusCardContent; context: { $implicit: item }"
+                ></ng-container>
+              </article>
+            }
+          </div>
+        }
+      </section>
+
       @for (bucket of buckets(); track bucket.id) {
         @if (bucket.items.length > 0) {
           <section class="focus-bucket" [attr.data-testid]="bucket.testId">
@@ -77,75 +138,9 @@
                     aria-hidden="true"
                   ></div>
 
-                  <div class="card-main">
-                    <div class="card-top-meta">
-                      <span class="card-key">{{ item.cardKey }}</span>
-                      <span class="board-chip">{{ item.boardTitle }}</span>
-                      <span class="column-chip">{{ item.columnTitle }}</span>
-                      @if (hasPriority(item.priority)) {
-                        <span class="priority-chip">{{ priorityLabel(item.priority) }}</span>
-                      }
-                      @if (item.isBlocked) {
-                        <span class="blocked-chip">Blocked</span>
-                      }
-                    </div>
-
-                    <a
-                      class="focus-card-link"
-                      [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
-                    >
-                      {{ item.title }}
-                    </a>
-
-                    <div class="card-sub-meta">
-                      @if (item.dueDate) {
-                        <span>Due {{ item.dueDate | date: 'MMM d, y' }}</span>
-                      }
-                      @if (item.timeTrackingEnabled && item.totalTrackedSeconds > 0) {
-                        <span>Tracked: {{ formatDuration(item.totalTrackedSeconds) }}</span>
-                      }
-                    </div>
-                  </div>
-
-                  <div class="card-quick-actions">
-                    @if (item.hasRunningTimer) {
-                      <button
-                        mat-stroked-button
-                        color="warn"
-                        type="button"
-                        (click)="stopActiveTimer()"
-                        [disabled]="busyCardId() === item.cardId"
-                      >
-                        <mat-icon>stop</mat-icon>
-                        <span>Stop</span>
-                      </button>
-                    } @else if (item.timeTrackingEnabled) {
-                      <button
-                        mat-stroked-button
-                        type="button"
-                        (click)="startCardTimer(item)"
-                        [disabled]="busyCardId() === item.cardId"
-                        data-testid="focus-start-timer-btn"
-                      >
-                        <mat-icon>play_arrow</mat-icon>
-                        <span>Timer</span>
-                      </button>
-                    }
-
-                    @if (item.doneColumnId) {
-                      <button
-                        mat-flat-button
-                        color="primary"
-                        type="button"
-                        (click)="markDone(item)"
-                        [disabled]="busyCardId() === item.cardId"
-                        data-testid="focus-mark-done-btn"
-                      >
-                        <mat-icon>check</mat-icon>
-                        <span>Done</span>
-                      </button>
-                    }
-                  </div>
+                  <ng-container
+                    *ngTemplateOutlet="focusCardContent; context: { $implicit: item }"
+                  ></ng-container>
                 </article>
               }
             </div>
@@ -155,3 +150,161 @@
     </div>
   }
 </div>
+
+<ng-template #focusCardContent let-item>
+  <div class="card-main">
+    <div class="card-top-meta">
+      <span class="card-key">{{ item.cardKey }}</span>
+      <span class="board-chip">{{ item.boardTitle }}</span>
+      <span class="column-chip">{{ item.columnTitle }}</span>
+      @if (hasPriority(item.priority)) {
+        <span class="priority-chip">{{ priorityLabel(item.priority) }}</span>
+      }
+      @if (item.isBlocked) {
+        <span class="blocked-chip">Blocked</span>
+      }
+    </div>
+
+    <div class="card-title-row">
+      <button
+        type="button"
+        class="focus-card-link"
+        (click)="openCardDrawer(item)"
+        [disabled]="drawerLoading()"
+        data-testid="focus-open-card-btn"
+      >
+        {{ item.title }}
+      </button>
+      <a
+        mat-icon-button
+        class="open-board-icon-btn"
+        [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
+        matTooltip="Open on board"
+        aria-label="Open on board"
+        data-testid="focus-card-board-link"
+      >
+        <mat-icon>open_in_new</mat-icon>
+      </a>
+    </div>
+
+    <div class="card-sub-meta">
+      @if (item.dueDate) {
+        <span>Due {{ item.dueDate | date: 'MMM d, y' }}</span>
+      }
+      @if (item.timeTrackingEnabled && (item.totalTrackedSeconds > 0 || item.estimatedMinutes)) {
+        <span>
+          Tracked: {{ formatDuration(item.totalTrackedSeconds) }}
+          @if (item.estimatedMinutes) {
+            / {{ formatEstimate(item.estimatedMinutes) }}
+          }
+        </span>
+      }
+    </div>
+  </div>
+
+  <div class="card-quick-actions">
+    <button
+      mat-icon-button
+      type="button"
+      class="focus-pin-btn"
+      [class.pinned]="item.isPinnedForToday"
+      (click)="togglePin(item)"
+      [disabled]="busyCardId() === item.cardId"
+      [attr.aria-pressed]="!!item.isPinnedForToday"
+      [attr.aria-label]="item.isPinnedForToday ? 'Unpin from Today Plan' : 'Pin to Today Plan'"
+      [matTooltip]="item.isPinnedForToday ? 'Remove from Today\'s Plan' : 'Pin to Today\'s Plan'"
+      data-testid="focus-pin-btn"
+    >
+      <mat-icon>{{ item.isPinnedForToday ? 'star' : 'star_border' }}</mat-icon>
+    </button>
+
+    <button
+      mat-icon-button
+      type="button"
+      [matMenuTriggerFor]="snoozeMenu"
+      [disabled]="busyCardId() === item.cardId"
+      aria-label="Reschedule due date"
+      matTooltip="Reschedule due date"
+      data-testid="focus-snooze-btn"
+    >
+      <mat-icon>event_repeat</mat-icon>
+    </button>
+    <mat-menu #snoozeMenu="matMenu">
+      <button mat-menu-item type="button" (click)="snoozeCard(item, 'today')">
+        <mat-icon>today</mat-icon>
+        <span>Today</span>
+      </button>
+      <button mat-menu-item type="button" (click)="snoozeCard(item, 'tomorrow')">
+        <mat-icon>wb_sunny</mat-icon>
+        <span>Tomorrow</span>
+      </button>
+      <button mat-menu-item type="button" (click)="snoozeCard(item, 'nextMonday')">
+        <mat-icon>next_week</mat-icon>
+        <span>Next Monday</span>
+      </button>
+      <button mat-menu-item type="button" (click)="snoozeCard(item, 'nextWeek')">
+        <mat-icon>date_range</mat-icon>
+        <span>Next Week (+7d)</span>
+      </button>
+      @if (item.dueDate) {
+        <button mat-menu-item type="button" (click)="snoozeCard(item, 'clear')">
+          <mat-icon>event_busy</mat-icon>
+          <span>Clear due date</span>
+        </button>
+      }
+    </mat-menu>
+
+    @if (item.hasRunningTimer) {
+      <button
+        mat-stroked-button
+        color="warn"
+        type="button"
+        (click)="stopActiveTimer()"
+        [disabled]="busyCardId() === item.cardId"
+      >
+        <mat-icon>stop</mat-icon>
+        <span>Stop</span>
+      </button>
+    } @else if (item.timeTrackingEnabled) {
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="startCardTimer(item)"
+        [disabled]="busyCardId() === item.cardId"
+        data-testid="focus-start-timer-btn"
+      >
+        <mat-icon>play_arrow</mat-icon>
+        <span>Timer</span>
+      </button>
+    }
+
+    @if (item.doneColumnId) {
+      <button
+        mat-flat-button
+        color="primary"
+        type="button"
+        (click)="markDone(item)"
+        [disabled]="busyCardId() === item.cardId"
+        data-testid="focus-mark-done-btn"
+      >
+        <mat-icon>check</mat-icon>
+        <span>Done</span>
+      </button>
+    }
+  </div>
+</ng-template>
+
+@if (drawerContext(); as drawer) {
+  <app-card-detail-drawer
+    [board]="drawer.board"
+    [card]="drawer.card"
+    [boardCards]="drawer.board.cards"
+    [canEdit]="drawer.canEdit"
+    (closed)="closeCardDrawer()"
+    (cardUpdated)="onDrawerCardUpdated($event)"
+    (cardMoved)="onDrawerCardRemoved()"
+    (cardArchived)="onDrawerCardRemoved()"
+    (cardDeleted)="onDrawerCardRemoved()"
+    (openLinkedCard)="openLinkedCardFromDrawer($event)"
+  ></app-card-detail-drawer>
+}

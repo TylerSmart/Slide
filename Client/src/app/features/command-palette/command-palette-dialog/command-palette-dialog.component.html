@@ -163,7 +163,7 @@
         <button
           mat-icon-button
           type="button"
-          (click)="quickCreateOpen.set(false)"
+          (click)="exitQuickCreate()"
           aria-label="Back to search"
         >
           <mat-icon>arrow_back</mat-icon>
@@ -208,6 +208,7 @@
         >
           <mat-label>Card title</mat-label>
           <input
+            #quickTitleInput
             matInput
             type="text"
             [value]="quickCardTitle()"
@@ -220,7 +221,7 @@
       </div>
 
       <div class="qc-actions dialog-footer">
-        <button mat-button type="button" (click)="quickCreateOpen.set(false)">Cancel</button>
+        <button mat-button type="button" (click)="exitQuickCreate()">Cancel</button>
         <button
           mat-flat-button
           color="primary"

@@ -58,6 +58,34 @@
     </nav>
 
     <div class="top-actions">
+      @if (activeTimer(); as timer) {
+        <div class="global-active-timer-pill" data-testid="global-active-timer-pill">
+          <a
+            class="timer-pill-link"
+            [routerLink]="['/boards', timer.boardId, 'cards', timer.cardKey]"
+            [matTooltip]="'Running on ' + timer.cardKey + ': ' + timer.cardTitle"
+          >
+            <mat-icon class="timer-pill-icon" aria-hidden="true">timer</mat-icon>
+            <span class="timer-pill-key">{{ timer.cardKey }}</span>
+            <span class="timer-pill-elapsed" data-testid="global-active-timer-elapsed">
+              {{ activeTimerElapsed() }}
+            </span>
+          </a>
+          <button
+            mat-icon-button
+            type="button"
+            class="compact-icon-btn timer-pill-stop"
+            [disabled]="timerStopping()"
+            (click)="stopGlobalActiveTimer()"
+            aria-label="Stop running timer"
+            matTooltip="Stop timer"
+            data-testid="global-active-timer-stop-btn"
+          >
+            <mat-icon>stop</mat-icon>
+          </button>
+        </div>
+      }
+
       <button
         mat-icon-button
         type="button"
@@ -142,8 +170,14 @@
       </button>
       <mat-menu #userMenu="matMenu">
         <div class="user-menu-header">
-          <div class="user-menu-avatar" aria-hidden="true">
-            {{ (authService.currentUser()?.username || 'U').charAt(0).toUpperCase() }}
+          @let uc = avatarColors(authService.currentUser()?.username);
+          <div
+            class="user-menu-avatar"
+            [style.background-color]="uc.bg"
+            [style.color]="uc.fg"
+            aria-hidden="true"
+          >
+            {{ avatarInitials(authService.currentUser()?.username || 'User') }}
           </div>
           <div class="user-menu-identity">
             <span class="user-menu-name">{{ authService.currentUser()?.username }}</span>

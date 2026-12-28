@@ -1,4 +1,4 @@
-import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatDividerModule } from '@angular/material/divider';
@@ -15,13 +15,17 @@ import {
   RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
-import { filter, fromEvent, map, startWith } from 'rxjs';
+import { EMPTY, catchError, filter, fromEvent, map, of, startWith } from 'rxjs';
 import { APP_BRAND_ICON, APP_BRAND_MARK_SRC, APP_NAME } from '../../../app.branding';
 import { AccountService } from '../../../core/services/account/account.service';
 import { AuthService } from '../../../core/services/auth/auth.service';
 import { PwaService } from '../../../core/services/pwa/pwa.service';
 import { ThemeMode, ThemeService } from '../../../core/services/theme/theme.service';
-import { CommandPaletteDialogComponent } from '../../command-palette/command-palette-dialog/command-palette-dialog.component';
+import {
+  TimeTrackingService,
+  formatDurationSeconds,
+} from '../../../core/services/time-tracking/time-tracking.service';
+import { getAvatarColors, getAvatarInitials } from '../../../core/utils/avatar';
 import { NotificationBellComponent } from '../../notifications/notification-bell/notification-bell.component';
 
 const THEME_ICONS: Record<ThemeMode, string> = {
@@ -67,21 +71,67 @@ export class AppShellComponent {
   protected readonly appName = APP_NAME;
   protected readonly brandIcon = APP_BRAND_ICON;
   protected readonly brandMarkSrc = APP_BRAND_MARK_SRC;
+  protected readonly avatarInitials = getAvatarInitials;
+  protected readonly avatarColors = getAvatarColors;
   protected readonly accountService = inject(AccountService);
   protected readonly authService = inject(AuthService);
   protected readonly themeService = inject(ThemeService);
   protected readonly pwaService = inject(PwaService);
+  protected readonly timeTrackingService = inject(TimeTrackingService);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly isRemountingOutlet = signal<boolean>(false);
+  protected readonly activeTimer = this.timeTrackingService.activeTimer;
+  protected readonly timerStopping = signal(false);
+  private readonly timerTickMs = signal(Date.now());
   private remountTimerId: ReturnType<typeof setTimeout> | null = null;
 
+  protected readonly activeTimerElapsed = computed(() => {
+    const timer = this.activeTimer();
+    if (!timer) {
+      return '';
+    }
+    const elapsedSec = Math.max(
+      0,
+      Math.floor((this.timerTickMs() - new Date(timer.startedAt).getTime()) / 1000),
+    );
+    return formatDurationSeconds(elapsedSec);
+  });
+
   constructor() {
+    if (this.authService.isAuthenticated()) {
+      (this.timeTrackingService.refreshActiveTimer?.() ?? EMPTY)
+        .pipe(
+          catchError(() => of(null)),
+          takeUntilDestroyed(this.destroyRef),
+        )
+        .subscribe();
+    }
+
+    effect((onCleanup) => {
+      if (!this.activeTimer()) {
+        return;
+      }
+      this.timerTickMs.set(Date.now());
+      const id = setInterval(() => {
+        this.timerTickMs.set(Date.now());
+      }, 1000);
+      onCleanup(() => clearInterval(id));
+    });
+
     this.authService.backendRecovered$
       ?.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((bootedWhileOffline) => {
+        if (this.authService.isAuthenticated()) {
+          (this.timeTrackingService.refreshActiveTimer?.() ?? EMPTY)
+            .pipe(
+              catchError(() => of(null)),
+              takeUntilDestroyed(this.destroyRef),
+            )
+            .subscribe();
+        }
         if (bootedWhileOffline && this.dialog.openDialogs.length === 0) {
           this.remountActiveView();
         }
@@ -91,6 +141,9 @@ export class AppShellComponent {
       fromEvent<KeyboardEvent>(window, 'keydown')
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe((event) => {
+          if (event.defaultPrevented) {
+            return;
+          }
           if (
             (event.ctrlKey || event.metaKey) &&
             !event.altKey &&
@@ -133,26 +186,57 @@ export class AppShellComponent {
   protected readonly themeIcon = computed(() => THEME_ICONS[this.themeService.mode()]);
   protected readonly themeLabel = computed(() => THEME_LABELS[this.themeService.mode()]);
 
+  private commandPaletteRef: ReturnType<MatDialog['open']> | null = null;
+  private commandPaletteLoading = false;
+
   protected openCommandPalette(): void {
-    const existing = this.dialog.openDialogs?.find(
-      (ref) => ref.componentInstance instanceof CommandPaletteDialogComponent,
-    );
-    if (existing) {
-      existing.close();
+    if (this.commandPaletteRef) {
+      this.commandPaletteRef.close();
+      return;
+    }
+    if (this.commandPaletteLoading) {
       return;
     }
 
-    this.dialog.open(CommandPaletteDialogComponent, {
-      width: '620px',
-      maxWidth: '95vw',
-      position: { top: 'min(8vh, 64px)' },
-      panelClass: ['search-dialog-panel', 'command-palette-panel'],
-      autoFocus: false,
-    });
+    this.commandPaletteLoading = true;
+    void import('../../command-palette/command-palette-dialog/command-palette-dialog.component')
+      .then(({ CommandPaletteDialogComponent }) => {
+        const ref = this.dialog.open(CommandPaletteDialogComponent, {
+          width: '620px',
+          maxWidth: '95vw',
+          position: { top: 'min(8vh, 64px)' },
+          panelClass: ['search-dialog-panel', 'command-palette-panel'],
+          autoFocus: false,
+        });
+        this.commandPaletteRef = ref;
+        ref?.afterClosed?.().subscribe(() => {
+          if (this.commandPaletteRef === ref) {
+            this.commandPaletteRef = null;
+          }
+        });
+      })
+      .finally(() => {
+        this.commandPaletteLoading = false;
+      });
   }
 
   onLogout(): void {
     this.authService.logout();
+  }
+
+  protected stopGlobalActiveTimer(): void {
+    const timer = this.activeTimer();
+    if (!timer || this.timerStopping()) {
+      return;
+    }
+    this.timerStopping.set(true);
+    this.timeTrackingService
+      .stopTimer(timer.boardId, timer.cardId, timer.entryId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => this.timerStopping.set(false),
+        error: () => this.timerStopping.set(false),
+      });
   }
 
   private remountActiveView(): void {

@@ -479,6 +479,16 @@
             background-color: var(--mat-sys-surface-container-highest);
             color: var(--mat-sys-on-surface-variant);
           }
+
+          &.badge-scope {
+            background-color: var(--mat-sys-secondary-container);
+            color: var(--mat-sys-on-secondary-container);
+          }
+
+          &.badge-board-limit {
+            background-color: var(--mat-sys-tertiary-container);
+            color: var(--mat-sys-on-tertiary-container);
+          }
         }
       }
 

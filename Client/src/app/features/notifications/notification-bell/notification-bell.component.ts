@@ -50,6 +50,7 @@ const NOTIFICATION_META_MAP: Record<number, NotificationCardMeta> = {
   [NotificationTypes.AutomationTriggered]: { icon: 'bolt', label: 'Automation', tone: 'neutral' },
   [NotificationTypes.DueToday]: { icon: 'today', label: 'Due today', tone: 'warning' },
   [NotificationTypes.General]: { icon: 'notifications', label: 'Notification', tone: 'accent' },
+  [NotificationTypes.CardUnblocked]: { icon: 'lock_open', label: 'Unblocked', tone: 'accent' },
 };
 
 const DEFAULT_NOTIFICATION_META: NotificationCardMeta = {
