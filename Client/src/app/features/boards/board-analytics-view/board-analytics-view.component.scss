@@ -221,6 +221,7 @@
   height: 100%;
   border-radius: 999px;
   transition: width 0.2s ease;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mat-sys-on-surface) 14%, transparent);
 
   &.is-burnup {
     background-color: var(--app-success);
@@ -321,6 +322,7 @@
 .risk-pill.is-over-sle {
   background-color: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
+  border: 1px solid color-mix(in srgb, var(--mat-sys-error) 35%, transparent);
 }
 
 .age-value {

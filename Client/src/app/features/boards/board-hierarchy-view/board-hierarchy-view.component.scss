@@ -399,16 +399,22 @@
 }
 
 .tree-assignee-avatar {
+  box-sizing: border-box;
+  flex: 0 0 24px;
   width: 24px;
   height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 0.7rem;
   font-weight: 700;
+  line-height: 1;
   background: var(--mat-sys-primary-container);
   color: var(--mat-sys-on-primary-container);
-  flex-shrink: 0;
 }
 
 .col-actions {

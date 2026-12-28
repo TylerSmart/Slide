@@ -163,7 +163,7 @@ export class BoardAnalyticsViewComponent {
         data: pts.map((p) => (usePoints ? p.donePoints : p.doneCards)),
         colorRole: 'success',
         fill: true,
-        fillAlpha: 0.34,
+        fillAlpha: 0.28,
         unit,
       },
       {
@@ -171,7 +171,7 @@ export class BoardAnalyticsViewComponent {
         data: pts.map((p) => (usePoints ? p.activePoints : p.activeCards)),
         colorRole: 'warning',
         fill: true,
-        fillAlpha: 0.34,
+        fillAlpha: 0.28,
         unit,
       },
       {
@@ -179,7 +179,7 @@ export class BoardAnalyticsViewComponent {
         data: pts.map((p) => (usePoints ? p.backlogPoints : p.backlogCards)),
         colorRole: 'primary',
         fill: true,
-        fillAlpha: 0.24,
+        fillAlpha: 0.22,
         unit,
       },
     ];

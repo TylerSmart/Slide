@@ -177,7 +177,9 @@
             [style.color]="uc.fg"
             aria-hidden="true"
           >
-            {{ avatarInitials(authService.currentUser()?.username || 'User') }}
+            <span class="avatar-initials">{{
+              avatarInitials(authService.currentUser()?.username || 'User')
+            }}</span>
           </div>
           <div class="user-menu-identity">
             <span class="user-menu-name">{{ authService.currentUser()?.username }}</span>

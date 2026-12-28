@@ -105,15 +105,20 @@
 }
 
 .user-avatar {
-  flex-shrink: 0;
+  box-sizing: border-box;
+  flex: 0 0 36px;
   width: 36px;
   height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
   font-size: 0.95rem;
+  line-height: 1;
   background-color: var(--mat-sys-primary-container);
   color: var(--mat-sys-on-primary-container);
 }

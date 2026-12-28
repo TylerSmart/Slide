@@ -66,7 +66,7 @@
     <mat-option [value]="user" [attr.data-testid]="'user-search-option-' + user.username">
       <div class="user-option-row">
         <span class="user-option-avatar" aria-hidden="true">
-          {{ user.username.charAt(0).toUpperCase() }}
+          <span class="avatar-initials">{{ user.username.charAt(0).toUpperCase() }}</span>
         </span>
         <div class="user-option-text">
           <span class="user-option-name">{{ user.username }}</span>

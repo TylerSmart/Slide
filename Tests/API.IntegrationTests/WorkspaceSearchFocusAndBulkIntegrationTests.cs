@@ -481,6 +481,30 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
             )
         ).EnsureSuccessStatusCode();
 
+        // Attach two labels out of position order to verify Position sorting in /api/focus
+        var urgentLabel = board.Labels.First(l => l.Name == "Urgent");
+        var featureLabel = board.Labels.First(l => l.Name == "Feature");
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/bulk",
+                new BulkCardActionRequest(
+                    [overdueCard.Id],
+                    BulkCardActionType.AddLabel,
+                    LabelId: urgentLabel.Id
+                )
+            )
+        ).EnsureSuccessStatusCode();
+        (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/bulk",
+                new BulkCardActionRequest(
+                    [overdueCard.Id],
+                    BulkCardActionType.AddLabel,
+                    LabelId: featureLabel.Id
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
         // Start timer on overdueCard to verify ActiveTimer shows up in /api/focus
         (
             await _ownerClient.PostAsJsonAsync(
@@ -529,10 +553,46 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
                 .Concat(focus.InProgressAndOther)
                 .Any(c => c.CardId == doneCard.Id)
         );
-        Assert.AreEqual(
-            doneCol.Id,
-            focus.Overdue.First(c => c.CardId == overdueCard.Id).DoneColumnId
+        var focusOverdue = focus.Overdue.First(c => c.CardId == overdueCard.Id);
+        Assert.AreEqual(doneCol.Id, focusOverdue.DoneColumnId);
+        Assert.IsNotNull(focusOverdue.Labels);
+        Assert.HasCount(2, focusOverdue.Labels);
+        CollectionAssert.AreEqual(
+            new[] { featureLabel.Name, urgentLabel.Name },
+            focusOverdue.Labels.Select(l => l.Name).ToArray()
         );
+        CollectionAssert.AreEqual(
+            new[] { featureLabel.Color, urgentLabel.Color },
+            focusOverdue.Labels.Select(l => l.Color).ToArray()
+        );
+
+        // Disabling the Labels board feature omits labels in /api/focus for that board
+        var disableLabelsResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}",
+            new UpdateBoardRequest(
+                Title: board.Title,
+                Description: board.Description,
+                KeyPrefix: board.KeyPrefix,
+                Icon: board.Icon,
+                AccentColor: board.AccentColor,
+                BackgroundType: board.BackgroundType,
+                BackgroundValue: board.BackgroundValue,
+                DefaultCardDensity: board.DefaultCardDensity,
+                FeatureSettings: (board.FeatureSettings ?? BoardFeatureSettingsDto.FullDefault) with
+                {
+                    Labels = false,
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, disableLabelsResp.StatusCode);
+
+        var focusWithoutLabels = await _ownerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(focusWithoutLabels);
+        var disabledOverdue = focusWithoutLabels.Overdue.First(c => c.CardId == overdueCard.Id);
+        Assert.IsNotNull(disabledOverdue.Labels);
+        Assert.HasCount(0, disabledOverdue.Labels);
     }
 
     [TestMethod]

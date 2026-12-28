@@ -45,6 +45,10 @@ describe('MyFocusComponent', () => {
       pinSortOrder: null,
       estimatedMinutes: 60,
       warnOnCompleteBlocked: true,
+      labels: [
+        { id: 'lbl-1', boardId: 'b-1', name: 'Backend', color: '#2563eb' },
+        { id: 'lbl-2', boardId: 'b-1', name: 'Security', color: '#dc2626' },
+      ],
     },
     {
       cardId: 'c-2',
@@ -69,6 +73,7 @@ describe('MyFocusComponent', () => {
       pinSortOrder: null,
       estimatedMinutes: null,
       warnOnCompleteBlocked: true,
+      labels: [],
     },
     {
       cardId: 'c-3',
@@ -298,6 +303,19 @@ describe('MyFocusComponent', () => {
     ).toBeTruthy();
     expect(fixture.nativeElement.textContent).toContain('ENG-1');
     expect(fixture.nativeElement.textContent).toContain('Fix overdue job');
+
+    const engRow = fixture.nativeElement.querySelector(
+      '[data-testid="focus-bucket-overdue"] [data-card-key="ENG-1"]',
+    ) as HTMLElement;
+    const engLabels = Array.from(engRow.querySelectorAll('[data-testid="focus-card-label"]')).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(engLabels).toEqual(['Backend', 'Security']);
+
+    const chrRow = fixture.nativeElement.querySelector(
+      '[data-testid="focus-bucket-overdue"] [data-card-key="CHR-1"]',
+    ) as HTMLElement;
+    expect(chrRow.querySelector('[data-testid="focus-card-labels"]')).toBeNull();
   });
 
   it('shows timer button and tracked duration only when timeTrackingEnabled is true, while keeping stop button for running timers', () => {
@@ -332,11 +350,14 @@ describe('MyFocusComponent', () => {
     component['togglePin'](overdueItems[0]);
     expect(mockWorkspaceQuery.pinFocusCard).toHaveBeenCalledWith('c-1');
     fixture.detectChanges();
-    expect(
-      fixture.nativeElement.querySelector(
-        '[data-testid="focus-bucket-today-plan"] .today-plan-row',
-      ),
-    ).toBeTruthy();
+    const pinnedRow = fixture.nativeElement.querySelector(
+      '[data-testid="focus-bucket-today-plan"] .today-plan-row',
+    ) as HTMLElement;
+    expect(pinnedRow).toBeTruthy();
+    const pinnedLabels = Array.from(
+      pinnedRow.querySelectorAll('[data-testid="focus-card-label"]'),
+    ).map((el) => el.textContent?.trim());
+    expect(pinnedLabels).toEqual(['Backend', 'Security']);
 
     // Snooze due date via bulkEditCards
     component['snoozeCard'](overdueItems[0], 'tomorrow');

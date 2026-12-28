@@ -233,7 +233,9 @@
                         <span class="assignee-stack">
                           @for (username of card.assigneeUsernames; track username) {
                             <span class="assignee-avatar" [matTooltip]="username">
-                              {{ username.charAt(0).toUpperCase() }}
+                              <span class="avatar-initials">{{
+                                username.charAt(0).toUpperCase()
+                              }}</span>
                             </span>
                           }
                         </span>

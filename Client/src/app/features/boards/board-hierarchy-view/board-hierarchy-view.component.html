@@ -358,7 +358,7 @@
             <div class="assignees-cell-inner">
               @for (a of row.card.assignees; track a.userId) {
                 <span class="tree-assignee-avatar" [matTooltip]="a.username">
-                  {{ a.username.charAt(0).toUpperCase() }}
+                  <span class="avatar-initials">{{ a.username.charAt(0).toUpperCase() }}</span>
                 </span>
               }
             </div>

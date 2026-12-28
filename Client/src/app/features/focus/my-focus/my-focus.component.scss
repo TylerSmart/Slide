@@ -104,11 +104,15 @@
 }
 
 .bucket-count {
+  display: inline-block;
   font-size: 0.78rem;
-  padding: 0.1rem 0.5rem;
+  line-height: 1;
+  padding: 0.24rem 0.5rem;
   border-radius: 999px;
   background: var(--mat-sys-surface-container-high);
   color: var(--mat-sys-on-surface-variant);
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .focus-cards-list {
@@ -166,12 +170,16 @@
 .column-chip,
 .priority-chip,
 .blocked-chip {
+  display: inline-block;
   font-size: 0.72rem;
   font-weight: 600;
-  padding: 0.12rem 0.45rem;
+  line-height: 1;
+  padding: 0.28rem 0.5rem;
   border-radius: 999px;
   background: var(--mat-sys-surface-container-high);
   color: var(--mat-sys-on-surface);
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .blocked-chip {
@@ -276,6 +284,50 @@
   gap: 0.75rem;
   font-size: 0.8rem;
   color: var(--mat-sys-on-surface-variant);
+}
+
+.focus-card-labels {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.focus-label-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-height: 20px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0.26rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--pill-color, #64748b) 38%, transparent);
+  background: color-mix(in srgb, var(--pill-color, #64748b) 14%, var(--mat-sys-surface));
+  color: var(--mat-sys-on-surface);
+  max-width: 100%;
+}
+
+.focus-label-dot {
+  width: 7px;
+  height: 7px;
+  min-width: 7px;
+  min-height: 7px;
+  aspect-ratio: 1 / 1;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.focus-label-name {
+  display: block;
+  line-height: 1;
+  overflow-x: clip;
+  overflow-y: visible;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
 }
 
 .card-quick-actions {

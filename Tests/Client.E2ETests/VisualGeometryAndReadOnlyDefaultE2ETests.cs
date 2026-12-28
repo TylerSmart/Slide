@@ -171,12 +171,18 @@ public sealed class VisualGeometryAndReadOnlyDefaultE2ETests : E2ETestBase
         await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
         await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Dark" }).ClickAsync();
         await ExpectNoHorizontalOverflowAsync();
+        await AssertCircularAvatarsCenteredAsync();
         await CaptureAsync("board-kanban-1280-dark");
 
         // 8. Mobile 360x800 Dark Theme (let sidebar transition settle)
         await Page.SetViewportSizeAsync(360, 800);
         await Page.WaitForTimeoutAsync(350);
         await ExpectNoHorizontalOverflowAsync();
+        await Page.GetByTestId("mobile-filter-toggle-btn").ClickAsync();
+        await Expect(Page.GetByTestId("mobile-filter-close-btn")).ToBeVisibleAsync();
+        await Expect(Page.Locator(".assignee-filter-avatar").First).ToBeVisibleAsync();
+        await AssertCircularAvatarsCenteredAsync();
+        await Page.GetByTestId("mobile-filter-close-btn").ClickAsync();
         await CaptureAsync("board-kanban-360-dark");
 
         await card.Locator("a.card-title-link").ClickAsync();
@@ -222,6 +228,44 @@ public sealed class VisualGeometryAndReadOnlyDefaultE2ETests : E2ETestBase
         Assert.IsFalse(
             overflow,
             $"Horizontal overflow detected at viewport {Page.ViewportSize?.Width}x{Page.ViewportSize?.Height} on {Page.Url}"
+        );
+    }
+
+    private async Task AssertCircularAvatarsCenteredAsync()
+    {
+        var issues = await Page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const errs = [];
+                const avatars = Array.from(document.querySelectorAll('.assignee-filter-avatar'));
+                if (avatars.length === 0) {
+                    errs.push('Expected at least one .assignee-filter-avatar element on the board toolbar.');
+                    return errs;
+                }
+                for (const btn of avatars) {
+                    const rect = btn.getBoundingClientRect();
+                    if (Math.abs(rect.width - rect.height) > 0.5 || rect.width < 28) {
+                        errs.push(`Avatar button not 1:1 circle: ${rect.width.toFixed(2)}x${rect.height.toFixed(2)}`);
+                    }
+                    const child = btn.querySelector('.avatar-initials');
+                    if (!child) {
+                        errs.push('Missing .avatar-initials wrapper inside .assignee-filter-avatar.');
+                        continue;
+                    }
+                    const cr = child.getBoundingClientRect();
+                    const dx = Math.abs((cr.left + cr.width / 2) - (rect.left + rect.width / 2));
+                    const dy = Math.abs((cr.top + cr.height / 2) - (rect.top + rect.height / 2));
+                    if (dx > 1.0 || dy > 1.0) {
+                        errs.push(`Avatar initials off-center: dx=${dx.toFixed(2)} dy=${dy.toFixed(2)}`);
+                    }
+                }
+                return errs;
+            }
+            """
+        );
+        Assert.IsEmpty(
+            issues,
+            $"Avatar circle geometry issues at {Page.ViewportSize?.Width}x{Page.ViewportSize?.Height}:\n{string.Join("\n", issues)}"
         );
     }
 }

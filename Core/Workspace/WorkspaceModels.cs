@@ -66,7 +66,8 @@ public sealed record FocusCardItemDto(
     bool IsPinnedForToday = false,
     int? PinSortOrder = null,
     int? EstimatedMinutes = null,
-    bool WarnOnCompleteBlocked = true
+    bool WarnOnCompleteBlocked = true,
+    IReadOnlyList<BoardLabelDto>? Labels = null
 );
 
 public sealed record MyFocusResponseDto(

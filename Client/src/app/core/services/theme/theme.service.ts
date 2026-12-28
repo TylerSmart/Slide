@@ -366,6 +366,11 @@ export class ThemeService {
     rootStyle.setProperty('--app-chart-2', CHART_SERIES_COLORS[1][theme]);
     rootStyle.setProperty('--app-chart-3', CHART_SERIES_COLORS[2][theme]);
     rootStyle.setProperty('--app-chart-4', CHART_SERIES_COLORS[3][theme]);
+    rootStyle.setProperty('--app-chart-success', theme === 'dark' ? '#4ade80' : '#15803d');
+    rootStyle.setProperty('--app-chart-warning', theme === 'dark' ? '#fbbf24' : '#d97706');
+    rootStyle.setProperty('--app-chart-tooltip-bg', theme === 'dark' ? '#1e2028' : '#ffffff');
+    rootStyle.setProperty('--app-chart-tooltip-text', theme === 'dark' ? '#f3f4f6' : '#111827');
+    rootStyle.setProperty('--app-chart-tooltip-border', theme === 'dark' ? '#4b5563' : '#cbd5e1');
 
     // Sync PWA title bar / mobile status bar theme color
     const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

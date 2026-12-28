@@ -187,6 +187,25 @@
       </a>
     </div>
 
+    @if ((item.labels?.length ?? 0) > 0) {
+      <div class="focus-card-labels" data-testid="focus-card-labels">
+        @for (label of item.labels ?? []; track label.id) {
+          <span
+            class="focus-label-pill"
+            [style.--pill-color]="label.color"
+            data-testid="focus-card-label"
+          >
+            <span
+              class="focus-label-dot"
+              [style.background-color]="label.color"
+              aria-hidden="true"
+            ></span>
+            <span class="focus-label-name">{{ label.name }}</span>
+          </span>
+        }
+      </div>
+    }
+
     <div class="card-sub-meta">
       @if (item.dueDate) {
         <span>Due {{ item.dueDate | date: 'MMM d, y' }}</span>

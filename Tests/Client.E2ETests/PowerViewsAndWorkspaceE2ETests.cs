@@ -446,6 +446,87 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
+    public async Task MyFocus_DisplaysAssignedCardLabelsInBucketsAndTodayPlan()
+    {
+        await RegisterAndLoginAsync();
+        await CreateBoardAsync("Focus Labels Board", "FLB");
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog.GetByTestId("create-card-title-input").FillAsync("Labeled Focus Item");
+
+        await createDialog.GetByTestId("create-card-labels-select").ClickAsync();
+        await Page.Locator(".cdk-overlay-pane mat-option", new() { HasText = "Bug" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane mat-option", new() { HasText = "Feature" })
+            .ClickAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // Navigate to My Focus (/focus) and confirm labels appear on the card row
+        await Page.GetByTestId("nav-focus-link").ClickAsync();
+        var focusPage = Page.GetByTestId("my-focus-page");
+        await Expect(focusPage).ToBeVisibleAsync();
+
+        var backlogCard = focusPage.Locator(
+            "[data-testid='focus-bucket-backlog'] .focus-card-row[data-card-key='FLB-1']"
+        );
+        await Expect(backlogCard).ToBeVisibleAsync();
+        var bucketLabels = backlogCard.GetByTestId("focus-card-label");
+        await Expect(bucketLabels).ToHaveCountAsync(2);
+        await Expect(bucketLabels.Nth(0)).ToContainTextAsync("Bug");
+        await Expect(bucketLabels.Nth(1)).ToContainTextAsync("Feature");
+
+        // Pin card into Today's Plan and confirm labels also render in the pinned row
+        await backlogCard.GetByTestId("focus-pin-btn").ClickAsync();
+        var pinnedCard = focusPage.Locator(
+            "[data-testid='focus-bucket-today-plan'] .focus-card-row[data-card-key='FLB-1']"
+        );
+        await Expect(pinnedCard).ToBeVisibleAsync();
+        var pinnedLabels = pinnedCard.GetByTestId("focus-card-label");
+        await Expect(pinnedLabels).ToHaveCountAsync(2);
+        await Expect(pinnedLabels.Nth(0)).ToContainTextAsync("Bug");
+        await Expect(pinnedLabels.Nth(1)).ToContainTextAsync("Feature");
+
+        var alignmentIssues = await Page.EvaluateAsync<string[]>(
+            """
+            () => {
+                const errs = [];
+                for (const pill of document.querySelectorAll('[data-testid="focus-card-label"]')) {
+                    const pr = pill.getBoundingClientRect();
+                    const pCenterY = pr.top + pr.height / 2;
+                    for (const sel of ['.focus-label-dot', '.focus-label-name']) {
+                        const el = pill.querySelector(sel);
+                        if (!el) {
+                            errs.push(`Missing ${sel} inside focus-card-label`);
+                            continue;
+                        }
+                        const r = el.getBoundingClientRect();
+                        const dy = Math.abs((r.top + r.height / 2) - pCenterY);
+                        if (dy > 1.0) {
+                            errs.push(`${sel} vertically off-center (${dy.toFixed(2)}px) inside pill "${pill.textContent?.trim()}"`);
+                        }
+                    }
+                }
+                return errs;
+            }
+            """
+        );
+        Assert.IsEmpty(
+            alignmentIssues,
+            $"Focus label pill alignment issues:\n{string.Join("\n", alignmentIssues)}"
+        );
+
+        await Page.SetViewportSizeAsync(360, 740);
+        await ExpectNoHorizontalOverflowAsync();
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
     public async Task UrlStatePersistence_AcrossRefreshAndCardDrawer_PreservesViewsFiltersAndHub()
     {
         await RegisterAndLoginAsync();

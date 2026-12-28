@@ -432,7 +432,7 @@
                     [matTooltip]="viewer.username + ' online'"
                     data-testid="presence-avatar"
                   >
-                    {{ avatarInitials(viewer.username) }}
+                    <span class="avatar-initials">{{ avatarInitials(viewer.username) }}</span>
                   </span>
                 }
               </div>
@@ -723,7 +723,7 @@
                     [matTooltip]="member.username"
                     (click)="toggleMemberFilter(member.userId)"
                   >
-                    {{ avatarInitials(member.username) }}
+                    <span class="avatar-initials">{{ avatarInitials(member.username) }}</span>
                   </button>
                 }
               </div>
@@ -2205,7 +2205,7 @@
               [style.color]="c.fg"
               [matTooltip]="cardAssigneeTooltip(a.username)"
             >
-              {{ avatarInitials(a.username) }}
+              <span class="avatar-initials">{{ avatarInitials(a.username) }}</span>
             </span>
           }
         </span>

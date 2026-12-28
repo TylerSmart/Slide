@@ -921,7 +921,7 @@
                     [style.color]="c.fg"
                     aria-hidden="true"
                   >
-                    {{ avatarInitials(assignee.username) }}
+                    <span class="avatar-initials">{{ avatarInitials(assignee.username) }}</span>
                   </span>
                   <span>{{ assignee.username }}</span>
                 </span>
@@ -1871,7 +1871,7 @@
                         [matTooltip]="act.actorUsername"
                         aria-hidden="true"
                       >
-                        {{ avatarInitials(act.actorUsername) }}
+                        <span class="avatar-initials">{{ avatarInitials(act.actorUsername) }}</span>
                       </span>
                       <strong class="activity-actor-name">{{ act.actorUsername }}</strong>
                       <span

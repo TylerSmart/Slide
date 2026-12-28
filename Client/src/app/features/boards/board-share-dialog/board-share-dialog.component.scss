@@ -71,16 +71,22 @@
 }
 
 .member-avatar {
+  box-sizing: border-box;
+  flex: 0 0 30px;
   width: 30px;
   height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  aspect-ratio: 1 / 1;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 0.82rem;
   font-weight: 700;
+  line-height: 1;
   background: var(--mat-sys-primary-container);
   color: var(--mat-sys-on-primary-container);
-  flex-shrink: 0;
 }
 
 .member-text {

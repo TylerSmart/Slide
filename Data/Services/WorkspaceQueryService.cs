@@ -363,6 +363,8 @@ public sealed class WorkspaceQueryService(
                 .ThenInclude(b => b.Members)
             .Include(c => c.Column)
             .Include(c => c.Assignees)
+            .Include(c => c.Labels)
+                .ThenInclude(cl => cl.Label)
             .Include(c => c.TimeEntries)
             .Include(c => c.IncomingLinks)
                 .ThenInclude(l => l.SourceCard)
@@ -397,6 +399,16 @@ public sealed class WorkspaceQueryService(
             doneColumnByBoard.TryGetValue(card.BoardId, out var doneColumnId);
             var boardFeatures = boardFeaturesById.GetValueOrDefault(card.BoardId);
             var isPinned = pinOrderByCard.TryGetValue(card.Id, out var pinSortOrder);
+            var labelsEnabled = boardFeatures?.Labels ?? true;
+            IReadOnlyList<BoardLabelDto> cardLabels = labelsEnabled
+                ? card
+                    .Labels.Where(cl => cl.Label is not null)
+                    .Select(cl => cl.Label)
+                    .OrderBy(l => l.Position)
+                    .ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(l => new BoardLabelDto(l.Id, l.BoardId, l.Name, l.Color, l.Position))
+                    .ToList()
+                : [];
 
             var item = new FocusCardItemDto(
                 card.Id,
@@ -420,7 +432,8 @@ public sealed class WorkspaceQueryService(
                 IsPinnedForToday: isPinned,
                 PinSortOrder: isPinned ? pinSortOrder : null,
                 EstimatedMinutes: card.EstimatedMinutes,
-                WarnOnCompleteBlocked: boardFeatures?.WarnOnCompleteBlocked ?? true
+                WarnOnCompleteBlocked: boardFeatures?.WarnOnCompleteBlocked ?? true,
+                Labels: cardLabels
             );
 
             if (isPinned)

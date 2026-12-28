@@ -2,6 +2,7 @@ import type { BoardFilterGroup } from '../utils/board-filter';
 import type {
   BoardCardSortDirection,
   BoardCardSortField,
+  BoardLabelDto,
   CardPriority,
   ColumnStage,
 } from './board.models';
@@ -70,6 +71,7 @@ export interface FocusCardItemDto {
   readonly pinSortOrder?: number | null;
   readonly estimatedMinutes?: number | null;
   readonly warnOnCompleteBlocked?: boolean;
+  readonly labels?: readonly BoardLabelDto[];
 }
 
 export interface MyFocusResponseDto {

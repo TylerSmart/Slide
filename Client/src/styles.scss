@@ -54,6 +54,11 @@
   --app-chart-2: light-dark(#7c3aed, #c084fc);
   --app-chart-3: light-dark(#0f766e, #2dd4bf);
   --app-chart-4: light-dark(#db2777, #f472b6);
+  --app-chart-success: light-dark(#15803d, #4ade80);
+  --app-chart-warning: light-dark(#d97706, #fbbf24);
+  --app-chart-tooltip-bg: light-dark(#ffffff, #1e2028);
+  --app-chart-tooltip-text: light-dark(#111827, #f3f4f6);
+  --app-chart-tooltip-border: light-dark(#cbd5e1, #4b5563);
   --app-page-gutter: clamp(1rem, 2.5vw, 2rem);
   --app-content-width: 1280px;
   --app-top-bar-height: 60px;
@@ -1608,16 +1613,14 @@ button.mat-mdc-chip-remove.mat-mdc-chip-trailing-icon {
   }
 }
 
-/* Keep filter-bar assignee avatar pills strictly circular without letter wrapping */
-app-board-workspace .assignee-filter-avatar {
-  flex: 0 0 28px;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
+/* Center uppercase avatar initials optically on their cap-height without descending line-box slack */
+.avatar-initials {
+  display: block;
   line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  text-box-trim: trim-both;
+  text-box-edge: cap alphabetic;
+  pointer-events: none;
+  user-select: none;
 }

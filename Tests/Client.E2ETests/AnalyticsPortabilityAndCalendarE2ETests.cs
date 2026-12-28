@@ -100,6 +100,204 @@ public sealed class AnalyticsPortabilityAndCalendarE2ETests : E2ETestBase
 
     [TestMethod]
     [Timeout(DefaultTestTimeoutMs)]
+    public async Task AnalyticsCharts_RenderDistinctColorsAndHoverTooltipsAcrossLightAndDarkModes_Works()
+    {
+        var consoleErrors = new List<string>();
+        Page.Console += (_, msg) =>
+        {
+            if (string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
+            {
+                consoleErrors.Add(msg.Text);
+            }
+        };
+        Page.PageError += (_, err) => consoleErrors.Add(err);
+
+        await RegisterAndLoginAsync();
+        await CreateBoardAsync("Chart Readability E2E", "CHR");
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await QuickAddCardAsync(firstCol, "Backlog Sample Card");
+        await QuickAddCardAsync(firstCol, "Active Sample Card");
+        await QuickAddCardAsync(firstCol, "Done Sample Card");
+
+        // Populate all three CFD stages (Backlog, Active, Done) via List View
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        var listView = Page.GetByTestId("board-list-view");
+        await Expect(listView).ToBeVisibleAsync();
+
+        var activeRow = listView
+            .GetByTestId("list-view-row")
+            .Filter(new() { HasText = "Active Sample Card" });
+        await activeRow.GetByTestId("list-col-select").ClickAsync();
+        var inProgressOpt = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "In Progress" }
+        ).First;
+        await Expect(inProgressOpt).ToBeVisibleAsync();
+        await Page.RunAndWaitForResponseAsync(
+            () => inProgressOpt.ClickAsync(),
+            resp => resp.Url.Contains("/move", StringComparison.OrdinalIgnoreCase) && resp.Ok
+        );
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        await Expect(activeRow.GetByTestId("list-col-select")).ToContainTextAsync("In Progress");
+
+        var doneRow = listView
+            .GetByTestId("list-view-row")
+            .Filter(new() { HasText = "Done Sample Card" });
+        await doneRow.GetByTestId("list-col-select").ClickAsync();
+        var doneOpt = Page.Locator(
+            ".cdk-overlay-pane mat-option",
+            new() { HasText = "Done" }
+        ).First;
+        await Expect(doneOpt).ToBeVisibleAsync();
+        await doneOpt.ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+        var resolutionDialog = Page.GetByTestId("card-resolution-dialog");
+        await Expect(resolutionDialog).ToBeVisibleAsync();
+        await Page.RunAndWaitForResponseAsync(
+            () => resolutionDialog.GetByTestId("resolution-confirm-btn").ClickAsync(),
+            resp => resp.Url.Contains("/move", StringComparison.OrdinalIgnoreCase) && resp.Ok
+        );
+        await Expect(resolutionDialog).Not.ToBeVisibleAsync();
+        await Expect(doneRow.GetByTestId("list-col-select")).ToContainTextAsync("Done");
+
+        // Switch to Analytics View and verify both Light and Dark chart rendering + hover tooltips
+        await Page.GetByTestId("view-mode-analytics").ClickAsync();
+        var analyticsView = Page.GetByTestId("board-analytics-view");
+        await Expect(analyticsView).ToBeVisibleAsync();
+
+        // Wait for move confirmation snackbar to dismiss so overlays cannot intercept chart hovers
+        await Expect(Page.Locator("mat-snack-bar-container, .mdc-snackbar")).ToHaveCountAsync(0);
+
+        var cfdCanvas = analyticsView.GetByTestId("analytics-cfd-chart").Locator("canvas");
+        var throughputCanvas = analyticsView
+            .GetByTestId("analytics-throughput-chart")
+            .Locator("canvas");
+        await Expect(cfdCanvas).ToBeVisibleAsync();
+        await Expect(throughputCanvas).ToBeVisibleAsync();
+
+        async Task VerifyChartsInModeAsync(string modeName, string menuLabel)
+        {
+            await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+            await Page.GetByRole(AriaRole.Menuitem, new() { Name = menuLabel }).ClickAsync();
+            await Page.WaitForFunctionAsync(
+                "expected => document.documentElement.getAttribute('data-theme') === expected",
+                modeName
+            );
+
+            // Let Angular effect() repaint Canvas frames after theme switch
+            await Page.WaitForTimeoutAsync(200);
+
+            var colorStats = await cfdCanvas.EvaluateAsync<int[]>(
+                """
+                canvas => {
+                    const ctx = canvas.getContext('2d');
+                    if (!ctx || canvas.width === 0 || canvas.height === 0) return [0, 0, 0, 0];
+                    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+                    let green = 0, amber = 0, blue = 0, saturated = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                        const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+                        if (a < 180) continue;
+                        const max = Math.max(r, g, b);
+                        const min = Math.min(r, g, b);
+                        if (max - min <= 25) continue;
+                        saturated++;
+                        if (g > r + 25 && g > b + 20) green++;
+                        else if (r > b + 60 && g > b + 35) amber++;
+                        else if (b > r + 50) blue++;
+                    }
+                    return [saturated, green, amber, blue];
+                }
+                """
+            );
+
+            Assert.IsGreaterThan(
+                50,
+                colorStats[0],
+                $"Expected colored chart pixels in {modeName} mode, got saturated={colorStats[0]}."
+            );
+            Assert.IsGreaterThan(
+                0,
+                colorStats[1],
+                $"Expected green Done series pixels in {modeName} mode."
+            );
+            Assert.IsGreaterThan(
+                0,
+                colorStats[2],
+                $"Expected amber Active series pixels in {modeName} mode."
+            );
+            Assert.IsGreaterThan(
+                0,
+                colorStats[3],
+                $"Expected blue Backlog series pixels in {modeName} mode."
+            );
+
+            // Verify hover tooltip actually repaints pixels on both CFD & Throughput canvases
+            async Task AssertHoverRepaintsTooltipAsync(
+                ILocator canvas,
+                string label,
+                float xOffsetFromRight
+            )
+            {
+                await canvas.ScrollIntoViewIfNeededAsync();
+                var box = await canvas.BoundingBoxAsync();
+                Assert.IsNotNull(box, $"Missing bounding box for {label}.");
+
+                await canvas.EvaluateAsync(
+                    "c => { c.__slideBeforePixels = new Uint8ClampedArray(c.getContext('2d').getImageData(0, 0, c.width, c.height).data); }"
+                );
+
+                await Page.Mouse.MoveAsync(
+                    box.X + box.Width - xOffsetFromRight,
+                    box.Y + box.Height * 0.5f
+                );
+                await Page.WaitForTimeoutAsync(200);
+
+                var diffCount = await canvas.EvaluateAsync<int>(
+                    """
+                    c => {
+                        const before = c.__slideBeforePixels;
+                        delete c.__slideBeforePixels;
+                        if (!before) return 0;
+                        const after = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+                        let diffs = 0;
+                        for (let i = 0; i < after.length; i += 4) {
+                            if (Math.abs(after[i] - before[i]) > 8
+                                || Math.abs(after[i + 1] - before[i + 1]) > 8
+                                || Math.abs(after[i + 2] - before[i + 2]) > 8) {
+                                diffs++;
+                            }
+                        }
+                        return diffs;
+                    }
+                    """
+                );
+
+                Assert.IsGreaterThan(
+                    200,
+                    diffCount,
+                    $"Expected hover tooltip to paint on {label} in {modeName} mode (diffPixels={diffCount})."
+                );
+
+                await Page.Mouse.MoveAsync(5f, 5f);
+                await Page.WaitForTimeoutAsync(100);
+            }
+
+            await AssertHoverRepaintsTooltipAsync(cfdCanvas, "CFD chart", 18f);
+            await AssertHoverRepaintsTooltipAsync(throughputCanvas, "Weekly Throughput chart", 36f);
+        }
+
+        await VerifyChartsInModeAsync("light", "Light");
+        await VerifyChartsInModeAsync("dark", "Dark");
+
+        Assert.IsEmpty(
+            consoleErrors,
+            $"Unexpected console errors:\n{string.Join("\n", consoleErrors)}"
+        );
+    }
+
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
     public async Task Portability_CsvImportMapperAndJsonExportImportRoundTrip_Works()
     {
         await RegisterAndLoginAsync();
