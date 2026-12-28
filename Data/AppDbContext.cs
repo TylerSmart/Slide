@@ -70,7 +70,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<BoardAutomationRule> BoardAutomationRules => Set<BoardAutomationRule>();
 
+    public DbSet<BoardAutomationExecution> BoardAutomationExecutions =>
+        Set<BoardAutomationExecution>();
+
     public DbSet<BoardWebhook> BoardWebhooks => Set<BoardWebhook>();
+
+    public DbSet<BoardWebhookDelivery> BoardWebhookDeliveries => Set<BoardWebhookDelivery>();
+
+    public DbSet<BoardInboundWebhook> BoardInboundWebhooks => Set<BoardInboundWebhook>();
 
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
 
@@ -78,6 +85,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         Set<UserNotificationPreference>();
 
     public DbSet<UserCalendarFeedToken> UserCalendarFeedTokens => Set<UserCalendarFeedToken>();
+
+    public DbSet<UserFocusPin> UserFocusPins => Set<UserFocusPin>();
 
     public DbSet<WorkItemType> WorkItemTypes => Set<WorkItemType>();
 

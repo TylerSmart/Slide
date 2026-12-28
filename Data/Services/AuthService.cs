@@ -233,7 +233,8 @@ public sealed class AuthService(
             user.Username,
             user.ThemeSettings,
             user.IsAdmin,
-            role
+            role,
+            user.SecurityStamp
         );
         var token = jwtTokenService.GenerateToken(userSummary);
 
@@ -282,7 +283,8 @@ public sealed class AuthService(
             user.Username,
             user.ThemeSettings,
             user.IsAdmin,
-            role
+            role,
+            user.SecurityStamp
         );
         var token = jwtTokenService.GenerateToken(userSummary);
 
@@ -420,7 +422,8 @@ public sealed class AuthService(
                 user.Username,
                 user.ThemeSettings,
                 user.IsAdmin,
-                ResolveEffectiveRole(user)
+                ResolveEffectiveRole(user),
+                user.SecurityStamp
             );
         }
 
@@ -490,9 +493,20 @@ public sealed class AuthService(
             user.Username,
             user.ThemeSettings,
             user.IsAdmin,
-            ResolveEffectiveRole(user)
+            ResolveEffectiveRole(user),
+            user.SecurityStamp
         );
     }
+
+    public Task<string?> GetSecurityStampAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default
+    ) =>
+        dbContext
+            .Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.SecurityStamp)
+            .FirstOrDefaultAsync(cancellationToken);
 
     private async Task<UserInvite?> ValidateRegistrationAccessAsync(
         string normalizedEmail,

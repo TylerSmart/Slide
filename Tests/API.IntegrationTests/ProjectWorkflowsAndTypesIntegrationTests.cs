@@ -508,6 +508,211 @@ public sealed class ProjectWorkflowsAndTypesIntegrationTests
         Assert.HasCount(3, finalProject.ProjectBoards.Single(b => b.Name == "Tasks Board").Columns);
     }
 
+    [TestMethod]
+    public async Task HierarchyCycleOver64_StrictLevels_ProjectBoardWipLimit_WorkItemTypeMigration_AndSqlEpicRollups_Work()
+    {
+        await RegisterAndAuthenticateAsync(_client, "rollup@example.com", "rollupowner");
+
+        var createResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Hierarchy & Rollup Board",
+                KeyPrefix: "HRB",
+                FeatureSettings: BoardFeatureSettingsDto.FullDefault with
+                {
+                    StrictHierarchyLevels = true,
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var project = await createResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(project?.WorkItemTypes);
+
+        var toDoCol = project.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var inProgressCol = project.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = project.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var epicType = project.WorkItemTypes.Single(t => t.Name == "Epic");
+        var bugType = project.WorkItemTypes.Single(t => t.Name == "Bug");
+        var taskType = project.WorkItemTypes.Single(t => t.Name == "Task");
+
+        // Strict hierarchy: Task cannot nest under Task
+        var taskA = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{project.Id}/cards",
+                new CreateCardRequest(toDoCol.Id, Title: "Task A", WorkItemTypeId: taskType.Id)
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(taskA);
+
+        var badStrictCreate = await _client.PostAsJsonAsync(
+            $"/api/boards/{project.Id}/cards",
+            new CreateCardRequest(
+                toDoCol.Id,
+                Title: "Nested Task",
+                WorkItemTypeId: taskType.Id,
+                ParentCardId: taskA.Id
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badStrictCreate.StatusCode);
+
+        // SQL Epic rollups: Epic + 2 Story/Task children (3 pts pending + 5 pts Done)
+        var epic = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{project.Id}/cards",
+                new CreateCardRequest(
+                    toDoCol.Id,
+                    Title: "Platform Overhaul",
+                    WorkItemTypeId: epicType.Id
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(epic);
+
+        var childPending = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{project.Id}/cards",
+                new CreateCardRequest(
+                    toDoCol.Id,
+                    Title: "Child Pending",
+                    WorkItemTypeId: taskType.Id,
+                    ParentCardId: epic.Id,
+                    StoryPoints: 3m
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var childDone = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{project.Id}/cards",
+                new CreateCardRequest(
+                    doneCol.Id,
+                    Title: "Child Done",
+                    WorkItemTypeId: taskType.Id,
+                    ParentCardId: epic.Id,
+                    StoryPoints: 5m
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(childPending);
+        Assert.IsNotNull(childDone);
+
+        var boardAfterChildren = await _client.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{project.Id}"
+        );
+        var epicSummary = boardAfterChildren?.Cards.Single(c => c.Id == epic.Id);
+        Assert.IsNotNull(epicSummary);
+        Assert.AreEqual(2, epicSummary.ChildCardCount);
+        Assert.AreEqual(1, epicSummary.CompletedChildCardCount);
+        Assert.AreEqual(8m, epicSummary.ChildStoryPointsTotal);
+        Assert.AreEqual(5m, epicSummary.CompletedChildStoryPoints);
+
+        // ProjectBoardColumn EnforceWipLimit enforcement (max 1 card in Active for Tasks sub-board)
+        var pbResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{project.Id}/sub-boards",
+            new CreateProjectBoardRequest(
+                "Strict WIP SubBoard",
+                "Enforces WIP limit 1 on Active",
+                "view_kanban",
+                [taskType.Id],
+                [
+                    new ProjectBoardColumnInput("Queue", [toDoCol.Id]),
+                    new ProjectBoardColumnInput(
+                        "Doing",
+                        [inProgressCol.Id],
+                        WipLimit: 1,
+                        EnforceWipLimit: true
+                    ),
+                    new ProjectBoardColumnInput("Done", [doneCol.Id]),
+                ]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, pbResp.StatusCode);
+
+        var firstMove = await _client.PostAsJsonAsync(
+            $"/api/boards/{project.Id}/cards/{taskA.Id}/move",
+            new MoveCardRequest(inProgressCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, firstMove.StatusCode);
+
+        var secondMoveWip = await _client.PostAsJsonAsync(
+            $"/api/boards/{project.Id}/cards/{childPending.Id}/move",
+            new MoveCardRequest(inProgressCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, secondMoveWip.StatusCode);
+
+        // Narrowing WorkItemType AllowedStatuses auto-migrates disallowed cards (taskA in InProgress -> To Do)
+        var narrowTypeResp = await _client.PutAsJsonAsync(
+            $"/api/boards/{project.Id}/work-types/{taskType.Id}",
+            new UpdateWorkItemTypeRequest(
+                taskType.Name,
+                taskType.Icon,
+                taskType.Color,
+                taskType.Description,
+                taskType.HierarchyLevel,
+                taskType.IsDefault,
+                AllowedStatusIds: [toDoCol.Id, doneCol.Id]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, narrowTypeResp.StatusCode);
+
+        var migratedTaskA = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{project.Id}/cards/{taskA.Id}"
+        );
+        Assert.AreEqual(toDoCol.Id, migratedTaskA?.ColumnId);
+
+        // Deleting WorkItemType migrates affected cards to replacement type & allowed column
+        var delTypeResp = await _client.DeleteAsync(
+            $"/api/boards/{project.Id}/work-types/{taskType.Id}?replacementTypeId={bugType.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, delTypeResp.StatusCode);
+
+        var reassignedTaskA = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{project.Id}/cards/{taskA.Id}"
+        );
+        Assert.AreEqual(bugType.Id, reassignedTaskA?.WorkItemTypeId);
+
+        // Deep hierarchy cycle >64 depth rejected without depth cutoff
+        var deepResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "Deep Cycle Board",
+                KeyPrefix: "DCY",
+                FeatureSettings: BoardFeatureSettingsDto.FullDefault with
+                {
+                    StrictHierarchyLevels = false,
+                }
+            )
+        );
+        var deepBoard = await deepResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(deepBoard);
+        var deepCol = deepBoard.Columns.First(c => c.Stage == ColumnStage.Backlog);
+
+        Guid? prevId = null;
+        Guid rootId = Guid.Empty;
+        for (var i = 0; i < 68; i++)
+        {
+            var nodeResp = await _client.PostAsJsonAsync(
+                $"/api/boards/{deepBoard.Id}/cards",
+                new CreateCardRequest(deepCol.Id, Title: $"Node {i}", ParentCardId: prevId)
+            );
+            Assert.AreEqual(HttpStatusCode.Created, nodeResp.StatusCode);
+            var node = await nodeResp.Content.ReadFromJsonAsync<CardDetailDto>();
+            Assert.IsNotNull(node);
+            if (i == 0)
+            {
+                rootId = node.Id;
+            }
+            prevId = node.Id;
+        }
+
+        // Making leaf (prevId at depth 67) parent of rootId creates 68-node cycle -> rejected!
+        var cycleUpdate = await _client.PutAsJsonAsync(
+            $"/api/boards/{deepBoard.Id}/cards/{rootId}",
+            new UpdateCardRequest(Title: "Node 0", ParentCardId: prevId)
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, cycleUpdate.StatusCode);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
         HttpClient client,
         string email,

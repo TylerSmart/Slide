@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using App.Core.Authentication;
+using App.Core.Boards;
+using App.Core.Cards;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -109,7 +111,7 @@ public sealed class UserManagementIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.BadRequest, invalidRoleResp.StatusCode);
 
-        // Promote member1 -> Admin: immediately gains access without re-login
+        // Promote member1 -> Admin: old JWT is revoked by SecurityStamp; fresh login gets Admin access
         var promoteResp = await adminClient.PutAsJsonAsync(
             $"/api/account/users/{memberAuth.Id}/role",
             new UpdateUserRoleRequest(AppRoles.Admin)
@@ -120,15 +122,45 @@ public sealed class UserManagementIntegrationTests
         Assert.IsTrue(promoted.IsAdmin);
         Assert.AreEqual(AppRoles.Admin, promoted.Role);
 
+        var stalePromotedResp = await memberClient.GetAsync("/api/account/users");
+        Assert.AreEqual(HttpStatusCode.Unauthorized, stalePromotedResp.StatusCode);
+
+        var promotedLoginResp = await memberClient.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("member1@example.com", "Password123!")
+        );
+        promotedLoginResp.EnsureSuccessStatusCode();
+        var promotedAuth = await promotedLoginResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(promotedAuth);
+        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            promotedAuth.Token
+        );
+
         var promotedOverviewResp = await memberClient.GetAsync("/api/account/users");
         Assert.AreEqual(HttpStatusCode.OK, promotedOverviewResp.StatusCode);
 
-        // Demote member1 -> User: immediately loses admin access
+        // Demote member1 -> User: old JWT is revoked by SecurityStamp; fresh login loses Admin access
         var demoteResp = await adminClient.PutAsJsonAsync(
             $"/api/account/users/{memberAuth.Id}/role",
             new UpdateUserRoleRequest(AppRoles.User)
         );
         Assert.AreEqual(HttpStatusCode.OK, demoteResp.StatusCode);
+
+        var staleDemotedResp = await memberClient.GetAsync("/api/account/users");
+        Assert.AreEqual(HttpStatusCode.Unauthorized, staleDemotedResp.StatusCode);
+
+        var demotedLoginResp = await memberClient.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("member1@example.com", "Password123!")
+        );
+        demotedLoginResp.EnsureSuccessStatusCode();
+        var demotedAuth = await demotedLoginResp.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(demotedAuth);
+        memberClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            demotedAuth.Token
+        );
 
         var demotedOverviewResp = await memberClient.GetAsync("/api/account/users");
         Assert.AreEqual(HttpStatusCode.Forbidden, demotedOverviewResp.StatusCode);
@@ -164,5 +196,116 @@ public sealed class UserManagementIntegrationTests
 
         var afterDeleteMe = await memberClient.GetAsync("/api/auth/me");
         Assert.AreEqual(HttpStatusCode.Unauthorized, afterDeleteMe.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task AdminCanDeleteUserWhoOwnsSoloAndSharedBoardsWithCardsCommentsAndAttachments()
+    {
+        using var adminClient = _factory.CreateClient();
+        var adminAuth = await (
+            await adminClient.PostAsJsonAsync(
+                "/api/auth/register",
+                new RegisterRequest("admin_del@example.com", "admindel", "Password123!")
+            )
+        ).Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(adminAuth);
+        adminClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            adminAuth.Token
+        );
+
+        using var targetClient = _factory.CreateClient();
+        var targetAuth = await (
+            await targetClient.PostAsJsonAsync(
+                "/api/auth/register",
+                new RegisterRequest("target_del@example.com", "targetdel", "Password123!")
+            )
+        ).Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(targetAuth);
+        targetClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            targetAuth.Token
+        );
+
+        // 1) Target owns a solo board with card, checklist, comment, and attachment
+        var soloResp = await targetClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Solo Board", KeyPrefix: "SOL")
+        );
+        soloResp.EnsureSuccessStatusCode();
+        var soloBoard = await soloResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(soloBoard);
+
+        var soloCardResp = await targetClient.PostAsJsonAsync(
+            $"/api/boards/{soloBoard.Id}/cards",
+            new CreateCardRequest(soloBoard.Columns[0].Id, Title: "Solo Card")
+        );
+        soloCardResp.EnsureSuccessStatusCode();
+        var soloCard = await soloCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(soloCard);
+
+        await targetClient.PostAsJsonAsync(
+            $"/api/boards/{soloBoard.Id}/cards/{soloCard.Id}/comments",
+            new CreateCommentRequest("Solo comment")
+        );
+
+        using (var form = new MultipartFormDataContent())
+        {
+            var bytes = new ByteArrayContent("hello"u8.ToArray());
+            bytes.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+            form.Add(bytes, "file", "note.txt");
+            var attResp = await targetClient.PostAsync(
+                $"/api/boards/{soloBoard.Id}/cards/{soloCard.Id}/attachments",
+                form
+            );
+            attResp.EnsureSuccessStatusCode();
+        }
+
+        // 2) Target owns a shared board where admin is Editor (should transfer ownership to admin)
+        var sharedResp = await targetClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Shared Board", KeyPrefix: "SHR")
+        );
+        sharedResp.EnsureSuccessStatusCode();
+        var sharedBoard = await sharedResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(sharedBoard);
+
+        var addMemberResp = await targetClient.PostAsJsonAsync(
+            $"/api/boards/{sharedBoard.Id}/sharing/members",
+            new AddBoardMemberRequest("admindel", BoardRole.Editor)
+        );
+        addMemberResp.EnsureSuccessStatusCode();
+
+        var sharedCardResp = await targetClient.PostAsJsonAsync(
+            $"/api/boards/{sharedBoard.Id}/cards",
+            new CreateCardRequest(
+                sharedBoard.Columns[0].Id,
+                Title: "Shared Card",
+                AssigneeIds: [targetAuth.Id]
+            )
+        );
+        sharedCardResp.EnsureSuccessStatusCode();
+        var sharedCard = await sharedCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(sharedCard);
+
+        await targetClient.PostAsJsonAsync(
+            $"/api/boards/{sharedBoard.Id}/cards/{sharedCard.Id}/comments",
+            new CreateCommentRequest("Shared comment")
+        );
+
+        // Delete target user via admin endpoint — must succeed cleanly with 204
+        var deleteResp = await adminClient.DeleteAsync($"/api/account/users/{targetAuth.Id}");
+        Assert.AreEqual(HttpStatusCode.NoContent, deleteResp.StatusCode);
+
+        // Solo board is removed; shared board survives with admin promoted to Owner
+        var soloGetResp = await adminClient.GetAsync($"/api/boards/{soloBoard.Id}");
+        Assert.AreEqual(HttpStatusCode.NotFound, soloGetResp.StatusCode);
+
+        var sharedAfter = await adminClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{sharedBoard.Id}"
+        );
+        Assert.IsNotNull(sharedAfter);
+        Assert.AreEqual(BoardRole.Owner, sharedAfter.Role);
+        Assert.HasCount(1, sharedAfter.Cards);
     }
 }

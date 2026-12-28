@@ -4,6 +4,8 @@ using System.Net.Http.Json;
 using App.Core.Authentication;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Data;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace App.API.IntegrationTests;
@@ -247,6 +249,83 @@ public sealed class BoardSharingIntegrationTests
 
         var revokedGet = await _anonClient.GetAsync($"/api/share/{rotated.Token}");
         Assert.AreEqual(HttpStatusCode.NotFound, revokedGet.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task GetPublicBoard_ExcludesExpiredDoneCardsWhenDoneRetentionConfigured()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "share-ret@example.com", "shareret");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Retention Share Board", KeyPrefix: "RSB")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        (
+            await _ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}",
+                new UpdateBoardRequest(
+                    board.Title,
+                    board.Description,
+                    board.KeyPrefix,
+                    board.Icon,
+                    board.AccentColor,
+                    board.BackgroundType,
+                    board.BackgroundValue,
+                    board.DefaultCardDensity,
+                    FeatureSettings: (
+                        board.FeatureSettings ?? BoardFeatureSettingsDto.FullDefault
+                    ) with
+                    {
+                        DoneCardRetentionDays = 7,
+                    }
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var staleDone = await (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(doneCol.Id, Title: "Old Completed Card")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var freshDone = await (
+            await _ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(doneCol.Id, Title: "Fresh Completed Card")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(staleDone);
+        Assert.IsNotNull(freshDone);
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var entity = await db.Cards.FindAsync(staleDone.Id);
+            Assert.IsNotNull(entity);
+            entity.CompletedAt = DateTimeOffset.UtcNow.AddDays(-14);
+            entity.ColumnEnteredAt = DateTimeOffset.UtcNow.AddDays(-14);
+            await db.SaveChangesAsync();
+        }
+
+        var shareResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/sharing/link",
+            new UpsertBoardShareLinkRequest(IsActive: true)
+        );
+        shareResp.EnsureSuccessStatusCode();
+        var link = await shareResp.Content.ReadFromJsonAsync<BoardShareLinkDto>();
+        Assert.IsNotNull(link);
+
+        var publicBoard = await _anonClient.GetFromJsonAsync<PublicBoardDto>(
+            $"/api/share/{link.Token}"
+        );
+        Assert.IsNotNull(publicBoard);
+        Assert.IsFalse(publicBoard.Cards.Any(c => c.Id == staleDone.Id));
+        Assert.IsTrue(publicBoard.Cards.Any(c => c.Id == freshDone.Id));
     }
 
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(

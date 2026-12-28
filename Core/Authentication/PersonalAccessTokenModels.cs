@@ -10,7 +10,9 @@ public sealed record PersonalAccessTokenDto(
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? LastUsedAt,
     DateTimeOffset? RevokedAt,
-    bool IsActive
+    bool IsActive,
+    string Scopes = "read write",
+    IReadOnlyList<Guid>? AllowedBoardIds = null
 )
 {
     public bool IsRevoked => RevokedAt is not null;
@@ -24,7 +26,9 @@ public sealed record CreatedPersonalAccessTokenDto(
 
 public sealed record CreatePersonalAccessTokenRequest(
     [Required, MinLength(2), MaxLength(100)] string Name,
-    DateTimeOffset? ExpiresAt = null
+    DateTimeOffset? ExpiresAt = null,
+    [MaxLength(120)] string? Scopes = null,
+    IReadOnlyList<Guid>? AllowedBoardIds = null
 );
 
 public sealed record ValidatedPersonalAccessTokenUser(
@@ -33,5 +37,8 @@ public sealed record ValidatedPersonalAccessTokenUser(
     string Email,
     string Username,
     bool IsAdmin = false,
-    string Role = AppRoles.User
+    string Role = AppRoles.User,
+    string TokenName = "",
+    string Scopes = "read write",
+    IReadOnlyList<Guid>? AllowedBoardIds = null
 );

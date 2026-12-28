@@ -97,8 +97,8 @@ public sealed class AnalyticsPortabilityAndCalendarIntegrationTests
         );
         Assert.IsNotNull(analytics);
         Assert.AreEqual(14, analytics.WindowDays);
-        Assert.AreEqual(2, analytics.ActiveCardCount);
-        Assert.AreEqual(8m, analytics.ActiveStoryPoints);
+        Assert.AreEqual(1, analytics.ActiveCardCount);
+        Assert.AreEqual(3m, analytics.ActiveStoryPoints);
         Assert.AreEqual(1, analytics.CompletedInWindowCount);
         Assert.AreEqual(5m, analytics.CompletedInWindowPoints);
         Assert.IsNotNull(analytics.AverageCycleTimeHours);
@@ -107,6 +107,94 @@ public sealed class AnalyticsPortabilityAndCalendarIntegrationTests
         Assert.HasCount(14, analytics.CumulativeFlow);
         Assert.AreEqual(1, analytics.CumulativeFlow[^1].DoneCards);
         Assert.AreEqual(1, analytics.CumulativeFlow[^1].ActiveCards);
+        Assert.IsNotNull(analytics.FlowEfficiencyPercent);
+        Assert.IsNotNull(analytics.AgingWip);
+    }
+
+    [TestMethod]
+    public async Task FlowAnalytics_SupportsFiltersWeekendExclusionWindowCfdAndEpicBurnup()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "an-filt@example.com", "anfilt");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Analytics Filters", KeyPrefix: "ANF")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        Assert.IsNotNull(board.WorkItemTypes);
+
+        var activeCol = board.Columns.First(c => c.Title == "In Progress");
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+        var epicType = board.WorkItemTypes.First(t => t.Name == "Epic");
+        var taskType = board.WorkItemTypes.First(t => t.Name == "Task");
+
+        var labelResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/labels",
+            new CreateBoardLabelRequest("Backend", "#2563eb")
+        );
+        labelResp.EnsureSuccessStatusCode();
+        var label = await labelResp.Content.ReadFromJsonAsync<BoardLabelDto>();
+        Assert.IsNotNull(label);
+
+        var epicResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                activeCol.Id,
+                Title: "Analytics Epic",
+                WorkItemTypeId: epicType.Id
+            )
+        );
+        epicResp.EnsureSuccessStatusCode();
+        var epic = await epicResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(epic);
+
+        var childDoneResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                doneCol.Id,
+                Title: "Filtered Done Child",
+                StoryPoints: 4,
+                LabelIds: [label.Id],
+                WorkItemTypeId: taskType.Id,
+                ParentCardId: epic.Id
+            )
+        );
+        childDoneResp.EnsureSuccessStatusCode();
+
+        var childWipResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                activeCol.Id,
+                Title: "Unfiltered Active Child",
+                WorkItemTypeId: taskType.Id,
+                ParentCardId: epic.Id
+            )
+        );
+        childWipResp.EnsureSuccessStatusCode();
+
+        var filtered = await _ownerClient.GetFromJsonAsync<BoardFlowAnalyticsDto>(
+            $"/api/boards/{board.Id}/analytics?days=30&workItemTypeId={taskType.Id}&labelId={label.Id}&excludeWeekends=true&windowRelativeCfd=true"
+        );
+        Assert.IsNotNull(filtered);
+        Assert.IsTrue(filtered.ExcludeWeekends);
+        Assert.IsTrue(filtered.WindowRelativeCfd);
+        Assert.AreEqual(1, filtered.CompletedInWindowCount);
+        Assert.AreEqual(4m, filtered.CompletedInWindowPoints);
+        Assert.AreEqual(0, filtered.ActiveCardCount);
+
+        var full = await _ownerClient.GetFromJsonAsync<BoardFlowAnalyticsDto>(
+            $"/api/boards/{board.Id}/analytics?days=30"
+        );
+        Assert.IsNotNull(full);
+        Assert.IsNotNull(full.EpicBurnup);
+        Assert.HasCount(1, full.EpicBurnup);
+        Assert.AreEqual(2, full.EpicBurnup[0].TotalChildCards);
+        Assert.AreEqual(1, full.EpicBurnup[0].CompletedChildCards);
+        Assert.AreEqual(50, full.EpicBurnup[0].CompletionPercent);
+        Assert.IsNotNull(full.AgingWip);
+        Assert.IsTrue(full.AgingWip.Any(w => w.CardKey == epic.CardKey));
     }
 
     [TestMethod]
@@ -253,6 +341,225 @@ public sealed class AnalyticsPortabilityAndCalendarIntegrationTests
         Assert.AreEqual(1, csvResult.CreatedLabelCount); // Urgent already existed as default label; Docs created
         Assert.AreEqual(1, csvResult.SkippedRowCount);
         Assert.HasCount(1, csvResult.Warnings);
+    }
+
+    [TestMethod]
+    public async Task PortabilityV2_SlideZipRoundTripAndSchemaV1BackCompat_WorkEndToEnd()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "zip-owner@example.com", "zipowner");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Archive Board", KeyPrefix: "ARC", TimeZoneId: "UTC")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        Assert.IsNotNull(board.WorkItemTypes);
+
+        var todoCol = board.Columns.First(c => c.Title == "To Do");
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+        var epicType = board.WorkItemTypes.First(t => t.Name == "Epic");
+        var taskType = board.WorkItemTypes.First(t => t.Name == "Task");
+
+        // Create Epic parent
+        var epicResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                todoCol.Id,
+                Title: "Archive Epic",
+                WorkItemTypeId: epicType.Id,
+                EstimatedMinutes: 240
+            )
+        );
+        epicResp.EnsureSuccessStatusCode();
+        var epic = await epicResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(epic);
+
+        // Create Child card with flag, resolution (in Done), estimate, and recurrence
+        var childResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                doneCol.Id,
+                Title: "Archive Child",
+                WorkItemTypeId: taskType.Id,
+                ParentCardId: epic.Id,
+                EstimatedMinutes: 90,
+                Resolution: "Completed",
+                RecurrenceFrequency: CardRecurrenceFrequency.Weekly,
+                RecurrenceIntervalValue: 2,
+                RecurrenceIntervalUnit: RecurrenceIntervalUnit.Weeks,
+                RecurrenceResetChecklists: false
+            )
+        );
+        childResp.EnsureSuccessStatusCode();
+        var child = await childResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(child);
+
+        var flagResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{child.Id}/flag",
+            new SetCardFlagRequest(true, "Verify in archive")
+        );
+        flagResp.EnsureSuccessStatusCode();
+
+        // Upload a text attachment to child
+        var payloadBytes = System.Text.Encoding.UTF8.GetBytes("lossless-archive-payload-123");
+        using var uploadForm = new MultipartFormDataContent();
+        var fileContent = new ByteArrayContent(payloadBytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+        uploadForm.Add(fileContent, "file", "spec.txt");
+        var uploadResp = await _ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/cards/{child.Id}/attachments",
+            uploadForm
+        );
+        uploadResp.EnsureSuccessStatusCode();
+
+        // Save a shared view
+        var viewResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/views",
+            new CreateSavedBoardViewRequest(
+                "High Prio",
+                "list",
+                "{\"minPriority\":3}",
+                IsShared: true
+            )
+        );
+        viewResp.EnsureSuccessStatusCode();
+
+        // Export v2 JSON and verify schemaVersion & v2 fields
+        var jsonResp = await _ownerClient.GetAsync($"/api/boards/{board.Id}/export/json");
+        jsonResp.EnsureSuccessStatusCode();
+        var v2Backup = await jsonResp.Content.ReadFromJsonAsync<SlideBoardBackupDto>(WebJson);
+        Assert.IsNotNull(v2Backup);
+        Assert.AreEqual("2.0", v2Backup.SchemaVersion);
+        Assert.AreEqual("UTC", v2Backup.TimeZoneId);
+        Assert.IsNotNull(v2Backup.WorkItemTypes);
+        Assert.IsGreaterThan(0, v2Backup.WorkItemTypes.Count);
+        Assert.IsNotNull(v2Backup.ProjectBoards);
+        Assert.IsGreaterThan(0, v2Backup.ProjectBoards.Count);
+        Assert.IsNotNull(v2Backup.SavedViews);
+        Assert.HasCount(1, v2Backup.SavedViews);
+
+        // Export .slide.zip and re-import as a new board
+        var zipResp = await _ownerClient.GetAsync($"/api/boards/{board.Id}/export/zip");
+        Assert.AreEqual(HttpStatusCode.OK, zipResp.StatusCode);
+        var zipBytes = await zipResp.Content.ReadAsByteArrayAsync();
+        Assert.IsGreaterThan(0, zipBytes.Length);
+
+        using var importForm = new MultipartFormDataContent();
+        var zipContent = new ByteArrayContent(zipBytes);
+        zipContent.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        importForm.Add(zipContent, "file", "arc-board.slide.zip");
+        importForm.Add(new StringContent("Restored Archive"), "titleOverride");
+        importForm.Add(new StringContent("RAR"), "keyPrefixOverride");
+
+        var importZipResp = await _ownerClient.PostAsync("/api/boards/import/zip", importForm);
+        Assert.AreEqual(HttpStatusCode.Created, importZipResp.StatusCode);
+        var restored = await importZipResp.Content.ReadFromJsonAsync<BoardDetailDto>(WebJson);
+        Assert.IsNotNull(restored);
+        Assert.AreEqual("Restored Archive", restored.Title);
+        Assert.AreEqual("RAR", restored.KeyPrefix);
+        Assert.AreEqual("UTC", restored.TimeZoneId);
+        Assert.HasCount(2, restored.Cards);
+        Assert.HasCount(1, restored.SavedViews);
+
+        var restoredEpic = restored.Cards.Single(c => c.Title == "Archive Epic");
+        var restoredChild = restored.Cards.Single(c => c.Title == "Archive Child");
+        Assert.AreEqual(restoredEpic.Id, restoredChild.ParentCardId);
+        Assert.IsTrue(restoredChild.IsFlagged);
+        Assert.AreEqual("Verify in archive", restoredChild.FlagNote);
+        Assert.AreEqual("Completed", restoredChild.Resolution);
+        Assert.AreEqual(90, restoredChild.EstimatedMinutes);
+        Assert.AreEqual(CardRecurrenceFrequency.Weekly, restoredChild.RecurrenceFrequency);
+        Assert.AreEqual(1, restoredChild.AttachmentCount);
+
+        var restoredDetail = await _ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{restored.Id}/cards/{restoredChild.Id}"
+        );
+        Assert.IsNotNull(restoredDetail);
+        Assert.HasCount(1, restoredDetail.Attachments);
+        var dlResp = await _ownerClient.GetAsync(
+            $"/api/boards/{restored.Id}/cards/{restoredChild.Id}/attachments/{restoredDetail.Attachments[0].Id}/download"
+        );
+        Assert.AreEqual(HttpStatusCode.OK, dlResp.StatusCode);
+        var dlBytes = await dlResp.Content.ReadAsByteArrayAsync();
+        CollectionAssert.AreEqual(payloadBytes, dlBytes);
+
+        // Backward compatibility: Schema 1.0 JSON import without v2 fields seeds default workflow types/boards
+        var v1ColId = Guid.NewGuid();
+        var v1Backup = new SlideBoardBackupDto(
+            SchemaVersion: "1.0",
+            ExportedAt: DateTimeOffset.UtcNow,
+            Title: "Legacy V1 Board",
+            Description: null,
+            KeyPrefix: "LEG",
+            NextCardNumber: 2,
+            Icon: "view_kanban",
+            AccentColor: "#2563eb",
+            BackgroundType: BoardBackgroundType.Default,
+            BackgroundValue: null,
+            DefaultCardDensity: CardDensity.Comfortable,
+            Columns:
+            [
+                new BackupColumnDto(
+                    v1ColId,
+                    "To Do",
+                    "V",
+                    null,
+                    null,
+                    null,
+                    false,
+                    ColumnStage.Active,
+                    false,
+                    false
+                ),
+            ],
+            Swimlanes: [],
+            Labels: [],
+            CustomFields: [],
+            Cards:
+            [
+                new BackupCardDto(
+                    Guid.NewGuid(),
+                    v1ColId,
+                    null,
+                    1,
+                    "LEG-1",
+                    "Legacy Card",
+                    null,
+                    "V",
+                    CardPriority.Medium,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false,
+                    null,
+                    [],
+                    [],
+                    [],
+                    [],
+                    []
+                ),
+            ],
+            Links: [],
+            CardTemplates: [],
+            RecurringRules: [],
+            AutomationRules: []
+        );
+
+        var v1Resp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards/import/json",
+            new ImportBoardJsonRequest(v1Backup)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, v1Resp.StatusCode);
+        var v1Board = await v1Resp.Content.ReadFromJsonAsync<BoardDetailDto>(WebJson);
+        Assert.IsNotNull(v1Board);
+        Assert.IsNotNull(v1Board.WorkItemTypes);
+        Assert.IsGreaterThan(0, v1Board.WorkItemTypes.Count);
+        Assert.IsNotNull(v1Board.ProjectBoards);
+        Assert.IsGreaterThan(0, v1Board.ProjectBoards.Count);
     }
 
     [TestMethod]

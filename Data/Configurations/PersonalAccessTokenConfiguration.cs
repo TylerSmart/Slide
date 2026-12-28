@@ -19,6 +19,14 @@ public sealed class PersonalAccessTokenConfiguration : IEntityTypeConfiguration<
 
         builder.Property(t => t.TokenHash).IsRequired().HasMaxLength(64);
 
+        builder
+            .Property(t => t.Scopes)
+            .IsRequired()
+            .HasMaxLength(120)
+            .HasDefaultValue("read write");
+
+        builder.Property(t => t.AllowedBoardIdsJson).HasMaxLength(4000);
+
         builder.Property(t => t.CreatedBy).IsRequired().HasMaxLength(256);
 
         builder.Property(t => t.ModifiedBy).IsRequired().HasMaxLength(256);

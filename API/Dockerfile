@@ -49,5 +49,8 @@ ARG APP_VERSION=""
 ENV APP_VERSION=${APP_VERSION}
 ENV Storage__UploadsPath=/data/uploads
 
+RUN mkdir -p /data/uploads && chown -R $APP_UID:$APP_UID /data /app
+USER $APP_UID
+
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "App.API.dll"]

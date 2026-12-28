@@ -2,6 +2,7 @@ using System.ComponentModel;
 using App.Core.Boards;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
+using App.Core.Portability;
 using App.Core.Workspace;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -12,6 +13,7 @@ namespace App.API.Mcp;
 public sealed class SlideMcpResources(
     IBoardService boardService,
     IWorkspaceQueryService workspaceQueryService,
+    IBoardPortabilityService portabilityService,
     IUserContext userContext
 )
 {
@@ -34,11 +36,16 @@ public sealed class SlideMcpResources(
                 false,
                 cancellationToken
             );
+            var filtered = McpAuthorizationGuard.FilterAllowedBoards(
+                userContext,
+                boards,
+                b => b.Id
+            );
             return new TextResourceContents
             {
                 Uri = "slide://boards",
                 MimeType = "application/json",
-                Text = McpToolResultHelper.Serialize(boards),
+                Text = McpToolResultHelper.Serialize(filtered),
             };
         });
 
@@ -65,6 +72,8 @@ public sealed class SlideMcpResources(
                 );
             }
 
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             var board = await boardService.GetBoardAsync(
                 CurrentUserId,
                 boardId,
@@ -80,13 +89,50 @@ public sealed class SlideMcpResources(
         });
 
     [McpServerResource(
+        UriTemplate = "slide://boards/{id}/markdown",
+        Name = "board_markdown",
+        Title = "Board Markdown Export",
+        MimeType = "text/markdown"
+    )]
+    [Description("Clean Markdown digest of a specific Slide board and its cards.")]
+    public Task<TextResourceContents> GetBoardMarkdownAsync(
+        [Description("Board unique ID (Guid)")] string id,
+        CancellationToken cancellationToken = default
+    ) =>
+        McpToolResultHelper.ExecuteProtocolAsync(async () =>
+        {
+            if (!Guid.TryParse(id, out var boardId))
+            {
+                throw new DomainValidationException(
+                    $"Invalid board ID '{id}'. Expected a valid GUID.",
+                    "Invalid board ID"
+                );
+            }
+
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
+            var file = await portabilityService.ExportMarkdownAsync(
+                CurrentUserId,
+                boardId,
+                cancellationToken
+            );
+            var markdown = file.Content;
+            return new TextResourceContents
+            {
+                Uri = $"slide://boards/{boardId}/markdown",
+                MimeType = "text/markdown",
+                Text = markdown,
+            };
+        });
+
+    [McpServerResource(
         UriTemplate = "slide://focus",
         Name = "my_focus",
         Title = "My Focus Workbench",
         MimeType = "application/json"
     )]
     [Description(
-        "JSON snapshot of the user's cross-board My Focus workbench (overdue, due today, upcoming, in-progress, active timer)."
+        "JSON snapshot of the user's cross-board My Focus workbench (today plan, overdue, due today, upcoming, in-progress, active timer)."
     )]
     public Task<TextResourceContents> GetMyFocusAsync(
         CancellationToken cancellationToken = default
@@ -98,6 +144,60 @@ public sealed class SlideMcpResources(
                 0,
                 cancellationToken
             );
+
+            var allowed = userContext.AllowedBoardIds;
+            if (allowed is { Count: > 0 })
+            {
+                var timer =
+                    focus.ActiveTimer is not null && allowed.Contains(focus.ActiveTimer.BoardId)
+                        ? focus.ActiveTimer
+                        : null;
+                focus = new MyFocusResponseDto(
+                    McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.Overdue,
+                        c => c.BoardId
+                    ),
+                    McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.DueToday,
+                        c => c.BoardId
+                    ),
+                    McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.Upcoming,
+                        c => c.BoardId
+                    ),
+                    McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.InProgressAndOther,
+                        c => c.BoardId
+                    ),
+                    timer,
+                    focus.TodayPlan is null
+                        ? null
+                        : McpAuthorizationGuard.FilterAllowedBoards(
+                            userContext,
+                            focus.TodayPlan,
+                            c => c.BoardId
+                        ),
+                    focus.InProgress is null
+                        ? null
+                        : McpAuthorizationGuard.FilterAllowedBoards(
+                            userContext,
+                            focus.InProgress,
+                            c => c.BoardId
+                        ),
+                    focus.Backlog is null
+                        ? null
+                        : McpAuthorizationGuard.FilterAllowedBoards(
+                            userContext,
+                            focus.Backlog,
+                            c => c.BoardId
+                        )
+                );
+            }
+
             return new TextResourceContents
             {
                 Uri = "slide://focus",

@@ -2,6 +2,7 @@ using App.Core.Authentication;
 using App.Core.Exceptions;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace App.Data.Services;
 
@@ -9,7 +10,8 @@ public sealed class UserManagementService(
     AppDbContext dbContext,
     IRoleCatalog roleCatalog,
     IEnumerable<IUserDeletionHandler>? deletionHandlers = null,
-    TimeProvider? timeProvider = null
+    TimeProvider? timeProvider = null,
+    IMemoryCache? memoryCache = null
 ) : IUserManagementService
 {
     private readonly IReadOnlyList<IUserDeletionHandler> _deletionHandlers =
@@ -100,7 +102,9 @@ public sealed class UserManagementService(
 
         targetUser.Role = targetRoleDef.Name;
         targetUser.IsAdmin = targetRoleDef.IsAdmin;
+        targetUser.SecurityStamp = Guid.NewGuid().ToString("N");
         await dbContext.SaveChangesAsync(cancellationToken);
+        memoryCache?.Remove(AuthCacheKeys.SecurityStamp(targetUser.Id));
 
         var now = _timeProvider.GetUtcNow();
         var activeTokenCount = await dbContext.PersonalAccessTokens.CountAsync(
@@ -203,6 +207,7 @@ public sealed class UserManagementService(
 
         dbContext.Users.Remove(targetUser);
         await dbContext.SaveChangesAsync(cancellationToken);
+        memoryCache?.Remove(AuthCacheKeys.SecurityStamp(targetUser.Id));
         return true;
     }
 

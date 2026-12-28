@@ -22,9 +22,24 @@ public interface IBoardPortabilityService
         CancellationToken cancellationToken = default
     );
 
+    Task<BoardExportBinaryFileDto> ExportZipAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    );
+
     Task<BoardDetailDto> ImportJsonAsync(
         Guid userId,
         ImportBoardJsonRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<BoardDetailDto> ImportZipAsync(
+        Guid userId,
+        Stream zipStream,
+        string? titleOverride = null,
+        string? keyPrefixOverride = null,
+        Guid? folderId = null,
         CancellationToken cancellationToken = default
     );
 

@@ -90,4 +90,87 @@ public sealed class BoardWebhooksController(IBoardWebhookService webhookService)
         ExecuteAsync(async userId =>
             Ok(await webhookService.SendTestAsync(userId, boardId, webhookId, cancellationToken))
         );
+
+    [HttpGet("deliveries")]
+    [ProducesResponseType(typeof(IReadOnlyList<BoardWebhookDeliveryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ListDeliveries(
+        Guid boardId,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(await webhookService.ListDeliveriesAsync(userId, boardId, limit, cancellationToken))
+        );
+
+    [HttpPost("deliveries/{deliveryId:guid}/replay")]
+    [ProducesResponseType(typeof(BoardWebhookDeliveryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ReplayDelivery(
+        Guid boardId,
+        Guid deliveryId,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await webhookService.ReplayDeliveryAsync(
+                    userId,
+                    boardId,
+                    deliveryId,
+                    cancellationToken
+                )
+            )
+        );
+
+    [HttpGet("inbound")]
+    [ProducesResponseType(typeof(IReadOnlyList<BoardInboundWebhookDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ListInbound(Guid boardId, CancellationToken cancellationToken) =>
+        ExecuteAsync(async userId =>
+            Ok(await webhookService.ListInboundWebhooksAsync(userId, boardId, cancellationToken))
+        );
+
+    [HttpPost("inbound")]
+    [ProducesResponseType(typeof(CreatedBoardInboundWebhookDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> CreateInbound(
+        Guid boardId,
+        [FromBody] CreateBoardInboundWebhookRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+        {
+            var created = await webhookService.CreateInboundWebhookAsync(
+                userId,
+                boardId,
+                request,
+                cancellationToken
+            );
+            return Created($"/api/boards/{boardId}/webhooks/inbound/{created.Webhook.Id}", created);
+        });
+
+    [HttpDelete("inbound/{inboundWebhookId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeleteInbound(
+        Guid boardId,
+        Guid inboundWebhookId,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+        {
+            await webhookService.DeleteInboundWebhookAsync(
+                userId,
+                boardId,
+                inboundWebhookId,
+                cancellationToken
+            );
+            return NoContent();
+        });
 }

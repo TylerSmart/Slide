@@ -241,6 +241,22 @@ public sealed class ProjectWorkflowService(
             );
         }
 
+        if (allowedIds.Count > 0)
+        {
+            var affectedCards = await dbContext
+                .Cards.Where(c =>
+                    c.BoardId == boardId && c.WorkItemTypeId == entity.Id && !c.IsArchived
+                )
+                .ToListAsync(cancellationToken);
+            await MigrateDisallowedCardsAsync(
+                boardId,
+                userId,
+                affectedCards,
+                allowedIds,
+                cancellationToken
+            );
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await KanbanAccessHelper.NotifyBoardEventAsync(
@@ -276,7 +292,8 @@ public sealed class ProjectWorkflowService(
         );
 
         var types = await dbContext
-            .WorkItemTypes.Where(t => t.BoardId == boardId)
+            .WorkItemTypes.Include(t => t.AllowedStatuses)
+            .Where(t => t.BoardId == boardId)
             .OrderByDescending(t => t.IsDefault)
             .ThenBy(t => t.Position)
             .ToListAsync(cancellationToken);
@@ -312,6 +329,18 @@ public sealed class ProjectWorkflowService(
         foreach (var card in affectedCards)
         {
             card.WorkItemTypeId = fallback.Id;
+        }
+
+        var fallbackAllowed = fallback.AllowedStatuses.Select(s => s.StatusColumnId).ToList();
+        if (fallbackAllowed.Count > 0)
+        {
+            await MigrateDisallowedCardsAsync(
+                boardId,
+                userId,
+                affectedCards.Where(c => !c.IsArchived).ToList(),
+                fallbackAllowed,
+                cancellationToken
+            );
         }
 
         var subBoardLinks = await dbContext
@@ -659,6 +688,106 @@ public sealed class ProjectWorkflowService(
             detail: "Deleted project board",
             cancellationToken
         );
+    }
+
+    private async Task MigrateDisallowedCardsAsync(
+        Guid boardId,
+        Guid actorUserId,
+        IReadOnlyList<Card> cardsToCheck,
+        IReadOnlyList<Guid> allowedStatusIds,
+        CancellationToken cancellationToken
+    )
+    {
+        if (cardsToCheck.Count == 0 || allowedStatusIds.Count == 0)
+        {
+            return;
+        }
+
+        var allowedSet = allowedStatusIds.ToHashSet();
+        var needsMove = cardsToCheck.Where(c => !allowedSet.Contains(c.ColumnId)).ToList();
+        if (needsMove.Count == 0)
+        {
+            return;
+        }
+
+        var activeColumns = (
+            await dbContext
+                .BoardColumns.AsNoTracking()
+                .Where(c => c.BoardId == boardId && !c.IsArchived)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .ToList();
+
+        var columnsById = activeColumns.ToDictionary(c => c.Id);
+        var fallbackTarget =
+            activeColumns.FirstOrDefault(c => allowedSet.Contains(c.Id))
+            ?? allowedStatusIds
+                .Select(id => columnsById.GetValueOrDefault(id))
+                .FirstOrDefault(c => c is not null);
+        if (fallbackTarget is null)
+        {
+            return;
+        }
+
+        var lastPositions = (
+            await dbContext
+                .Cards.AsNoTracking()
+                .Where(c =>
+                    c.BoardId == boardId && c.ColumnId == fallbackTarget.Id && !c.IsArchived
+                )
+                .Select(c => new { c.SwimlaneId, c.Position })
+                .ToListAsync(cancellationToken)
+        )
+            .GroupBy(x => x.SwimlaneId)
+            .ToDictionary(
+                g => g.Key ?? Guid.Empty,
+                g =>
+                    g.Select(x => x.Position)
+                        .OrderBy(p => p, StringComparer.Ordinal)
+                        .LastOrDefault()
+            );
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var card in needsMove)
+        {
+            var prevColumn = columnsById.GetValueOrDefault(card.ColumnId);
+            var laneKey = card.SwimlaneId ?? Guid.Empty;
+            lastPositions.TryGetValue(laneKey, out var lastPos);
+            var nextPos = App.Core.Ordering.FractionalIndex.GenerateKeyBetween(lastPos, null);
+            lastPositions[laneKey] = nextPos;
+
+            card.ColumnId = fallbackTarget.Id;
+            card.Position = nextPos;
+            card.ColumnEnteredAt = now;
+
+            if (fallbackTarget.Stage == ColumnStage.Done)
+            {
+                card.CompletedAt ??= now;
+            }
+            else if (prevColumn?.Stage == ColumnStage.Done)
+            {
+                card.CompletedAt = null;
+                card.Resolution = null;
+            }
+
+            dbContext.CardActivities.Add(
+                new CardActivity
+                {
+                    Id = Guid.NewGuid(),
+                    BoardId = boardId,
+                    CardId = card.Id,
+                    ActorUserId = actorUserId,
+                    EventType = CardActivityType.Moved,
+                    FromColumnId = prevColumn?.Id,
+                    ToColumnId = fallbackTarget.Id,
+                    FromStage = prevColumn?.Stage,
+                    ToStage = fallbackTarget.Stage,
+                    Summary = $"Workflow migrated {card.CardKey} to {fallbackTarget.Title}",
+                    OccurredAt = now,
+                }
+            );
+        }
     }
 
     private static List<Guid> ValidateAllowedStatusIds(

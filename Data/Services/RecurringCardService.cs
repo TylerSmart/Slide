@@ -469,8 +469,12 @@ public sealed class RecurringCardService(
             cancellationToken
         );
 
-        var cardNumber = board.NextCardNumber;
-        board.NextCardNumber = cardNumber + 1;
+        var cardNumber = await KanbanAccessHelper.AllocateCardNumbersAsync(
+            dbContext,
+            board.Id,
+            1,
+            cancellationToken
+        );
         var cardKey = $"{board.KeyPrefix}-{cardNumber}";
 
         var title = KanbanAccessHelper.ExpandTitleTokens(rule.TitlePattern, now);
@@ -482,12 +486,33 @@ public sealed class RecurringCardService(
                 ? rule.Priority
                 : template?.Priority ?? CardPriority.None;
 
+        var workItemTypes = await dbContext
+            .WorkItemTypes.AsNoTracking()
+            .Include(t => t.AllowedStatuses)
+            .Where(t => t.BoardId == board.Id)
+            .ToListAsync(cancellationToken);
+
+        var resolvedWorkType =
+            workItemTypes
+                .OrderByDescending(t => t.IsDefault)
+                .ThenBy(t => t.HierarchyLevel)
+                .ThenBy(t => t.Position, StringComparer.Ordinal)
+                .FirstOrDefault(t =>
+                    t.AllowedStatuses.Count == 0
+                    || t.AllowedStatuses.Any(s => s.StatusColumnId == column.Id)
+                )
+            ?? workItemTypes
+                .OrderByDescending(t => t.IsDefault)
+                .ThenBy(t => t.Position, StringComparer.Ordinal)
+                .FirstOrDefault();
+
         var card = new Card
         {
             Id = Guid.NewGuid(),
             BoardId = board.Id,
             ColumnId = column.Id,
             SwimlaneId = swimlaneId,
+            WorkItemTypeId = resolvedWorkType?.Id,
             CardNumber = cardNumber,
             CardKey = cardKey,
             Title = title,

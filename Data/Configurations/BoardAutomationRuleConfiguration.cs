@@ -15,6 +15,8 @@ public sealed class BoardAutomationRuleConfiguration : IEntityTypeConfiguration<
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(120);
         builder.Property(x => x.ActionMessage).HasMaxLength(500);
+        builder.Property(x => x.ConditionsJson).HasMaxLength(8000);
+        builder.Property(x => x.ActionsJson).HasMaxLength(8000);
         builder.Property(x => x.CreatedBy).IsRequired().HasMaxLength(256);
         builder.Property(x => x.ModifiedBy).IsRequired().HasMaxLength(256);
 

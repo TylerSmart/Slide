@@ -33,7 +33,10 @@ public sealed record CardLinkViewDto(
     ColumnStage OtherCardStage,
     bool OtherCardIsArchived,
     CardLinkDirection Direction,
-    DateTimeOffset CreatedAt
+    DateTimeOffset CreatedAt,
+    Guid? OtherBoardId = null,
+    string? OtherBoardTitle = null,
+    bool IsRestricted = false
 );
 
 public sealed record CreateCardLinkRequest(

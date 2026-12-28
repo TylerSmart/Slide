@@ -40,6 +40,8 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.Role).IsRequired().HasMaxLength(50).HasDefaultValue(AppRoles.User);
 
+        builder.Property(u => u.SecurityStamp).IsRequired().HasMaxLength(64).HasDefaultValue("");
+
         builder.Property(u => u.CreatedBy).IsRequired().HasMaxLength(256);
 
         builder.Property(u => u.ModifiedBy).IsRequired().HasMaxLength(256);

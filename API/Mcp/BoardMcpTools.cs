@@ -25,8 +25,14 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.ListBoardsAsync(CurrentUserId, includeArchived, cancellationToken)
-        );
+        {
+            var boards = await boardService.ListBoardsAsync(
+                CurrentUserId,
+                includeArchived,
+                cancellationToken
+            );
+            return McpAuthorizationGuard.FilterAllowedBoards(userContext, boards, b => b.Id);
+        });
 
     [McpServerTool(
         Name = "get_board",
@@ -44,13 +50,15 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.GetBoardAsync(
+        {
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.GetBoardAsync(
                 CurrentUserId,
                 boardId,
                 includeArchivedCards,
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "create_board",
@@ -72,6 +80,12 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (userContext.AllowedBoardIds is { Count: > 0 })
+            {
+                throw new ForbiddenException("Board-scoped tokens cannot create new boards.");
+            }
+
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -116,6 +130,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (title is not null && string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -142,7 +159,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
                     accentColor ?? existing.AccentColor,
                     existing.BackgroundType,
                     existing.BackgroundValue,
-                    existing.DefaultCardDensity
+                    existing.DefaultCardDensity,
+                    existing.FeatureSettings,
+                    existing.TimeZoneId
                 ),
                 cancellationToken
             );
@@ -161,8 +180,11 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.ArchiveBoardAsync(CurrentUserId, boardId, cancellationToken)
-        );
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.ArchiveBoardAsync(CurrentUserId, boardId, cancellationToken);
+        });
 
     [McpServerTool(
         Name = "restore_board",
@@ -177,8 +199,11 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.RestoreBoardAsync(CurrentUserId, boardId, cancellationToken)
-        );
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.RestoreBoardAsync(CurrentUserId, boardId, cancellationToken);
+        });
 
     [McpServerTool(
         Name = "delete_board",
@@ -194,6 +219,8 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
             await boardService.DeleteBoardPermanentlyAsync(
                 CurrentUserId,
                 boardId,
@@ -223,6 +250,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -269,6 +299,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             var board = await boardService.GetBoardAsync(
                 CurrentUserId,
                 boardId,
@@ -314,14 +347,17 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.MoveColumnAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.MoveColumnAsync(
                 CurrentUserId,
                 boardId,
                 columnId,
                 new MoveBoardColumnRequest(beforeColumnId, afterColumnId),
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "archive_column",
@@ -337,13 +373,16 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.ArchiveColumnAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.ArchiveColumnAsync(
                 CurrentUserId,
                 boardId,
                 columnId,
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "restore_column",
@@ -359,13 +398,16 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.RestoreColumnAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.RestoreColumnAsync(
                 CurrentUserId,
                 boardId,
                 columnId,
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "delete_column",
@@ -382,6 +424,8 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
             await boardService.DeleteColumnPermanentlyAsync(
                 CurrentUserId,
                 boardId,
@@ -412,6 +456,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -446,6 +493,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             var board = await boardService.GetBoardAsync(
                 CurrentUserId,
                 boardId,
@@ -485,13 +535,16 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.ArchiveSwimlaneAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.ArchiveSwimlaneAsync(
                 CurrentUserId,
                 boardId,
                 swimlaneId,
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "restore_swimlane",
@@ -507,13 +560,16 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await boardService.RestoreSwimlaneAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await boardService.RestoreSwimlaneAsync(
                 CurrentUserId,
                 boardId,
                 swimlaneId,
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "delete_swimlane",
@@ -530,6 +586,8 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
             await boardService.DeleteSwimlanePermanentlyAsync(
                 CurrentUserId,
                 boardId,
@@ -560,6 +618,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new DomainValidationException("Label name cannot be empty.", "Invalid name");
@@ -590,6 +651,9 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new DomainValidationException("Label name cannot be empty.", "Invalid name");
@@ -619,6 +683,8 @@ public sealed class BoardMcpTools(IBoardService boardService, IUserContext userC
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
             await boardService.DeleteLabelAsync(CurrentUserId, boardId, labelId, cancellationToken);
             return new
             {

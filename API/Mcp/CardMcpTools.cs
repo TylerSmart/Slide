@@ -3,6 +3,7 @@ using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
 using App.Core.Interfaces;
+using App.Core.Workspace;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -14,10 +15,83 @@ public sealed class CardMcpTools(
     ICardCollaborationService collaborationService,
     ICustomFieldService customFieldService,
     ITimeTrackingService timeTrackingService,
+    IWorkspaceQueryService workspaceQueryService,
     IUserContext userContext
 )
 {
     private Guid CurrentUserId => Guid.Parse(userContext.UserId);
+
+    private async Task<(Guid BoardId, Guid CardId)> ResolveBoardAndCardAsync(
+        Guid? boardId,
+        Guid? cardId,
+        string? cardKey,
+        CancellationToken cancellationToken
+    )
+    {
+        if (boardId is Guid explicitBoardId && explicitBoardId != Guid.Empty)
+        {
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, explicitBoardId);
+
+            if (cardId is Guid explicitCardId && explicitCardId != Guid.Empty)
+            {
+                return (explicitBoardId, explicitCardId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(cardKey))
+            {
+                var found = await cardService.GetCardByKeyAsync(
+                    CurrentUserId,
+                    explicitBoardId,
+                    cardKey.Trim(),
+                    cancellationToken
+                );
+                return (explicitBoardId, found.Id);
+            }
+
+            throw new DomainValidationException(
+                "Provide either cardId or cardKey to identify a card.",
+                "Missing card identifier"
+            );
+        }
+
+        if (string.IsNullOrWhiteSpace(cardKey))
+        {
+            throw new DomainValidationException(
+                "Provide boardId (and cardId/cardKey) or a global cardKey (e.g. SLD-12).",
+                "Missing card identifier"
+            );
+        }
+
+        var normalizedKey = cardKey.Trim();
+        var hits = await workspaceQueryService.SearchAsync(
+            CurrentUserId,
+            normalizedKey,
+            boardId: null,
+            limit: 25,
+            cancellationToken
+        );
+
+        var allowedHits = McpAuthorizationGuard
+            .FilterAllowedBoards(userContext, hits.Cards, c => c.BoardId)
+            .Where(c => string.Equals(c.CardKey, normalizedKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (allowedHits.Count == 0)
+        {
+            throw new NotFoundException($"Card '{normalizedKey}' was not found.");
+        }
+
+        if (allowedHits.Count > 1)
+        {
+            throw new DomainValidationException(
+                $"Multiple accessible boards contain card key '{normalizedKey}'. Specify boardId to disambiguate.",
+                "Ambiguous cardKey"
+            );
+        }
+
+        McpAuthorizationGuard.RequireBoardAllowed(userContext, allowedHits[0].BoardId);
+        return (allowedHits[0].BoardId, allowedHits[0].CardId);
+    }
 
     [McpServerTool(
         Name = "get_card",
@@ -27,39 +101,28 @@ public sealed class CardMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Fetch complete details of a card by cardId or cardKey (checklists, comments, activities, attachments, links, custom fields, time entries)."
+        "Fetch complete details of a card by cardId or global cardKey (checklists, comments, activities, attachments, links, custom fields, time entries)."
     )]
     public Task<CallToolResult> GetCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
         [Description("Card unique ID (Guid)")] Guid? cardId = null,
         [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            if (cardId is Guid id && id != Guid.Empty)
-            {
-                return await cardService.GetCardAsync(
-                    CurrentUserId,
-                    boardId,
-                    id,
-                    cancellationToken
-                );
-            }
-
-            if (!string.IsNullOrWhiteSpace(cardKey))
-            {
-                return await cardService.GetCardByKeyAsync(
-                    CurrentUserId,
-                    boardId,
-                    cardKey.Trim(),
-                    cancellationToken
-                );
-            }
-
-            throw new DomainValidationException(
-                "Provide either cardId or cardKey to fetch a card.",
-                "Missing card identifier"
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
+                boardId,
+                cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await cardService.GetCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                cancellationToken
             );
         });
 
@@ -88,10 +151,14 @@ public sealed class CardMcpTools(
         [Description("Insert at top of column when true")] bool insertAtTop = false,
         [Description("Optional Work Item Type ID (Guid)")] Guid? workItemTypeId = null,
         [Description("Optional parent Epic/Card ID (Guid)")] Guid? parentCardId = null,
+        [Description("Optional estimated minutes (0-100000)")] int? estimatedMinutes = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException("Card title cannot be empty.", "Invalid title");
@@ -114,7 +181,8 @@ public sealed class CardMcpTools(
                     assigneeIds,
                     insertAtTop,
                     workItemTypeId,
-                    parentCardId
+                    parentCardId,
+                    EstimatedMinutes: estimatedMinutes
                 ),
                 cancellationToken
             );
@@ -128,11 +196,12 @@ public sealed class CardMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Partially update card properties (title, description, priority, dates, storyPoints, coverColor, labels, assignees) while preserving unspecified fields."
+        "Partially update card properties by cardId or cardKey while preserving unspecified fields."
     )]
     public Task<CallToolResult> UpdateCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
         [Description("Optional updated title")] string? title = null,
         [Description("Optional updated Markdown description")] string? descriptionMarkdown = null,
         [Description("Clear existing description when true")] bool clearDescription = false,
@@ -152,10 +221,15 @@ public sealed class CardMcpTools(
         [Description("Optional updated Work Item Type ID (Guid)")] Guid? workItemTypeId = null,
         [Description("Optional updated parent Epic/Card ID (Guid)")] Guid? parentCardId = null,
         [Description("Clear parent card link when true")] bool clearParentCard = false,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
+        [Description("Optional updated estimated minutes (0-100000)")] int? estimatedMinutes = null,
+        [Description("Clear estimated minutes when true")] bool clearEstimatedMinutes = false,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+
             if (title is not null && string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -164,17 +238,24 @@ public sealed class CardMcpTools(
                 );
             }
 
-            var existing = await cardService.GetCardAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+
+            var existing = await cardService.GetCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 cancellationToken
             );
 
             return await cardService.UpdateCardAsync(
                 CurrentUserId,
-                boardId,
-                cardId,
+                resolvedBoardId,
+                resolvedCardId,
                 new UpdateCardRequest(
                     string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim(),
                     clearDescription ? null : (descriptionMarkdown ?? existing.DescriptionMarkdown),
@@ -202,7 +283,11 @@ public sealed class CardMcpTools(
                     existing.RecurrenceRequeueImmediately,
                     existing.RecurrenceMonthlyPattern,
                     existing.RecurrenceMonthlyOrdinal,
-                    existing.RecurrenceMonthlyDayType
+                    existing.RecurrenceMonthlyDayType,
+                    EstimatedMinutes: clearEstimatedMinutes
+                        ? null
+                        : (estimatedMinutes ?? existing.EstimatedMinutes),
+                    UpdateEstimatedMinutes: clearEstimatedMinutes || estimatedMinutes.HasValue
                 ),
                 cancellationToken
             );
@@ -216,26 +301,58 @@ public sealed class CardMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Move a card to a target column, optional swimlane, or relative card position (evaluates board automation rules)."
+        "Move a card (by cardId or global cardKey) to a target column, optional swimlane, or relative card position (evaluates board automation rules)."
     )]
     public Task<CallToolResult> MoveCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Target column ID (Guid)")] Guid targetColumnId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Target column ID (Guid)")] Guid? targetColumnId = null,
         [Description("Optional target swimlane ID (Guid)")] Guid? targetSwimlaneId = null,
         [Description("Optional preceding card ID for ordering")] Guid? beforeCardId = null,
         [Description("Optional following card ID for ordering")] Guid? afterCardId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
+        [Description("Optional resolution when moving to Done (e.g. Done, Won't Do, Duplicate)")]
+            string? resolution = null,
+        [Description("Optional closing comment Markdown when moving to Done")]
+            string? closingCommentMarkdown = null,
+        [Description("Optional duplicate target card ID when resolution is Duplicate")]
+            Guid? duplicateOfCardId = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await cardService.MoveCardAsync(
-                CurrentUserId,
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (targetColumnId is not Guid colId || colId == Guid.Empty)
+            {
+                throw new DomainValidationException(
+                    "targetColumnId is required.",
+                    "Missing target column"
+                );
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                new MoveCardRequest(targetColumnId, targetSwimlaneId, beforeCardId, afterCardId),
+                cardKey,
                 cancellationToken
-            )
-        );
+            );
+            return await cardService.MoveCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                new MoveCardRequest(
+                    colId,
+                    targetSwimlaneId,
+                    beforeCardId,
+                    afterCardId,
+                    resolution,
+                    closingCommentMarkdown,
+                    duplicateOfCardId
+                ),
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "archive_card",
@@ -244,15 +361,30 @@ public sealed class CardMcpTools(
         Idempotent = true,
         OpenWorld = false
     )]
-    [Description("Archive an active card by ID.")]
+    [Description("Archive an active card by cardId or cardKey.")]
     public Task<CallToolResult> ArchiveCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await cardService.ArchiveCardAsync(CurrentUserId, boardId, cardId, cancellationToken)
-        );
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
+                boardId,
+                cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await cardService.ArchiveCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "restore_card",
@@ -263,13 +395,28 @@ public sealed class CardMcpTools(
     )]
     [Description("Restore an archived card back onto its board.")]
     public Task<CallToolResult> RestoreCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await cardService.RestoreCardAsync(CurrentUserId, boardId, cardId, cancellationToken)
-        );
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
+                boardId,
+                cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await cardService.RestoreCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "delete_card",
@@ -280,23 +427,32 @@ public sealed class CardMcpTools(
     )]
     [Description("Permanently delete a card and its checklists, comments, and attachments.")]
     public Task<CallToolResult> DeleteCardAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            await cardService.DeleteCardPermanentlyAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+            await cardService.DeleteCardPermanentlyAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 cancellationToken
             );
             return new
             {
                 deleted = true,
-                boardId,
-                cardId,
+                boardId = resolvedBoardId,
+                cardId = resolvedCardId,
             };
         });
 
@@ -324,7 +480,10 @@ public sealed class CardMcpTools(
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await cardService.BulkActionAsync(
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await cardService.BulkActionAsync(
                 CurrentUserId,
                 boardId,
                 new BulkCardActionRequest(
@@ -338,8 +497,8 @@ public sealed class CardMcpTools(
                     DueDate: dueDate
                 ),
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "create_checklist",
@@ -348,15 +507,18 @@ public sealed class CardMcpTools(
         Idempotent = false,
         OpenWorld = false
     )]
-    [Description("Add a named checklist to a card.")]
+    [Description("Add a named checklist to a card (by cardId or global cardKey).")]
     public Task<CallToolResult> CreateChecklistAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Checklist title (max 160 chars)")] string title,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Checklist title (max 160 chars)")] string? title = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -365,10 +527,17 @@ public sealed class CardMcpTools(
                 );
             }
 
-            return await cardService.CreateChecklistAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+
+            return await cardService.CreateChecklistAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 new CreateChecklistRequest(title.Trim()),
                 cancellationToken
             );
@@ -383,26 +552,43 @@ public sealed class CardMcpTools(
     )]
     [Description("Delete a checklist and its items from a card.")]
     public Task<CallToolResult> DeleteChecklistAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Checklist unique ID (Guid)")] Guid checklistId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Checklist unique ID (Guid)")] Guid? checklistId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            await cardService.DeleteChecklistAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (checklistId is not Guid clId || clId == Guid.Empty)
+            {
+                throw new DomainValidationException(
+                    "checklistId is required.",
+                    "Missing checklistId"
+                );
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                checklistId,
+                cardKey,
+                cancellationToken
+            );
+            await cardService.DeleteChecklistAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                clId,
                 cancellationToken
             );
             return new
             {
                 deleted = true,
-                boardId,
-                cardId,
-                checklistId,
+                boardId = resolvedBoardId,
+                cardId = resolvedCardId,
+                checklistId = clId,
             };
         });
 
@@ -415,16 +601,26 @@ public sealed class CardMcpTools(
     )]
     [Description("Append a new item to an existing checklist on a card.")]
     public Task<CallToolResult> AddChecklistItemAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Checklist unique ID (Guid)")] Guid checklistId,
-        [Description("Item title (max 300 chars)")] string title,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Checklist unique ID (Guid)")] Guid? checklistId = null,
+        [Description("Item title (max 300 chars)")] string? title = null,
         [Description("Optional ISO due date")] DateTimeOffset? dueDate = null,
         [Description("Optional assignee user ID")] Guid? assigneeId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (checklistId is not Guid clId || clId == Guid.Empty)
+            {
+                throw new DomainValidationException(
+                    "checklistId is required.",
+                    "Missing checklistId"
+                );
+            }
             if (string.IsNullOrWhiteSpace(title))
             {
                 throw new DomainValidationException(
@@ -433,11 +629,18 @@ public sealed class CardMcpTools(
                 );
             }
 
-            return await cardService.CreateChecklistItemAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                checklistId,
+                cardKey,
+                cancellationToken
+            );
+
+            return await cardService.CreateChecklistItemAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                clId,
                 new CreateChecklistItemRequest(title.Trim(), dueDate, assigneeId),
                 cancellationToken
             );
@@ -454,43 +657,65 @@ public sealed class CardMcpTools(
         "Update or toggle completion of a checklist item while preserving unspecified fields."
     )]
     public Task<CallToolResult> UpdateChecklistItemAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Checklist unique ID (Guid)")] Guid checklistId,
-        [Description("Checklist item unique ID (Guid)")] Guid itemId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Checklist unique ID (Guid)")] Guid? checklistId = null,
+        [Description("Checklist item unique ID (Guid)")] Guid? itemId = null,
         [Description("Optional updated item title")] string? title = null,
         [Description("Optional completion state")] bool? isCompleted = null,
         [Description("Optional ISO due date")] DateTimeOffset? dueDate = null,
         [Description("Clear due date when true")] bool clearDueDate = false,
         [Description("Optional assignee user ID")] Guid? assigneeId = null,
         [Description("Clear assignee when true")] bool clearAssignee = false,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            var card = await cardService.GetCardAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (checklistId is not Guid clId || clId == Guid.Empty)
+            {
+                throw new DomainValidationException(
+                    "checklistId is required.",
+                    "Missing checklistId"
+                );
+            }
+            if (itemId is not Guid targetItemId || targetItemId == Guid.Empty)
+            {
+                throw new DomainValidationException("itemId is required.", "Missing itemId");
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+
+            var card = await cardService.GetCardAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 cancellationToken
             );
             var checklist =
-                card.Checklists.FirstOrDefault(cl => cl.Id == checklistId)
+                card.Checklists.FirstOrDefault(cl => cl.Id == clId)
                 ?? throw new NotFoundException(
-                    $"Checklist '{checklistId}' was not found on card '{cardId}'."
+                    $"Checklist '{clId}' was not found on card '{resolvedCardId}'."
                 );
             var existingItem =
-                checklist.Items.FirstOrDefault(i => i.Id == itemId)
+                checklist.Items.FirstOrDefault(i => i.Id == targetItemId)
                 ?? throw new NotFoundException(
-                    $"Checklist item '{itemId}' was not found in checklist '{checklistId}'."
+                    $"Checklist item '{targetItemId}' was not found in checklist '{clId}'."
                 );
 
             return await cardService.UpdateChecklistItemAsync(
                 CurrentUserId,
-                boardId,
-                cardId,
-                checklistId,
-                itemId,
+                resolvedBoardId,
+                resolvedCardId,
+                clId,
+                targetItemId,
                 new UpdateChecklistItemRequest(
                     string.IsNullOrWhiteSpace(title) ? existingItem.Title : title.Trim(),
                     isCompleted ?? existingItem.IsCompleted,
@@ -510,29 +735,50 @@ public sealed class CardMcpTools(
     )]
     [Description("Delete an item from a card checklist.")]
     public Task<CallToolResult> DeleteChecklistItemAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Checklist unique ID (Guid)")] Guid checklistId,
-        [Description("Checklist item unique ID (Guid)")] Guid itemId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Checklist unique ID (Guid)")] Guid? checklistId = null,
+        [Description("Checklist item unique ID (Guid)")] Guid? itemId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            await cardService.DeleteChecklistItemAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (checklistId is not Guid clId || clId == Guid.Empty)
+            {
+                throw new DomainValidationException(
+                    "checklistId is required.",
+                    "Missing checklistId"
+                );
+            }
+            if (itemId is not Guid targetItemId || targetItemId == Guid.Empty)
+            {
+                throw new DomainValidationException("itemId is required.", "Missing itemId");
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                checklistId,
-                itemId,
+                cardKey,
+                cancellationToken
+            );
+            await cardService.DeleteChecklistItemAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                clId,
+                targetItemId,
                 cancellationToken
             );
             return new
             {
                 deleted = true,
-                boardId,
-                cardId,
-                checklistId,
-                itemId,
+                boardId = resolvedBoardId,
+                cardId = resolvedCardId,
+                checklistId = clId,
+                itemId = targetItemId,
             };
         });
 
@@ -545,13 +791,16 @@ public sealed class CardMcpTools(
     )]
     [Description("Post a Markdown comment on a card (supports @username mentions).")]
     public Task<CallToolResult> AddCommentAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Comment Markdown body")] string bodyMarkdown,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Comment Markdown body")] string? bodyMarkdown = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
             if (string.IsNullOrWhiteSpace(bodyMarkdown))
             {
                 throw new DomainValidationException(
@@ -560,10 +809,17 @@ public sealed class CardMcpTools(
                 );
             }
 
-            return await cardService.CreateCommentAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+
+            return await cardService.CreateCommentAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 new CreateCommentRequest(bodyMarkdown.Trim()),
                 cancellationToken
             );
@@ -578,14 +834,21 @@ public sealed class CardMcpTools(
     )]
     [Description("Edit an existing comment on a card.")]
     public Task<CallToolResult> UpdateCommentAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Comment unique ID (Guid)")] Guid commentId,
-        [Description("Updated Markdown body")] string bodyMarkdown,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Comment unique ID (Guid)")] Guid? commentId = null,
+        [Description("Updated Markdown body")] string? bodyMarkdown = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (commentId is not Guid cId || cId == Guid.Empty)
+            {
+                throw new DomainValidationException("commentId is required.", "Missing commentId");
+            }
             if (string.IsNullOrWhiteSpace(bodyMarkdown))
             {
                 throw new DomainValidationException(
@@ -594,11 +857,18 @@ public sealed class CardMcpTools(
                 );
             }
 
-            return await cardService.UpdateCommentAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                commentId,
+                cardKey,
+                cancellationToken
+            );
+
+            return await cardService.UpdateCommentAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                cId,
                 new UpdateCommentRequest(bodyMarkdown.Trim()),
                 cancellationToken
             );
@@ -613,26 +883,40 @@ public sealed class CardMcpTools(
     )]
     [Description("Delete a comment from a card.")]
     public Task<CallToolResult> DeleteCommentAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Comment unique ID (Guid)")] Guid commentId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Comment unique ID (Guid)")] Guid? commentId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            await cardService.DeleteCommentAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (commentId is not Guid cId || cId == Guid.Empty)
+            {
+                throw new DomainValidationException("commentId is required.", "Missing commentId");
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                commentId,
+                cardKey,
+                cancellationToken
+            );
+            await cardService.DeleteCommentAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                cId,
                 cancellationToken
             );
             return new
             {
                 deleted = true,
-                boardId,
-                cardId,
-                commentId,
+                boardId = resolvedBoardId,
+                cardId = resolvedCardId,
+                commentId = cId,
             };
         });
 
@@ -644,25 +928,62 @@ public sealed class CardMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Link two cards with a dependency or relationship (Blocks, BlockedBy, RelatedTo, ParentOf, SubCardOf)."
+        "Link two cards with a dependency or relationship (Blocks, BlockedBy, RelatedTo, ParentOf, SubCardOf), including cross-board links."
     )]
     public Task<CallToolResult> LinkCardsAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Source card unique ID (Guid)")] Guid cardId,
-        [Description("Target card unique ID (Guid)")] Guid targetCardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Source card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Target card unique ID (Guid)")] Guid? targetCardId = null,
         [Description("Link direction (default Blocks)")]
             CardLinkDirection direction = CardLinkDirection.Blocks,
+        [Description("Source card key (e.g. SLD-12) when cardId is omitted")]
+            string? cardKey = null,
+        [Description("Target card key (e.g. SLD-15) when targetCardId is omitted")]
+            string? targetCardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await collaborationService.CreateLinkAsync(
-                CurrentUserId,
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                new CreateCardLinkRequest(targetCardId, direction),
+                cardKey,
                 cancellationToken
-            )
-        );
+            );
+
+            Guid resolvedTargetId;
+            if (targetCardId is Guid tId && tId != Guid.Empty)
+            {
+                resolvedTargetId = tId;
+            }
+            else if (!string.IsNullOrWhiteSpace(targetCardKey))
+            {
+                var (_, foundTargetId) = await ResolveBoardAndCardAsync(
+                    null,
+                    null,
+                    targetCardKey,
+                    cancellationToken
+                );
+                resolvedTargetId = foundTargetId;
+            }
+            else
+            {
+                throw new DomainValidationException(
+                    "Provide targetCardId or targetCardKey.",
+                    "Missing target card"
+                );
+            }
+
+            return await collaborationService.CreateLinkAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                new CreateCardLinkRequest(resolvedTargetId, direction),
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "unlink_cards",
@@ -673,26 +994,40 @@ public sealed class CardMcpTools(
     )]
     [Description("Remove an existing dependency or relationship link between cards.")]
     public Task<CallToolResult> UnlinkCardsAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Link unique ID (Guid)")] Guid linkId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Link unique ID (Guid)")] Guid? linkId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
-            await collaborationService.DeleteLinkAsync(
-                CurrentUserId,
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (linkId is not Guid targetLinkId || targetLinkId == Guid.Empty)
+            {
+                throw new DomainValidationException("linkId is required.", "Missing linkId");
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                linkId,
+                cardKey,
+                cancellationToken
+            );
+            await collaborationService.DeleteLinkAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                targetLinkId,
                 cancellationToken
             );
             return new
             {
                 deleted = true,
-                boardId,
-                cardId,
-                linkId,
+                boardId = resolvedBoardId,
+                cardId = resolvedCardId,
+                linkId = targetLinkId,
             };
         });
 
@@ -709,8 +1044,14 @@ public sealed class CardMcpTools(
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await customFieldService.ListFieldsAsync(CurrentUserId, boardId, cancellationToken)
-        );
+        {
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await customFieldService.ListFieldsAsync(
+                CurrentUserId,
+                boardId,
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "create_custom_field",
@@ -732,6 +1073,9 @@ public sealed class CardMcpTools(
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+
             if (string.IsNullOrWhiteSpace(name))
             {
                 throw new DomainValidationException(
@@ -755,21 +1099,30 @@ public sealed class CardMcpTools(
         Idempotent = true,
         OpenWorld = false
     )]
-    [Description("Set custom field values on a card.")]
+    [Description("Set custom field values on a card (by cardId or global cardKey).")]
     public Task<CallToolResult> SetCardCustomFieldsAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
         [Description("List of field value updates")]
-            IReadOnlyList<SetCardCustomFieldValueItem> values,
+            IReadOnlyList<SetCardCustomFieldValueItem>? values = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
         {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
             ArgumentNullException.ThrowIfNull(values);
-            return await customFieldService.SetCardValuesAsync(
-                CurrentUserId,
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await customFieldService.SetCardValuesAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 new SetCardCustomFieldValuesRequest(values),
                 cancellationToken
             );
@@ -787,8 +1140,21 @@ public sealed class CardMcpTools(
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await timeTrackingService.GetActiveTimerAsync(CurrentUserId, cancellationToken)
-        );
+        {
+            var timer = await timeTrackingService.GetActiveTimerAsync(
+                CurrentUserId,
+                cancellationToken
+            );
+            if (
+                timer is not null
+                && userContext.AllowedBoardIds is { Count: > 0 } allowed
+                && !allowed.Contains(timer.BoardId)
+            )
+            {
+                return null;
+            }
+            return timer;
+        });
 
     [McpServerTool(
         Name = "start_timer",
@@ -799,20 +1165,30 @@ public sealed class CardMcpTools(
     )]
     [Description("Start a live work timer on a card for the authenticated user.")]
     public Task<CallToolResult> StartTimerAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
         [Description("Optional session note")] string? note = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await timeTrackingService.StartTimerAsync(
-                CurrentUserId,
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await timeTrackingService.StartTimerAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 new StartTimerRequest(note),
                 cancellationToken
-            )
-        );
+            );
+        });
 
     [McpServerTool(
         Name = "stop_timer",
@@ -823,20 +1199,56 @@ public sealed class CardMcpTools(
     )]
     [Description("Stop a running work timer entry on a card.")]
     public Task<CallToolResult> StopTimerAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Time entry unique ID (Guid)")] Guid entryId,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description(
+            "Time entry unique ID (optional; defaults to caller's running timer on the card)"
+        )]
+            Guid? entryId = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await timeTrackingService.StopTimerAsync(
-                CurrentUserId,
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
-                entryId,
+                cardKey,
                 cancellationToken
-            )
-        );
+            );
+
+            Guid resolvedEntryId;
+            if (entryId is Guid eId && eId != Guid.Empty)
+            {
+                resolvedEntryId = eId;
+            }
+            else
+            {
+                var card = await cardService.GetCardAsync(
+                    CurrentUserId,
+                    resolvedBoardId,
+                    resolvedCardId,
+                    cancellationToken
+                );
+                resolvedEntryId =
+                    card.TimeEntries.FirstOrDefault(t =>
+                        t.UserId == CurrentUserId && !t.EndedAt.HasValue
+                    )?.Id
+                    ?? throw new NotFoundException(
+                        "No active running timer found for your user on this card."
+                    );
+            }
+
+            return await timeTrackingService.StopTimerAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
+                resolvedEntryId,
+                cancellationToken
+            );
+        });
 
     [McpServerTool(
         Name = "log_time",
@@ -847,20 +1259,38 @@ public sealed class CardMcpTools(
     )]
     [Description("Log a completed manual work duration (in seconds) onto a card.")]
     public Task<CallToolResult> LogTimeAsync(
-        [Description("Board unique ID (Guid)")] Guid boardId,
-        [Description("Card unique ID (Guid)")] Guid cardId,
-        [Description("Duration in seconds (1-604800)")] int durationSeconds,
+        [Description("Board unique ID (optional if unique cardKey is supplied)")]
+            Guid? boardId = null,
+        [Description("Card unique ID (Guid)")] Guid? cardId = null,
+        [Description("Duration in seconds (1-604800)")] int durationSeconds = 0,
         [Description("Optional note")] string? note = null,
         [Description("Optional ISO start timestamp")] DateTimeOffset? startedAt = null,
+        [Description("Card key (e.g. SLD-12) when cardId is omitted")] string? cardKey = null,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await timeTrackingService.LogManualTimeAsync(
-                CurrentUserId,
+        {
+            McpAuthorizationGuard.RequireWriteScope(userContext);
+            if (durationSeconds < 1 || durationSeconds > 604800)
+            {
+                throw new DomainValidationException(
+                    "durationSeconds must be between 1 and 604800.",
+                    "Invalid duration"
+                );
+            }
+
+            var (resolvedBoardId, resolvedCardId) = await ResolveBoardAndCardAsync(
                 boardId,
                 cardId,
+                cardKey,
+                cancellationToken
+            );
+            return await timeTrackingService.LogManualTimeAsync(
+                CurrentUserId,
+                resolvedBoardId,
+                resolvedCardId,
                 new CreateManualTimeEntryRequest(durationSeconds, startedAt, note),
                 cancellationToken
-            )
-        );
+            );
+        });
 }

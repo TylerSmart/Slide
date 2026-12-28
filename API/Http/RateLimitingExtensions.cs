@@ -194,7 +194,7 @@ public static class RateLimitingExtensions
                 options.AuthReadWindowSeconds
             );
 
-            AddIpFixedWindowPolicy(
+            AddMcpPartitionedPolicy(
                 limiterOptions,
                 RateLimitPolicies.Mcp,
                 options.Enabled,
@@ -223,6 +223,47 @@ public static class RateLimitingExtensions
         });
 
         return services;
+    }
+
+    private static void AddMcpPartitionedPolicy(
+        RateLimiterOptions limiterOptions,
+        string policyName,
+        bool enabled,
+        bool trustPrivateProxyNetworks,
+        int permitLimit,
+        int windowSeconds
+    )
+    {
+        limiterOptions.AddPolicy(
+            policyName,
+            httpContext =>
+            {
+                if (!enabled)
+                {
+                    return RateLimitPartition.GetNoLimiter("disabled");
+                }
+
+                var patId = httpContext.User.FindFirst("pat_id")?.Value;
+                var userId =
+                    httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                    ?? httpContext.User.FindFirst("sub")?.Value;
+                var partitionKey =
+                    !string.IsNullOrWhiteSpace(patId) ? $"mcp:pat:{patId}"
+                    : !string.IsNullOrWhiteSpace(userId) ? $"mcp:user:{userId}"
+                    : $"mcp:ip:{ResolveClientIpPartitionKey(httpContext, trustPrivateProxyNetworks)}";
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = Math.Max(1, permitLimit),
+                        Window = TimeSpan.FromSeconds(Math.Max(1, windowSeconds)),
+                        QueueLimit = 0,
+                        AutoReplenishment = true,
+                    }
+                );
+            }
+        );
     }
 
     private static void AddUserOrIpFixedWindowPolicy(

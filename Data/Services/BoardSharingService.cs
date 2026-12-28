@@ -497,7 +497,14 @@ public sealed class BoardSharingService(
                 .FirstOrDefaultAsync(b => b.Id == boardId && !b.IsArchived, cancellationToken)
             ?? throw new NotFoundException("This shared board is no longer available.");
 
-        var cards = await dbContext
+        var featureSettings = BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson);
+        var retentionDays = BoardFeatureSettingsDto.NormalizeDoneCardRetentionDays(
+            featureSettings.DoneCardRetentionDays
+        );
+        DateTimeOffset? doneRetentionCutoff =
+            retentionDays > 0 ? DateTimeOffset.UtcNow.AddDays(-retentionDays) : null;
+
+        var cardsQuery = dbContext
             .Cards.AsNoTracking()
             .AsSplitQuery()
             .Include(c => c.Labels)
@@ -511,8 +518,17 @@ public sealed class BoardSharingService(
                 .ThenInclude(l => l.SourceCard)
                     .ThenInclude(sc => sc.Column)
             .Include(c => c.Column)
-            .Where(c => c.BoardId == boardId && !c.IsArchived && !c.Column.IsArchived)
-            .ToListAsync(cancellationToken);
+            .Where(c => c.BoardId == boardId && !c.IsArchived && !c.Column.IsArchived);
+
+        if (doneRetentionCutoff.HasValue)
+        {
+            var cutoff = doneRetentionCutoff.Value;
+            cardsQuery = cardsQuery.Where(c =>
+                c.Column.Stage != ColumnStage.Done || (c.CompletedAt ?? c.ColumnEnteredAt) >= cutoff
+            );
+        }
+
+        var cards = await cardsQuery.ToListAsync(cancellationToken);
 
         var columns = board
             .Columns.Where(c => !c.IsArchived)

@@ -437,17 +437,21 @@ public sealed class CardCollaborationService(
         var cards = await dbContext
             .Cards.AsNoTracking()
             .Include(c => c.Column)
-            .Where(c => c.BoardId == boardId && (c.Id == cardId || c.Id == request.TargetCardId))
+            .Include(c => c.Board)
+            .Where(c => c.Id == cardId || c.Id == request.TargetCardId)
             .ToListAsync(cancellationToken);
 
         var currentCard =
-            cards.FirstOrDefault(c => c.Id == cardId)
+            cards.FirstOrDefault(c => c.Id == cardId && c.BoardId == boardId)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
         var otherCard =
             cards.FirstOrDefault(c => c.Id == request.TargetCardId)
-            ?? throw new NotFoundException(
-                $"Target card '{request.TargetCardId}' was not found on this board."
-            );
+            ?? throw new NotFoundException($"Target card '{request.TargetCardId}' was not found.");
+
+        if (otherCard.IsArchived || otherCard.Board.IsArchived)
+        {
+            throw new NotFoundException($"Target card '{request.TargetCardId}' was not found.");
+        }
 
         var (sourceId, targetId, linkType) = request.Direction switch
         {
@@ -466,6 +470,28 @@ public sealed class CardCollaborationService(
             ),
         };
 
+        if (linkType == CardLinkType.ParentOf)
+        {
+            if (otherCard.BoardId != boardId)
+            {
+                throw new DomainValidationException(
+                    "Parent-child relationships must stay within the same project board.",
+                    "Invalid cross-board parent"
+                );
+            }
+        }
+        else if (otherCard.BoardId != boardId)
+        {
+            await KanbanAccessHelper.RequireBoardAccessAsync(
+                dbContext,
+                userId,
+                otherCard.BoardId,
+                BoardRole.Viewer,
+                asNoTracking: true,
+                cancellationToken
+            );
+        }
+
         var duplicateExists = await dbContext.CardLinks.AnyAsync(
             l => l.SourceCardId == sourceId && l.TargetCardId == targetId && l.LinkType == linkType,
             cancellationToken
@@ -475,11 +501,11 @@ public sealed class CardCollaborationService(
             throw new ConflictException("This relationship already exists between these cards.");
         }
 
-        if (linkType is CardLinkType.Blocks or CardLinkType.ParentOf)
+        if (linkType == CardLinkType.Blocks)
         {
             var existingEdges = await dbContext
                 .CardLinks.AsNoTracking()
-                .Where(l => l.BoardId == boardId && l.LinkType == linkType)
+                .Where(l => l.LinkType == CardLinkType.Blocks)
                 .Select(l => new { l.SourceCardId, l.TargetCardId })
                 .ToListAsync(cancellationToken);
 
@@ -496,11 +522,49 @@ public sealed class CardCollaborationService(
 
             if (CanReach(adjacency, targetId, sourceId))
             {
-                var label = linkType == CardLinkType.Blocks ? "blocking" : "parent-child";
                 throw new DomainValidationException(
-                    $"Adding this {label} link would create a circular cycle.",
+                    "Adding this blocking link would create a circular cycle.",
                     "Circular dependency"
                 );
+            }
+        }
+        else if (linkType == CardLinkType.ParentOf)
+        {
+            var parentCard = sourceId == currentCard.Id ? currentCard : otherCard;
+            var childCard = targetId == currentCard.Id ? currentCard : otherCard;
+            var featureJson = await dbContext
+                .Boards.AsNoTracking()
+                .Where(b => b.Id == boardId)
+                .Select(b => b.FeatureSettingsJson)
+                .FirstOrDefaultAsync(cancellationToken);
+            var features = BoardFeatureSettingsSerializer.Deserialize(featureJson);
+
+            await KanbanAccessHelper.ValidateParentAssignmentAsync(
+                dbContext,
+                boardId,
+                [childCard.Id],
+                parentCard.Id,
+                [childCard.WorkItemTypeId],
+                features,
+                cancellationToken
+            );
+
+            var childTracked = await dbContext.Cards.FirstAsync(
+                c => c.Id == childCard.Id,
+                cancellationToken
+            );
+            childTracked.ParentCardId = parentCard.Id;
+
+            var oldParentLinks = await dbContext
+                .CardLinks.Where(l =>
+                    l.LinkType == CardLinkType.ParentOf
+                    && l.TargetCardId == childCard.Id
+                    && l.SourceCardId != parentCard.Id
+                )
+                .ToListAsync(cancellationToken);
+            if (oldParentLinks.Count > 0)
+            {
+                dbContext.CardLinks.RemoveRange(oldParentLinks);
             }
         }
 
@@ -550,7 +614,10 @@ public sealed class CardCollaborationService(
             otherCard.Column.Stage,
             otherCard.IsArchived,
             request.Direction,
-            link.CreatedAt
+            link.CreatedAt,
+            OtherBoardId: otherCard.BoardId,
+            OtherBoardTitle: otherCard.BoardId != boardId ? otherCard.Board.Title : null,
+            IsRestricted: false
         );
     }
 
@@ -572,13 +639,29 @@ public sealed class CardCollaborationService(
         );
 
         var link =
-            await dbContext.CardLinks.FirstOrDefaultAsync(
-                l =>
-                    l.Id == linkId
-                    && l.BoardId == boardId
-                    && (l.SourceCardId == cardId || l.TargetCardId == cardId),
-                cancellationToken
-            ) ?? throw new NotFoundException($"Card link '{linkId}' was not found.");
+            await dbContext
+                .CardLinks.Include(l => l.SourceCard)
+                .Include(l => l.TargetCard)
+                .FirstOrDefaultAsync(
+                    l =>
+                        l.Id == linkId
+                        && (l.SourceCardId == cardId || l.TargetCardId == cardId)
+                        && (
+                            (l.SourceCardId == cardId && l.SourceCard.BoardId == boardId)
+                            || (l.TargetCardId == cardId && l.TargetCard.BoardId == boardId)
+                        ),
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Card link '{linkId}' was not found.");
+
+        if (
+            link.LinkType == CardLinkType.ParentOf
+            && link.TargetCard is not null
+            && link.TargetCard.ParentCardId == link.SourceCardId
+        )
+        {
+            link.TargetCard.ParentCardId = null;
+        }
 
         dbContext.CardActivities.Add(
             new CardActivity

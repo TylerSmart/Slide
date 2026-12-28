@@ -4,6 +4,10 @@ using System.Net.Http.Json;
 using App.Core.Authentication;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Core.Ordering;
+using App.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace App.API.IntegrationTests;
@@ -623,6 +627,183 @@ public sealed class CardsIntegrationTests
         Assert.AreEqual($"Bulk removed label Regression from {card.CardKey}", bulkAct.Summary);
         Assert.IsNotNull(bulkAct.Changes);
         CollectionAssert.Contains(bulkAct.Changes[0].Removed!.ToArray(), "Regression");
+    }
+
+    [TestMethod]
+    public async Task FractionalIndex_DeepSameGapInserts_AutomaticallyRebalanceContainer()
+    {
+        await RegisterAndAuthenticateAsync(_client, "rebalance@example.com", "rebaluser");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Rebalance Board", KeyPrefix: "REB")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        var bottomCard = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(col.Id, Title: "Bottom Anchor")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var topCard = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(col.Id, Title: "Top Anchor", InsertAtTop: true)
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(bottomCard);
+        Assert.IsNotNull(topCard);
+
+        // Seed a couple of intermediate cards using valid before->after ordering (beforeId precedes afterId)
+        var midCard1 = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(col.Id, Title: "Mid-1")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(midCard1);
+        var moveMid1Resp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{midCard1.Id}/move",
+            new MoveCardRequest(
+                TargetColumnId: col.Id,
+                BeforeCardId: topCard.Id,
+                AfterCardId: bottomCard.Id
+            )
+        );
+        moveMid1Resp.EnsureSuccessStatusCode();
+
+        // Simulate a container that has accumulated a 65-character legal fractional index key
+        // between topCard and midCard1 so the next insert into that gap crosses RebalanceThreshold (64).
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var dbTop = await db.Cards.FirstAsync(c => c.Id == topCard.Id);
+            var dbMid = await db.Cards.FirstAsync(c => c.Id == midCard1.Id);
+            var dbBottom = await db.Cards.FirstAsync(c => c.Id == bottomCard.Id);
+            dbTop.Position = "F";
+            dbMid.Position = "F" + new string('0', 63) + "1";
+            dbBottom.Position = "Z";
+            await db.SaveChangesAsync();
+        }
+
+        var triggerCard = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(col.Id, Title: "Trigger Rebalance")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(triggerCard);
+        var triggerMoveResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{triggerCard.Id}/move",
+            new MoveCardRequest(
+                TargetColumnId: col.Id,
+                BeforeCardId: topCard.Id,
+                AfterCardId: midCard1.Id
+            )
+        );
+        triggerMoveResp.EnsureSuccessStatusCode();
+
+        var reloaded = await _client.GetFromJsonAsync<BoardDetailDto>($"/api/boards/{board.Id}");
+        Assert.IsNotNull(reloaded);
+        var orderedCards = reloaded
+            .Cards.Where(c => c.ColumnId == col.Id)
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.HasCount(4, orderedCards);
+        Assert.AreEqual(topCard.Id, orderedCards[0].Id);
+        Assert.AreEqual(triggerCard.Id, orderedCards[1].Id);
+        Assert.AreEqual(midCard1.Id, orderedCards[2].Id);
+        Assert.AreEqual(bottomCard.Id, orderedCards[3].Id);
+        Assert.IsTrue(
+            orderedCards.All(c => c.Position.Length <= 4),
+            $"Expected rebalanced positions <= 4 chars, max was {orderedCards.Max(c => c.Position.Length)}"
+        );
+    }
+
+    [TestMethod]
+    public async Task CardActivitiesAndArchived_SupportPagination_AndConcurrentCardCreationIsAtomic()
+    {
+        await RegisterAndAuthenticateAsync(_client, "paging@example.com", "paginguser");
+
+        var boardResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Paging Board", KeyPrefix: "PAG")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var col = board.Columns[0];
+
+        // Concurrent creation allocates unique sequential CardNumbers
+        var createTasks = Enumerable
+            .Range(0, 6)
+            .Select(i =>
+                _client.PostAsJsonAsync(
+                    $"/api/boards/{board.Id}/cards",
+                    new CreateCardRequest(col.Id, Title: $"Parallel {i}")
+                )
+            )
+            .ToArray();
+        var responses = await Task.WhenAll(createTasks);
+        var createdCards = new List<CardDetailDto>();
+        foreach (var r in responses)
+        {
+            r.EnsureSuccessStatusCode();
+            createdCards.Add((await r.Content.ReadFromJsonAsync<CardDetailDto>())!);
+        }
+        Assert.AreEqual(6, createdCards.Select(c => c.CardNumber).Distinct().Count());
+        CollectionAssert.AreEquivalent(
+            new[] { 1, 2, 3, 4, 5, 6 },
+            createdCards.Select(c => c.CardNumber).ToArray()
+        );
+
+        // Archive 4 cards and verify archived pagination headers + slice
+        foreach (var card in createdCards.Take(4))
+        {
+            (
+                await _client.PostAsync($"/api/boards/{board.Id}/cards/{card.Id}/archive", null)
+            ).EnsureSuccessStatusCode();
+        }
+
+        var archivedPageResp = await _client.GetAsync(
+            $"/api/boards/{board.Id}/cards/archived?skip=1&take=2"
+        );
+        Assert.AreEqual(HttpStatusCode.OK, archivedPageResp.StatusCode);
+        Assert.AreEqual("4", archivedPageResp.Headers.GetValues("X-Total-Count").Single());
+        Assert.AreEqual("true", archivedPageResp.Headers.GetValues("X-Has-More").Single());
+        var archivedSlice = await archivedPageResp.Content.ReadFromJsonAsync<CardSummaryDto[]>();
+        Assert.IsNotNull(archivedSlice);
+        Assert.HasCount(2, archivedSlice);
+
+        // Edit remaining card 4 times and paginate activities
+        var target = createdCards[4];
+        for (var i = 1; i <= 4; i++)
+        {
+            (
+                await _client.PutAsJsonAsync(
+                    $"/api/boards/{board.Id}/cards/{target.Id}",
+                    new UpdateCardRequest(
+                        Title: $"Updated {i}",
+                        Priority: CardPriority.Medium,
+                        LabelIds: [],
+                        AssigneeIds: []
+                    )
+                )
+            ).EnsureSuccessStatusCode();
+        }
+
+        var actPage = await _client.GetFromJsonAsync<CardActivitiesPageDto>(
+            $"/api/boards/{board.Id}/cards/{target.Id}/activities?skip=1&take=2"
+        );
+        Assert.IsNotNull(actPage);
+        Assert.AreEqual(5, actPage.TotalCount);
+        Assert.IsTrue(actPage.HasMore);
+        Assert.HasCount(2, actPage.Items);
     }
 
     private static async Task<AuthResponse> RegisterAndAuthenticateAsync(

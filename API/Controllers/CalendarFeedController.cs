@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using App.Core.Calendar;
 using App.Core.Exceptions;
@@ -46,8 +47,21 @@ public sealed class CalendarFeedController(ICalendarFeedService calendarFeedServ
         try
         {
             var ics = await calendarFeedService.RenderIcsFeedByTokenAsync(token, cancellationToken);
-            Response.Headers["Cache-Control"] = "private, max-age=300";
+            var etag =
+                $"\"{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ics)))}\"";
+            Response.Headers.ETag = etag;
+            Response.Headers.CacheControl = "private, max-age=60, must-revalidate";
             Response.Headers["Content-Disposition"] = "inline; filename=\"slide.ics\"";
+
+            var ifNoneMatch = Request.Headers.IfNoneMatch.ToString();
+            if (
+                !string.IsNullOrWhiteSpace(ifNoneMatch)
+                && string.Equals(ifNoneMatch.Trim(), etag, StringComparison.Ordinal)
+            )
+            {
+                return StatusCode(StatusCodes.Status304NotModified);
+            }
+
             return Content(ics, "text/calendar", Encoding.UTF8);
         }
         catch (NotFoundException ex)

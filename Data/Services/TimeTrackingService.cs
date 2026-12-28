@@ -1,6 +1,7 @@
 using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
+using App.Core.Notifications;
 using App.Core.Realtime;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace App.Data.Services;
 
 public sealed class TimeTrackingService(
     AppDbContext dbContext,
-    IBoardRealtimeNotifier realtimeNotifier
+    IBoardRealtimeNotifier realtimeNotifier,
+    INotificationService notificationService
 ) : ITimeTrackingService
 {
     public async Task<ActiveTimerDto?> GetActiveTimerAsync(
@@ -327,6 +329,296 @@ public sealed class TimeTrackingService(
         );
 
         return MapEntry(entry, username, now);
+    }
+
+    public async Task<CardTimeEntryDto> UpdateTimeEntryAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid entryId,
+        UpdateTimeEntryRequest request,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var (_, membership) = await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Editor,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var entry =
+            await dbContext
+                .CardTimeEntries.Include(t => t.Card)
+                .Include(t => t.User)
+                .FirstOrDefaultAsync(
+                    t => t.Id == entryId && t.BoardId == boardId && t.CardId == cardId,
+                    cancellationToken
+                )
+            ?? throw new NotFoundException($"Time entry '{entryId}' was not found.");
+
+        if (entry.UserId != userId && membership.Role != BoardRole.Owner)
+        {
+            throw new ForbiddenException(
+                "Only the time entry author or a board owner can edit this time entry."
+            );
+        }
+
+        if (!entry.EndedAt.HasValue && request.EndedAt is null && request.DurationSeconds is null)
+        {
+            throw new DomainValidationException(
+                "Stop the running timer or provide an end time or duration before editing.",
+                "Timer still running"
+            );
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var startedAt = request.StartedAt ?? entry.StartedAt;
+        var endedAt = request.EndedAt ?? entry.EndedAt;
+
+        int durationSeconds;
+        if (request.DurationSeconds.HasValue)
+        {
+            if (request.DurationSeconds.Value is < 1 or > 604800)
+            {
+                throw new DomainValidationException(
+                    "Duration must be between 1 second and 7 days.",
+                    "Invalid duration"
+                );
+            }
+            durationSeconds = request.DurationSeconds.Value;
+            if (endedAt.HasValue)
+            {
+                if (request.StartedAt.HasValue && !request.EndedAt.HasValue)
+                {
+                    endedAt = startedAt.AddSeconds(durationSeconds);
+                }
+                else
+                {
+                    startedAt = endedAt.Value.AddSeconds(-durationSeconds);
+                }
+            }
+            else
+            {
+                endedAt = startedAt.AddSeconds(durationSeconds);
+            }
+        }
+        else if (endedAt.HasValue)
+        {
+            var computed = (int)Math.Round((endedAt.Value - startedAt).TotalSeconds);
+            if (computed is < 1 or > 604800)
+            {
+                throw new DomainValidationException(
+                    "Calculated duration must be between 1 second and 7 days.",
+                    "Invalid duration"
+                );
+            }
+            durationSeconds = computed;
+        }
+        else
+        {
+            durationSeconds = entry.DurationSeconds;
+        }
+
+        entry.StartedAt = startedAt;
+        entry.EndedAt = endedAt;
+        entry.DurationSeconds = durationSeconds;
+        if (request.UpdateNote || request.Note is not null)
+        {
+            entry.Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+        }
+
+        dbContext.CardActivities.Add(
+            new CardActivity
+            {
+                Id = Guid.NewGuid(),
+                BoardId = boardId,
+                CardId = cardId,
+                ActorUserId = userId,
+                EventType = CardActivityType.TimeLogged,
+                Summary =
+                    $"Updated logged time ({FormatDuration(durationSeconds)}) on {entry.Card.CardKey}",
+                OccurredAt = now,
+            }
+        );
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        await KanbanAccessHelper.NotifyBoardEventAsync(
+            dbContext,
+            realtimeNotifier,
+            boardId,
+            BoardRealtimeEvents.CardUpdated,
+            cardId,
+            userId,
+            includePublicShare: true,
+            detail: entry.Card.CardKey,
+            cancellationToken
+        );
+
+        return MapEntry(entry, entry.User?.Username ?? "Unknown", now);
+    }
+
+    public async Task<BoardTimeSummaryDto> GetBoardTimeSummaryAsync(
+        Guid userId,
+        Guid boardId,
+        int? days = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var now = DateTimeOffset.UtcNow;
+        var cutoff =
+            days.HasValue && days.Value > 0
+                ? now.AddDays(-Math.Clamp(days.Value, 1, 3650))
+                : (DateTimeOffset?)null;
+
+        var entriesQuery = dbContext
+            .CardTimeEntries.AsNoTracking()
+            .Include(t => t.User)
+            .Include(t => t.Card)
+                .ThenInclude(c => c.WorkItemType)
+            .Where(t => t.BoardId == boardId);
+
+        if (cutoff.HasValue)
+        {
+            entriesQuery = entriesQuery.Where(t => t.StartedAt >= cutoff.Value);
+        }
+
+        var entries = await entriesQuery.ToListAsync(cancellationToken);
+
+        var estimatedTotalMinutes = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived && c.EstimatedMinutes.HasValue)
+            .SumAsync(c => c.EstimatedMinutes ?? 0, cancellationToken);
+
+        int SecondsFor(CardTimeEntry t) =>
+            t.EndedAt.HasValue
+                ? Math.Max(0, t.DurationSeconds)
+                : Math.Max(0, (int)Math.Round((now - t.StartedAt).TotalSeconds));
+
+        var totalSeconds = entries.Sum(SecondsFor);
+
+        var byUser = entries
+            .GroupBy(t => new { t.UserId, Username = t.User?.Username ?? "Unknown" })
+            .Select(g => new UserTimeTotalDto(
+                g.Key.UserId,
+                g.Key.Username,
+                g.Sum(SecondsFor),
+                g.Count()
+            ))
+            .OrderByDescending(u => u.TotalSeconds)
+            .ToList();
+
+        var byWorkType = entries
+            .GroupBy(t => new
+            {
+                Name = t.Card.WorkItemType?.Name ?? "Task",
+                Color = t.Card.WorkItemType?.Color ?? "#2563eb",
+            })
+            .Select(g => new WorkTypeTimeTotalDto(
+                g.Key.Name,
+                g.Key.Color,
+                g.Sum(SecondsFor),
+                g.Select(x => x.CardId).Distinct().Count()
+            ))
+            .OrderByDescending(w => w.TotalSeconds)
+            .ToList();
+
+        var topCards = entries
+            .GroupBy(t => t.Card)
+            .Select(g => new CardTimeSummaryDto(
+                g.Key.Id,
+                g.Key.CardKey,
+                g.Key.Title,
+                g.Sum(SecondsFor),
+                g.Key.EstimatedMinutes
+            ))
+            .OrderByDescending(c => c.TotalSeconds)
+            .Take(20)
+            .ToList();
+
+        return new BoardTimeSummaryDto(
+            boardId,
+            totalSeconds,
+            estimatedTotalMinutes,
+            byUser,
+            byWorkType,
+            topCards
+        );
+    }
+
+    public async Task<int> ScanRunawayTimersAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var now = nowOverride ?? DateTimeOffset.UtcNow;
+        var cutoff = now.AddHours(-12);
+
+        var runaway = await dbContext
+            .CardTimeEntries.AsNoTracking()
+            .Include(t => t.Card)
+            .Include(t => t.Board)
+            .Where(t =>
+                t.EndedAt == null
+                && t.StartedAt <= cutoff
+                && !t.Board.IsArchived
+                && !t.Card.IsArchived
+            )
+            .ToListAsync(cancellationToken);
+
+        var notified = 0;
+        if (runaway.Count == 0)
+        {
+            return 0;
+        }
+
+        var dedupKeys = runaway.Select(r => $"runaway-timer:{r.Id}").ToList();
+        var existingKeys = (
+            await dbContext
+                .UserNotifications.AsNoTracking()
+                .Where(n => n.DeduplicationKey != null && dedupKeys.Contains(n.DeduplicationKey))
+                .Select(n => n.DeduplicationKey!)
+                .ToListAsync(cancellationToken)
+        ).ToHashSet();
+
+        foreach (var entry in runaway)
+        {
+            var dedupKey = $"runaway-timer:{entry.Id}";
+            if (existingKeys.Contains(dedupKey))
+            {
+                continue;
+            }
+
+            var hours = Math.Max(12, (int)Math.Floor((now - entry.StartedAt).TotalHours));
+            await notificationService.NotifyAsync(
+                new CreateNotificationInput(
+                    entry.UserId,
+                    NotificationType.General,
+                    $"Timer running {hours}h+ on {entry.Card.CardKey}",
+                    $"Your timer on \"{entry.Card.Title}\" ({entry.Board.Title}) has been running for over {hours} hours.",
+                    $"/boards/{entry.BoardId}/cards/{entry.Card.CardKey}",
+                    entry.BoardId,
+                    entry.CardId,
+                    DeduplicationKey: dedupKey
+                ),
+                cancellationToken
+            );
+            notified++;
+        }
+
+        return notified;
     }
 
     public async Task DeleteTimeEntryAsync(

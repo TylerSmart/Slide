@@ -422,6 +422,15 @@ public sealed class TemplateService(
                 ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(board.Id, createdColumns)
             );
         }
+        else
+        {
+            dbContext.WorkItemTypes.AddRange(
+                ProjectWorkflowDefaultsHelper.BuildDefaultWorkItemTypes(board.Id)
+            );
+            dbContext.ProjectBoards.Add(
+                ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(board.Id, createdColumns)
+            );
+        }
 
         var seenLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var labelPos = 0;
@@ -763,8 +772,12 @@ public sealed class TemplateService(
             cancellationToken
         );
 
-        var cardNumber = board.NextCardNumber;
-        board.NextCardNumber = cardNumber + 1;
+        var cardNumber = await KanbanAccessHelper.AllocateCardNumbersAsync(
+            dbContext,
+            boardId,
+            1,
+            cancellationToken
+        );
         var cardKey = $"{board.KeyPrefix}-{cardNumber}";
 
         var card = new Card

@@ -19,6 +19,29 @@ public sealed class BoardAutomationsController(IBoardAutomationService automatio
             Ok(await automationService.ListRulesAsync(userId, boardId, cancellationToken))
         );
 
+    [HttpGet("executions")]
+    [ProducesResponseType(
+        typeof(IReadOnlyList<BoardAutomationExecutionDto>),
+        StatusCodes.Status200OK
+    )]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ListExecutions(
+        Guid boardId,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await automationService.ListExecutionsAsync(
+                    userId,
+                    boardId,
+                    limit,
+                    cancellationToken
+                )
+            )
+        );
+
     [HttpPost]
     [ProducesResponseType(typeof(BoardAutomationRuleDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

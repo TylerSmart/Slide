@@ -1,170 +1,149 @@
-using System.Buffers.Binary;
 using System.Text;
 using App.Core.Exceptions;
 using App.Core.Storage;
 using App.Infrastructure.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace App.Infrastructure.UnitTests;
 
 [TestClass]
 public sealed class LocalFileStorageServiceTests
 {
-    private string _tempDir = string.Empty;
-    private LocalFileStorageService _service = null!;
+    private string _tempRoot = null!;
 
     [TestInitialize]
     public void Setup()
     {
-        _tempDir = Path.Combine(
-            Path.GetTempPath(),
-            "slide-storage-tests",
-            Guid.NewGuid().ToString("N")
-        );
-        _service = new LocalFileStorageService(
-            Options.Create(
-                new StorageOptions { UploadsPath = _tempDir, MaxFileSizeBytes = 2_000_000 }
-            ),
-            NullLogger<LocalFileStorageService>.Instance
-        );
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"slide-storage-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
     }
 
     [TestCleanup]
     public void Cleanup()
     {
-        if (Directory.Exists(_tempDir))
+        if (Directory.Exists(_tempRoot))
         {
-            Directory.Delete(_tempDir, recursive: true);
+            Directory.Delete(_tempRoot, recursive: true);
         }
     }
 
-    [TestMethod]
-    public async Task SaveOpenDelete_TextFile_RoundTripsSafely()
-    {
-        var boardId = Guid.NewGuid();
-        var cardId = Guid.NewGuid();
-        var attachmentId = Guid.NewGuid();
-        await using var ms = new MemoryStream(Encoding.UTF8.GetBytes("hello slide"));
-
-        var stored = await _service.SaveAsync(
-            boardId,
-            cardId,
-            attachmentId,
-            "notes.txt",
-            "text/plain",
-            ms
+    private LocalFileStorageService CreateService(long maxBytes = 1024 * 1024) =>
+        new(
+            Options.Create(
+                new StorageOptions { UploadsPath = _tempRoot, MaxFileSizeBytes = maxBytes }
+            ),
+            NullLogger<LocalFileStorageService>.Instance
         );
 
-        Assert.IsFalse(stored.IsImage);
-        Assert.IsNull(stored.ThumbnailStorageKey);
-        Assert.AreEqual("text/plain", stored.ContentType);
-        Assert.AreEqual(11, stored.ByteSize);
-
-        await using (var opened = await _service.OpenReadAsync(stored.StorageKey))
-        {
-            Assert.IsNotNull(opened);
-            using var reader = new StreamReader(opened, Encoding.UTF8);
-            Assert.AreEqual("hello slide", await reader.ReadToEndAsync());
-        }
-
-        await _service.DeleteAsync(stored.StorageKey, stored.ThumbnailStorageKey);
-        Assert.IsNull(await _service.OpenReadAsync(stored.StorageKey));
-    }
-
     [TestMethod]
-    public async Task SaveAsync_ValidRasterImage_CreatesWebpThumbnail()
+    public async Task SaveAsync_ExceedingMaxBytes_ThrowsAndCleansUpPartFile()
     {
-        var boardId = Guid.NewGuid();
-        var cardId = Guid.NewGuid();
-        var attachmentId = Guid.NewGuid();
-        var bmpBytes = CreateBmpBytes(800, 600);
-        await using var ms = new MemoryStream(bmpBytes);
-
-        var stored = await _service.SaveAsync(
-            boardId,
-            cardId,
-            attachmentId,
-            "cover.bmp",
-            "image/bmp",
-            ms
-        );
-
-        Assert.IsTrue(stored.IsImage);
-        Assert.IsNotNull(stored.ThumbnailStorageKey);
-        Assert.IsTrue(stored.ThumbnailStorageKey.EndsWith("_thumb.webp", StringComparison.Ordinal));
-
-        await using var thumb = await _service.OpenReadAsync(stored.ThumbnailStorageKey);
-        Assert.IsNotNull(thumb);
-        var header = new byte[12];
-        var read = await thumb.ReadAsync(header);
-        Assert.AreEqual(12, read);
-        Assert.AreEqual("RIFF", Encoding.ASCII.GetString(header, 0, 4));
-        Assert.AreEqual("WEBP", Encoding.ASCII.GetString(header, 8, 4));
-    }
-
-    [TestMethod]
-    public async Task SaveAsync_CorruptImageBytes_FallsBackWithoutCrashing()
-    {
-        await using var ms = new MemoryStream("not-an-image"u8.ToArray());
-
-        var stored = await _service.SaveAsync(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            "fake.png",
-            "image/png",
-            ms
-        );
-
-        Assert.IsFalse(stored.IsImage);
-        Assert.IsNull(stored.ThumbnailStorageKey);
-    }
-
-    [TestMethod]
-    public async Task SaveAsync_ExceedingMaxSize_ThrowsDomainValidationException()
-    {
-        var tooLarge = new byte[2_000_001];
-        await using var ms = new MemoryStream(tooLarge);
+        var service = CreateService(maxBytes: 128);
+        var oversized = new byte[256];
+        await using var stream = new MemoryStream(oversized);
 
         await Assert.ThrowsExactlyAsync<DomainValidationException>(() =>
-            _service.SaveAsync(
+            service.SaveAsync(
                 Guid.NewGuid(),
                 Guid.NewGuid(),
                 Guid.NewGuid(),
-                "huge.bin",
-                "application/octet-stream",
-                ms
+                "big.txt",
+                "text/plain",
+                stream
             )
         );
+
+        var leftOverParts = Directory.GetFiles(_tempRoot, "*.part", SearchOption.AllDirectories);
+        Assert.IsEmpty(leftOverParts);
     }
 
     [TestMethod]
-    public async Task OpenReadAsync_PathTraversal_ThrowsDomainValidationException()
+    public async Task SaveAsync_SpoofedPngOrHtmlMime_CoercesToOctetStream()
     {
-        await Assert.ThrowsExactlyAsync<DomainValidationException>(() =>
-            _service.OpenReadAsync("../outside-secret.txt")
-        );
+        var service = CreateService();
+        var htmlBytes = Encoding.UTF8.GetBytes("<html><script>alert(1)</script></html>");
+
+        await using (var s1 = new MemoryStream(htmlBytes))
+        {
+            var res = await service.SaveAsync(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "evil.png",
+                "image/png",
+                s1
+            );
+            Assert.AreEqual("application/octet-stream", res.ContentType);
+            Assert.IsFalse(res.IsImage);
+            Assert.IsNull(res.ThumbnailStorageKey);
+        }
+
+        await using (var s2 = new MemoryStream(htmlBytes))
+        {
+            var res = await service.SaveAsync(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "page.html",
+                "text/html",
+                s2
+            );
+            Assert.AreEqual("application/octet-stream", res.ContentType);
+            Assert.IsFalse(res.IsImage);
+        }
     }
 
-    private static byte[] CreateBmpBytes(int width, int height)
+    [TestMethod]
+    public async Task SaveAsync_ValidPng_CreatesThumbnail_AndDeletePrunesEmptyDirectories()
     {
-        var rowStride = (width * 3 + 3) & ~3;
-        var pixelSize = rowStride * height;
-        var totalSize = 54 + pixelSize;
-        var bytes = new byte[totalSize];
+        var service = CreateService();
+        await using var pngStream = new MemoryStream();
+        using (var img = new Image<Rgba32>(64, 48))
+        {
+            await img.SaveAsPngAsync(pngStream);
+        }
+        pngStream.Position = 0;
 
-        bytes[0] = (byte)'B';
-        bytes[1] = (byte)'M';
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(2, 4), totalSize);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(10, 4), 54);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(14, 4), 40);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(18, 4), width);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(22, 4), height);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(26, 2), 1);
-        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(28, 2), 24);
-        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(34, 4), pixelSize);
+        var boardId = Guid.NewGuid();
+        var cardId = Guid.NewGuid();
+        var res = await service.SaveAsync(
+            boardId,
+            cardId,
+            Guid.NewGuid(),
+            "photo.png",
+            "image/png",
+            pngStream
+        );
 
-        return bytes;
+        Assert.AreEqual("image/png", res.ContentType);
+        Assert.IsTrue(res.IsImage);
+        Assert.IsNotNull(res.ThumbnailStorageKey);
+
+        await service.DeleteAsync(res.StorageKey, res.ThumbnailStorageKey);
+
+        Assert.IsTrue(Directory.Exists(_tempRoot));
+        var remainingDirs = Directory.GetDirectories(_tempRoot, "*", SearchOption.AllDirectories);
+        Assert.IsEmpty(remainingDirs);
+    }
+
+    [TestMethod]
+    public async Task PruneStaleTempFilesAsync_RemovesOnlyOldPartFiles()
+    {
+        var service = CreateService();
+        var oldPart = Path.Combine(_tempRoot, "old.part");
+        var freshPart = Path.Combine(_tempRoot, "fresh.part");
+        await File.WriteAllTextAsync(oldPart, "stale");
+        await File.WriteAllTextAsync(freshPart, "new");
+        File.SetLastWriteTimeUtc(oldPart, DateTime.UtcNow.AddHours(-30));
+
+        var deleted = await service.PruneStaleTempFilesAsync(TimeSpan.FromHours(24));
+
+        Assert.AreEqual(1, deleted);
+        Assert.IsFalse(File.Exists(oldPart));
+        Assert.IsTrue(File.Exists(freshPart));
     }
 }

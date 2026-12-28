@@ -74,6 +74,70 @@ public sealed record BackupTimeEntryDto(
     bool IsManual
 );
 
+public sealed record BackupWorkItemTypeDto(
+    string Name,
+    string? Description,
+    string Color,
+    string Icon,
+    int HierarchyLevel,
+    bool IsDefault,
+    string Position,
+    IReadOnlyList<string>? AllowedColumnTitles = null
+);
+
+public sealed record BackupProjectBoardColumnDto(
+    string Title,
+    string Position,
+    int? WipLimit,
+    bool EnforceWipLimit,
+    bool IsCollapsed,
+    IReadOnlyList<string> MappedColumnTitles
+);
+
+public sealed record BackupProjectBoardDto(
+    string Name,
+    string? Description,
+    string Position,
+    bool IsDefault,
+    string? Icon = null,
+    IReadOnlyList<string>? FilteredWorkItemTypeNames = null,
+    IReadOnlyList<BackupProjectBoardColumnDto>? Columns = null
+);
+
+public sealed record BackupSavedViewDto(
+    string Name,
+    string ViewMode,
+    string FilterJson,
+    bool IsShared,
+    bool IsDefault = false
+);
+
+public sealed record BackupAttachmentDto(
+    string FileName,
+    string ContentType,
+    long SizeBytes,
+    bool IsCover,
+    string ZipEntryPath
+);
+
+public sealed record BackupCardRecurrenceDto(
+    CardRecurrenceFrequency Frequency,
+    int? IntervalValue = null,
+    RecurrenceIntervalUnit? IntervalUnit = null,
+    int? DaysOfWeekMask = null,
+    int? DayOfMonth = null,
+    RecurrenceMonthlyPattern? MonthlyPattern = null,
+    RecurrenceMonthlyOrdinal? Ordinal = null,
+    RecurrenceMonthlyDayType? DayType = null,
+    CardRecurrenceMode Mode = CardRecurrenceMode.AfterCompletion,
+    bool RequeueImmediately = false,
+    string? TargetColumnTitle = null,
+    bool ResetChecklists = true,
+    int? IntervalDays = null
+);
+
+public sealed record BoardExportBinaryFileDto(string FileName, string ContentType, byte[] Content);
+
 public sealed record BackupCardDto(
     Guid Id,
     Guid ColumnId,
@@ -95,7 +159,17 @@ public sealed record BackupCardDto(
     IReadOnlyList<BackupChecklistDto> Checklists,
     IReadOnlyList<BackupCommentDto> Comments,
     IReadOnlyList<BackupCardCustomFieldValueDto> CustomFieldValues,
-    IReadOnlyList<BackupTimeEntryDto> TimeEntries
+    IReadOnlyList<BackupTimeEntryDto> TimeEntries,
+    string? WorkItemTypeName = null,
+    string? ParentCardKey = null,
+    bool IsFlagged = false,
+    string? FlagNote = null,
+    DateTimeOffset? FlaggedAt = null,
+    string? Resolution = null,
+    int? EstimatedMinutes = null,
+    BackupCardRecurrenceDto? Recurrence = null,
+    IReadOnlyList<string>? AssigneeUsernames = null,
+    IReadOnlyList<BackupAttachmentDto>? Attachments = null
 );
 
 public sealed record BackupCardLinkDto(
@@ -171,7 +245,12 @@ public sealed record SlideBoardBackupDto(
     IReadOnlyList<BackupCardLinkDto> Links,
     IReadOnlyList<BackupCardTemplateDto> CardTemplates,
     IReadOnlyList<BackupRecurringRuleDto> RecurringRules,
-    IReadOnlyList<BackupAutomationRuleDto> AutomationRules
+    IReadOnlyList<BackupAutomationRuleDto> AutomationRules,
+    string? TimeZoneId = null,
+    BoardFeatureSettingsDto? FeatureSettings = null,
+    IReadOnlyList<BackupWorkItemTypeDto>? WorkItemTypes = null,
+    IReadOnlyList<BackupProjectBoardDto>? ProjectBoards = null,
+    IReadOnlyList<BackupSavedViewDto>? SavedViews = null
 );
 
 public sealed record ImportBoardJsonRequest(

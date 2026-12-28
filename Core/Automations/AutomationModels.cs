@@ -75,6 +75,25 @@ public sealed record UpdateRecurringCardRuleRequest(
     [Range(0, 127)] int DaysOfWeek = 0
 );
 
+public sealed record AutomationConditionDto(
+    [Required, MaxLength(64)] string Field,
+    [Required, MaxLength(32)] string Operator,
+    [MaxLength(500)] string? Value = null
+);
+
+public sealed record AutomationActionSpecDto(
+    AutomationActionType ActionType,
+    Guid? ActionColumnId = null,
+    Guid? ActionLabelId = null,
+    Guid? ActionUserId = null,
+    CardPriority? ActionPriority = null,
+    [MaxLength(500)] string? ActionMessage = null,
+    int? ActionDueDateOffsetDays = null,
+    bool? ActionFlagValue = null,
+    Guid? ActionCustomFieldId = null,
+    [MaxLength(1000)] string? ActionCustomFieldValue = null
+);
+
 public sealed record BoardAutomationRuleDto(
     Guid Id,
     Guid BoardId,
@@ -92,7 +111,25 @@ public sealed record BoardAutomationRuleDto(
     int ExecutionCount,
     DateTimeOffset? LastTriggeredAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset ModifiedAt
+    DateTimeOffset ModifiedAt,
+    int? TriggerStaleHours = null,
+    Guid? TriggerLabelId = null,
+    IReadOnlyList<AutomationConditionDto>? Conditions = null,
+    IReadOnlyList<AutomationActionSpecDto>? Actions = null
+);
+
+public sealed record BoardAutomationExecutionDto(
+    Guid Id,
+    Guid BoardId,
+    Guid RuleId,
+    string RuleName,
+    Guid? CardId,
+    string? CardKey,
+    string TriggerType,
+    string Summary,
+    bool Succeeded,
+    string? ErrorMessage,
+    DateTimeOffset ExecutedAt
 );
 
 public sealed record CreateBoardAutomationRuleRequest(
@@ -106,7 +143,11 @@ public sealed record CreateBoardAutomationRuleRequest(
     Guid? ActionLabelId = null,
     Guid? ActionUserId = null,
     CardPriority? ActionPriority = null,
-    [MaxLength(500)] string? ActionMessage = null
+    [MaxLength(500)] string? ActionMessage = null,
+    [Range(1, 8760)] int? TriggerStaleHours = null,
+    Guid? TriggerLabelId = null,
+    IReadOnlyList<AutomationConditionDto>? Conditions = null,
+    IReadOnlyList<AutomationActionSpecDto>? Actions = null
 );
 
 public sealed record UpdateBoardAutomationRuleRequest(
@@ -120,7 +161,11 @@ public sealed record UpdateBoardAutomationRuleRequest(
     Guid? ActionLabelId = null,
     Guid? ActionUserId = null,
     CardPriority? ActionPriority = null,
-    [MaxLength(500)] string? ActionMessage = null
+    [MaxLength(500)] string? ActionMessage = null,
+    [Range(1, 8760)] int? TriggerStaleHours = null,
+    Guid? TriggerLabelId = null,
+    IReadOnlyList<AutomationConditionDto>? Conditions = null,
+    IReadOnlyList<AutomationActionSpecDto>? Actions = null
 );
 
 public sealed record AutomationTriggerContext(
@@ -130,7 +175,9 @@ public sealed record AutomationTriggerContext(
     AutomationTriggerType TriggerType,
     Guid? TargetColumnId = null,
     ColumnStage? TargetStage = null,
-    HashSet<Guid>? VisitedRuleIds = null
+    HashSet<Guid>? VisitedRuleIds = null,
+    Guid? LabelId = null,
+    bool? IsFlagged = null
 );
 
 public sealed record BoardWebhookDto(
@@ -178,3 +225,54 @@ public sealed record WebhookDispatchPayload(
 );
 
 public sealed record WebhookSendResult(bool Success, int StatusCode, string? Error = null);
+
+public sealed record BoardWebhookDeliveryDto(
+    Guid Id,
+    Guid BoardId,
+    Guid WebhookId,
+    string WebhookName,
+    string EventType,
+    WebhookDeliveryStatus Status,
+    int AttemptCount,
+    DateTimeOffset NextAttemptAt,
+    int? LastStatusCode,
+    string? LastError,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? CompletedAt
+);
+
+public sealed record BoardInboundWebhookDto(
+    Guid Id,
+    Guid BoardId,
+    string Name,
+    InboundWebhookProvider Provider,
+    Guid TargetColumnId,
+    string TargetColumnTitle,
+    Guid? DefaultWorkItemTypeId,
+    bool HasSecret,
+    bool IsEnabled,
+    DateTimeOffset? LastReceivedAt,
+    DateTimeOffset CreatedAt
+);
+
+public sealed record CreatedBoardInboundWebhookDto(
+    BoardInboundWebhookDto Webhook,
+    string PlaintextToken,
+    string EndpointPath
+);
+
+public sealed record CreateBoardInboundWebhookRequest(
+    [Required, MaxLength(120)] string Name,
+    [Required] Guid TargetColumnId,
+    InboundWebhookProvider Provider = InboundWebhookProvider.Generic,
+    Guid? DefaultWorkItemTypeId = null,
+    [MaxLength(256)] string? Secret = null,
+    bool IsEnabled = true
+);
+
+public sealed record InboundWebhookResultDto(
+    bool Accepted,
+    Guid? CardId,
+    string? CardKey,
+    string? Message
+);

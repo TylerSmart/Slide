@@ -26,6 +26,8 @@ public sealed class User : IAuditable
 
     public string Role { get; set; } = AppRoles.User;
 
+    public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public string CreatedBy { get; set; } = "System";

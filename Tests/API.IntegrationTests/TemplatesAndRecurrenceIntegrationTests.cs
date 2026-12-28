@@ -395,7 +395,11 @@ public sealed class TemplatesAndRecurrenceIntegrationTests
     [TestMethod]
     public async Task RecurringCardRules_WeeklyWeekdaysAndCustomSchedules_PersistComputeNextRunAndSpawn()
     {
-        await RegisterAndAuthorizeAsync(_ownerClient, "rec-custom@example.com", "reccustom");
+        var auth = await RegisterAndAuthorizeAsync(
+            _ownerClient,
+            "rec-custom@example.com",
+            "reccustom"
+        );
 
         var boardResp = await _ownerClient.PostAsJsonAsync(
             "/api/boards",
@@ -498,6 +502,46 @@ public sealed class TemplatesAndRecurrenceIntegrationTests
         var spawned = await runNowResp.Content.ReadFromJsonAsync<CardDetailDto>();
         Assert.IsNotNull(spawned);
         Assert.Contains("Quarterly Audit ", spawned.Title);
+        Assert.IsNotNull(spawned.WorkItemTypeId);
+
+        // Card-level requeue preserves assignees and checklist item assignees
+        var cardWithAssigneeResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                activeCol.Id,
+                Title: "Assigned Weekly Chore",
+                AssigneeIds: [auth.Id],
+                RecurrenceFrequency: CardRecurrenceFrequency.Weekly,
+                RecurrenceTargetColumnId: activeCol.Id
+            )
+        );
+        cardWithAssigneeResp.EnsureSuccessStatusCode();
+        var recurringCard = await cardWithAssigneeResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(recurringCard);
+
+        var clResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{recurringCard.Id}/checklists",
+            new CreateChecklistRequest("Routine")
+        );
+        clResp.EnsureSuccessStatusCode();
+        var cl = await clResp.Content.ReadFromJsonAsync<CardChecklistDto>();
+        Assert.IsNotNull(cl);
+
+        var clItemResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{recurringCard.Id}/checklists/{cl.Id}/items",
+            new CreateChecklistItemRequest("Sweep floor", AssigneeId: auth.Id)
+        );
+        clItemResp.EnsureSuccessStatusCode();
+
+        var requeueResp = await _ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/cards/{recurringCard.Id}/requeue",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, requeueResp.StatusCode);
+        var requeuedCard = await requeueResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(requeuedCard);
+        Assert.IsTrue(requeuedCard.Assignees.Any(a => a.UserId == auth.Id));
+        Assert.AreEqual(auth.Id, requeuedCard.Checklists[0].Items[0].AssigneeId);
     }
 
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(

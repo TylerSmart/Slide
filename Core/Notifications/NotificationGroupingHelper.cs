@@ -35,9 +35,11 @@ public static class NotificationGroupingHelper
             throw new ArgumentException("At least one card is required.", nameof(cards));
         }
 
-        if (cards.Count == 1)
+        var dedupedCards = cards.DistinctBy(c => c.CardId).ToList();
+
+        if (dedupedCards.Count == 1)
         {
-            var single = cards[0];
+            var single = dedupedCards[0];
             var dateLabel = single.DueDate.ToString("MMM d", CultureInfo.InvariantCulture);
             var actionUrl = $"/boards/{single.BoardId}/cards/{single.CardKey}";
 
@@ -68,9 +70,12 @@ public static class NotificationGroupingHelper
             );
         }
 
-        var preview = string.Join(", ", cards.Take(3).Select(c => $"{c.CardKey} {c.Title}"));
-        var overflow = cards.Count > 3 ? $", +{cards.Count - 3} more" : string.Empty;
-        var distinctBoards = cards.Select(c => (c.BoardId, c.BoardTitle)).Distinct().ToList();
+        var preview = string.Join(", ", dedupedCards.Take(3).Select(c => $"{c.CardKey} {c.Title}"));
+        var overflow = dedupedCards.Count > 3 ? $", +{dedupedCards.Count - 3} more" : string.Empty;
+        var distinctBoards = dedupedCards
+            .Select(c => (c.BoardId, c.BoardTitle))
+            .Distinct()
+            .ToList();
 
         Guid? boardId;
         string actionUrlMulti;
@@ -91,18 +96,18 @@ public static class NotificationGroupingHelper
         var (multiTitle, multiBody) = type switch
         {
             NotificationType.DueSoon => (
-                $"{cards.Count} items due tomorrow",
+                $"{dedupedCards.Count} items due tomorrow",
                 $"{boardPrefix} ({referenceDate.ToString("MMM d", CultureInfo.InvariantCulture)}) · {preview}{overflow}"
             ),
             NotificationType.DueToday => (
-                $"{cards.Count} items due today",
+                $"{dedupedCards.Count} items due today",
                 $"{boardPrefix} · {preview}{overflow}"
             ),
             NotificationType.Overdue => (
-                $"{cards.Count} overdue items",
+                $"{dedupedCards.Count} overdue items",
                 $"{boardPrefix} · {preview}{overflow}"
             ),
-            _ => ($"{cards.Count} items", $"{boardPrefix} · {preview}{overflow}"),
+            _ => ($"{dedupedCards.Count} items", $"{boardPrefix} · {preview}{overflow}"),
         };
 
         return new GroupedNotificationContent(
@@ -111,7 +116,7 @@ public static class NotificationGroupingHelper
             actionUrlMulti,
             boardId,
             CardId: null,
-            GroupCount: cards.Count
+            GroupCount: dedupedCards.Count
         );
     }
 
@@ -193,6 +198,13 @@ public static class NotificationGroupingHelper
                     ? $"{count} new mentions"
                     : $"{count} mentions on {contextLabel}";
                 body = $"{LatestPrefix}{StripLatestPrefix(last.GroupItemLabel ?? last.Body)}";
+                break;
+
+            case NotificationType.CardUnblocked:
+                title = $"{count} blocked items unblocked";
+                body = string.IsNullOrWhiteSpace(contextLabel)
+                    ? previewBody
+                    : $"{contextLabel} · {previewBody}";
                 break;
 
             default:
@@ -284,6 +296,11 @@ public static class NotificationGroupingHelper
                     ? $"{newCount} new mentions"
                     : $"{newCount} mentions on {incoming.GroupContextLabel}";
                 body = $"{LatestPrefix}{latestItem}";
+                break;
+
+            case NotificationType.CardUnblocked:
+                title = $"{newCount} items unblocked";
+                body = BuildIncrementalBody(incoming.GroupContextLabel, latestItem, newCount);
                 break;
 
             default:

@@ -57,7 +57,8 @@ public sealed record CardActivityDto(
     ColumnStage? ToStage,
     string Summary,
     DateTimeOffset OccurredAt,
-    IReadOnlyList<CardActivityChangeDto>? Changes = null
+    IReadOnlyList<CardActivityChangeDto>? Changes = null,
+    string? ClientAttribution = null
 );
 
 public sealed record ChildCardSummaryDto(
@@ -132,7 +133,12 @@ public sealed record CardSummaryDto(
     DateTimeOffset? FlaggedAt = null,
     RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    int? EstimatedMinutes = null,
+    int ChildCardCount = 0,
+    int CompletedChildCardCount = 0,
+    decimal ChildStoryPointsTotal = 0m,
+    decimal CompletedChildStoryPoints = 0m
 );
 
 public sealed record CardDetailDto(
@@ -197,7 +203,9 @@ public sealed record CardDetailDto(
     DateTimeOffset? FlaggedAt = null,
     RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    int? EstimatedMinutes = null,
+    int TotalActivityCount = 0
 );
 
 public sealed record CreateCardRequest(
@@ -228,7 +236,8 @@ public sealed record CreateCardRequest(
     bool RecurrenceRequeueImmediately = false,
     RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    [Range(0, 100000)] int? EstimatedMinutes = null
 );
 
 public sealed record UpdateCardRequest(
@@ -258,7 +267,9 @@ public sealed record UpdateCardRequest(
     bool RecurrenceRequeueImmediately = false,
     RecurrenceMonthlyPattern RecurrenceMonthlyPattern = RecurrenceMonthlyPattern.DayOfMonth,
     RecurrenceMonthlyOrdinal? RecurrenceMonthlyOrdinal = null,
-    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null
+    RecurrenceMonthlyDayType? RecurrenceMonthlyDayType = null,
+    [Range(0, 100000)] int? EstimatedMinutes = null,
+    bool UpdateEstimatedMinutes = false
 );
 
 public sealed record ColumnCardsPageDto(
@@ -317,3 +328,19 @@ public sealed record UpdateChecklistItemRequest(
 public sealed record CreateCommentRequest([Required, MaxLength(10000)] string BodyMarkdown);
 
 public sealed record UpdateCommentRequest([Required, MaxLength(10000)] string BodyMarkdown);
+
+public sealed record CardActivitiesPageDto(
+    IReadOnlyList<CardActivityDto> Items,
+    int TotalCount,
+    int Skip,
+    int Take,
+    bool HasMore
+);
+
+public sealed record ArchivedCardsPageDto(
+    IReadOnlyList<CardSummaryDto> Items,
+    int TotalCount,
+    int Skip,
+    int Take,
+    bool HasMore
+);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using App.Core.Authentication;
 using App.Core.Exceptions;
 using App.Data.Entities;
@@ -11,6 +12,13 @@ public sealed class PersonalAccessTokenService(
 ) : IPersonalAccessTokenService
 {
     private const int MaxActiveTokensPerUser = 25;
+    private static readonly HashSet<string> SupportedScopes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "read",
+        "write",
+        "admin",
+    };
+
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
 
     public async Task<IReadOnlyList<PersonalAccessTokenDto>> GetTokensForUserAsync(
@@ -27,16 +35,7 @@ public sealed class PersonalAccessTokenService(
         return tokens
             .OrderByDescending(t => IsTokenActive(t, now))
             .ThenByDescending(t => t.CreatedAt)
-            .Select(t => new PersonalAccessTokenDto(
-                Id: t.Id,
-                Name: t.Name,
-                TokenPrefix: t.TokenPrefix,
-                CreatedAt: t.CreatedAt,
-                ExpiresAt: t.ExpiresAt,
-                LastUsedAt: t.LastUsedAt,
-                RevokedAt: t.RevokedAt,
-                IsActive: IsTokenActive(t, now)
-            ))
+            .Select(t => MapDto(t, IsTokenActive(t, now)))
             .ToList();
     }
 
@@ -71,6 +70,9 @@ public sealed class PersonalAccessTokenService(
                 "Invalid expiration"
             );
         }
+
+        var normalizedScopes = NormalizeScopes(request.Scopes);
+        var normalizedBoardIds = NormalizeBoardIds(request.AllowedBoardIds);
 
         var activeCount = await dbContext.PersonalAccessTokens.CountAsync(
             t =>
@@ -117,24 +119,20 @@ public sealed class PersonalAccessTokenService(
             Name = trimmedName,
             TokenPrefix = generated.TokenPrefix,
             TokenHash = generated.TokenHash,
+            Scopes = normalizedScopes,
+            AllowedBoardIdsJson = normalizedBoardIds is { Count: > 0 }
+                ? JsonSerializer.Serialize(normalizedBoardIds)
+                : null,
             ExpiresAt = request.ExpiresAt,
         };
 
         dbContext.PersonalAccessTokens.Add(token);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        var dto = new PersonalAccessTokenDto(
-            Id: token.Id,
-            Name: token.Name,
-            TokenPrefix: token.TokenPrefix,
-            CreatedAt: token.CreatedAt,
-            ExpiresAt: token.ExpiresAt,
-            LastUsedAt: token.LastUsedAt,
-            RevokedAt: token.RevokedAt,
-            IsActive: true
+        return new CreatedPersonalAccessTokenDto(
+            MapDto(token, isActive: true),
+            generated.PlaintextToken
         );
-
-        return new CreatedPersonalAccessTokenDto(dto, generated.PlaintextToken);
     }
 
     public async Task<PersonalAccessTokenDto?> RevokeTokenAsync(
@@ -167,16 +165,7 @@ public sealed class PersonalAccessTokenService(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        return new PersonalAccessTokenDto(
-            Id: token.Id,
-            Name: token.Name,
-            TokenPrefix: token.TokenPrefix,
-            CreatedAt: token.CreatedAt,
-            ExpiresAt: token.ExpiresAt,
-            LastUsedAt: token.LastUsedAt,
-            RevokedAt: token.RevokedAt,
-            IsActive: false
-        );
+        return MapDto(token, isActive: false);
     }
 
     public async Task<bool> DeleteTokenAsync(
@@ -261,8 +250,89 @@ public sealed class PersonalAccessTokenService(
             Email: token.User.Email,
             Username: token.User.Username,
             IsAdmin: token.User.IsAdmin,
-            Role: effectiveRole
+            Role: effectiveRole,
+            TokenName: token.Name,
+            Scopes: string.IsNullOrWhiteSpace(token.Scopes) ? "read write" : token.Scopes,
+            AllowedBoardIds: DeserializeBoardIds(token.AllowedBoardIdsJson)
         );
+    }
+
+    private static PersonalAccessTokenDto MapDto(PersonalAccessToken token, bool isActive) =>
+        new(
+            Id: token.Id,
+            Name: token.Name,
+            TokenPrefix: token.TokenPrefix,
+            CreatedAt: token.CreatedAt,
+            ExpiresAt: token.ExpiresAt,
+            LastUsedAt: token.LastUsedAt,
+            RevokedAt: token.RevokedAt,
+            IsActive: isActive,
+            Scopes: string.IsNullOrWhiteSpace(token.Scopes) ? "read write" : token.Scopes,
+            AllowedBoardIds: DeserializeBoardIds(token.AllowedBoardIdsJson)
+        );
+
+    private static string NormalizeScopes(string? scopes)
+    {
+        if (string.IsNullOrWhiteSpace(scopes))
+        {
+            return "read write";
+        }
+
+        var parsed = scopes
+            .Split(
+                [' ', ','],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+            )
+            .Select(s => s.ToLowerInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (parsed.Count == 0)
+        {
+            return "read write";
+        }
+
+        foreach (var s in parsed)
+        {
+            if (!SupportedScopes.Contains(s))
+            {
+                throw new DomainValidationException(
+                    $"Unsupported token scope '{s}'. Allowed scopes: read, write, admin.",
+                    "Invalid token scope"
+                );
+            }
+        }
+
+        return string.Join(' ', parsed);
+    }
+
+    private static IReadOnlyList<Guid>? NormalizeBoardIds(IReadOnlyList<Guid>? boardIds)
+    {
+        if (boardIds is null || boardIds.Count == 0)
+        {
+            return null;
+        }
+
+        var distinct = boardIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        return distinct.Count > 0 ? distinct : null;
+    }
+
+    private static IReadOnlyList<Guid>? DeserializeBoardIds(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return null;
+        }
+
+        try
+        {
+            var list = JsonSerializer.Deserialize<List<Guid>>(json);
+            return list is { Count: > 0 } ? list : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static bool IsTokenActive(PersonalAccessToken token, DateTimeOffset now) =>

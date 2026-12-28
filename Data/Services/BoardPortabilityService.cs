@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using App.Core.Automations;
@@ -8,6 +9,7 @@ using App.Core.Exceptions;
 using App.Core.Ordering;
 using App.Core.Portability;
 using App.Core.Realtime;
+using App.Core.Storage;
 using App.Core.Templates;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,9 +18,15 @@ namespace App.Data.Services;
 
 public sealed class BoardPortabilityService(
     AppDbContext dbContext,
-    IBoardRealtimeNotifier realtimeNotifier
+    IBoardRealtimeNotifier realtimeNotifier,
+    IFileStorageService fileStorageService
 ) : IBoardPortabilityService
 {
+    private const int ExportCardBatchSize = 500;
+    private const int ImportCardBatchSize = 500;
+    private const long MaxZipUncompressedBytes = 104_857_600;
+    private const string CurrentSchemaVersion = "2.0";
+
     private static readonly JsonSerializerOptions BackupJsonOptions = new(
         JsonSerializerDefaults.Web
     )
@@ -51,11 +59,68 @@ public sealed class BoardPortabilityService(
             cancellationToken
         );
 
-        var backup = await BuildBackupSnapshotAsync(boardId, cancellationToken);
+        var backup = await BuildBackupSnapshotAsync(boardId, userId, cancellationToken);
         var json = JsonSerializer.Serialize(backup, BackupJsonOptions);
         var fileName =
             $"{SanitizeFileName(backup.KeyPrefix)}-{SanitizeFileName(backup.Title)}.slide.json";
         return new BoardExportFileDto(fileName, "application/json", json);
+    }
+
+    public async Task<BoardExportBinaryFileDto> ExportZipAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await KanbanAccessHelper.RequireBoardAccessAsync(
+            dbContext,
+            userId,
+            boardId,
+            BoardRole.Viewer,
+            asNoTracking: true,
+            cancellationToken
+        );
+
+        var (backup, attachmentStorageByEntryPath) = await BuildBackupSnapshotWithAttachmentsAsync(
+            boardId,
+            userId,
+            cancellationToken
+        );
+
+        using var ms = new MemoryStream();
+        using (var archive = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var jsonEntry = archive.CreateEntry("board.json", CompressionLevel.Optimal);
+            await using (var jsonStream = jsonEntry.Open())
+            {
+                await JsonSerializer.SerializeAsync(
+                    jsonStream,
+                    backup,
+                    BackupJsonOptions,
+                    cancellationToken
+                );
+            }
+
+            foreach (var (entryPath, storageKey) in attachmentStorageByEntryPath)
+            {
+                await using var fileStream = await fileStorageService.OpenReadAsync(
+                    storageKey,
+                    cancellationToken
+                );
+                if (fileStream is null)
+                {
+                    continue;
+                }
+
+                var entry = archive.CreateEntry(entryPath, CompressionLevel.Optimal);
+                await using var entryStream = entry.Open();
+                await fileStream.CopyToAsync(entryStream, cancellationToken);
+            }
+        }
+
+        var fileName =
+            $"{SanitizeFileName(backup.KeyPrefix)}-{SanitizeFileName(backup.Title)}.slide.zip";
+        return new BoardExportBinaryFileDto(fileName, "application/zip", ms.ToArray());
     }
 
     public async Task<BoardExportFileDto> ExportCsvAsync(
@@ -184,16 +249,106 @@ public sealed class BoardPortabilityService(
             cancellationToken
         );
 
-        var backup = await BuildBackupSnapshotAsync(boardId, cancellationToken);
+        var backup = await BuildBackupSnapshotAsync(boardId, userId, cancellationToken);
         var md = BoardMarkdownExporter.Render(backup);
         var fileName = $"{SanitizeFileName(backup.KeyPrefix)}-{SanitizeFileName(backup.Title)}.md";
         return new BoardExportFileDto(fileName, "text/markdown; charset=utf-8", md);
     }
 
-    public async Task<BoardDetailDto> ImportJsonAsync(
+    public Task<BoardDetailDto> ImportJsonAsync(
         Guid userId,
         ImportBoardJsonRequest request,
         CancellationToken cancellationToken = default
+    ) => ImportBackupInternalAsync(userId, request, archive: null, cancellationToken);
+
+    public async Task<BoardDetailDto> ImportZipAsync(
+        Guid userId,
+        Stream zipStream,
+        string? titleOverride = null,
+        string? keyPrefixOverride = null,
+        Guid? folderId = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (zipStream is null)
+        {
+            throw new DomainValidationException(
+                "A .slide.zip archive file is required.",
+                "Invalid archive"
+            );
+        }
+
+        using var archive = new ZipArchive(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+
+        // Enforce uncompressed size guard against zip bombs before reading entries.
+        long totalUncompressed = 0;
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.Length > 0)
+            {
+                totalUncompressed += entry.Length;
+                if (totalUncompressed > MaxZipUncompressedBytes)
+                {
+                    throw new DomainValidationException(
+                        "Slide archive exceeds the 100 MB uncompressed size limit.",
+                        "Archive too large"
+                    );
+                }
+            }
+        }
+
+        var jsonEntry =
+            archive.GetEntry("board.json")
+            ?? archive.Entries.FirstOrDefault(e =>
+                string.Equals(e.Name, "board.json", StringComparison.OrdinalIgnoreCase)
+                || e.Name.EndsWith(".slide.json", StringComparison.OrdinalIgnoreCase)
+            )
+            ?? throw new DomainValidationException(
+                "The archive does not contain a board.json manifest.",
+                "Invalid archive"
+            );
+
+        SlideBoardBackupDto? backup;
+        await using (var entryStream = jsonEntry.Open())
+        {
+            try
+            {
+                backup = await JsonSerializer.DeserializeAsync<SlideBoardBackupDto>(
+                    entryStream,
+                    BackupJsonOptions,
+                    cancellationToken
+                );
+            }
+            catch (JsonException)
+            {
+                throw new DomainValidationException(
+                    "The archive board.json manifest is not valid JSON.",
+                    "Invalid archive"
+                );
+            }
+        }
+
+        if (backup is null)
+        {
+            throw new DomainValidationException(
+                "The archive board.json manifest is empty.",
+                "Invalid archive"
+            );
+        }
+
+        return await ImportBackupInternalAsync(
+            userId,
+            new ImportBoardJsonRequest(backup, titleOverride, keyPrefixOverride, folderId),
+            archive,
+            cancellationToken
+        );
+    }
+
+    private async Task<BoardDetailDto> ImportBackupInternalAsync(
+        Guid userId,
+        ImportBoardJsonRequest request,
+        ZipArchive? archive,
+        CancellationToken cancellationToken
     )
     {
         var backup =
@@ -203,19 +358,22 @@ public sealed class BoardPortabilityService(
                 "Invalid JSON backup"
             );
 
+        var schema = string.IsNullOrWhiteSpace(backup.SchemaVersion)
+            ? "1.0"
+            : backup.SchemaVersion.Trim();
+        if (schema != "1.0" && schema != "2.0")
+        {
+            throw new DomainValidationException(
+                $"Unsupported backup schema version '{schema}'. Supported versions: 1.0, 2.0.",
+                "Unsupported schema"
+            );
+        }
+
         if (backup.Columns is null || backup.Columns.Count == 0)
         {
             throw new DomainValidationException(
                 "Board backup must contain at least one column.",
                 "Invalid JSON backup"
-            );
-        }
-
-        if (backup.Cards.Count > 2000)
-        {
-            throw new DomainValidationException(
-                "JSON board import supports at most 2,000 cards per board.",
-                "Backup too large"
             );
         }
 
@@ -266,6 +424,8 @@ public sealed class BoardPortabilityService(
             BackgroundType = backup.BackgroundType,
             BackgroundValue = backup.BackgroundValue,
             DefaultCardDensity = backup.DefaultCardDensity,
+            TimeZoneId = KanbanAccessHelper.ValidateOptionalTimeZoneId(backup.TimeZoneId),
+            FeatureSettingsJson = BoardFeatureSettingsSerializer.Serialize(backup.FeatureSettings),
             OwnerId = userId,
         };
 
@@ -282,16 +442,19 @@ public sealed class BoardPortabilityService(
         );
 
         var columnMap = new Dictionary<Guid, Guid>();
+        var columnIdByTitle = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
         foreach (var col in backup.Columns)
         {
             var newId = Guid.NewGuid();
+            var colTitle = col.Title.Trim();
             columnMap[col.Id] = newId;
+            columnIdByTitle.TryAdd(colTitle, newId);
             dbContext.BoardColumns.Add(
                 new BoardColumn
                 {
                     Id = newId,
                     BoardId = board.Id,
-                    Title = col.Title.Trim(),
+                    Title = colTitle,
                     Position = string.IsNullOrWhiteSpace(col.Position) ? "V" : col.Position,
                     Color = col.Color,
                     Icon = col.Icon,
@@ -361,13 +524,205 @@ public sealed class BoardPortabilityService(
             );
         }
 
+        // Restore WorkItemTypes (or defer to default seeder for v1 backups)
+        var workItemTypeIdByName = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        Guid? defaultWorkItemTypeId = null;
+        if (backup.WorkItemTypes is { Count: > 0 })
+        {
+            foreach (var witDef in backup.WorkItemTypes)
+            {
+                if (string.IsNullOrWhiteSpace(witDef.Name))
+                {
+                    continue;
+                }
+
+                var witId = Guid.NewGuid();
+                var witName = witDef.Name.Trim();
+                dbContext.WorkItemTypes.Add(
+                    new WorkItemType
+                    {
+                        Id = witId,
+                        BoardId = board.Id,
+                        Name = witName,
+                        Description = witDef.Description,
+                        Color = string.IsNullOrWhiteSpace(witDef.Color) ? "#2563eb" : witDef.Color,
+                        Icon = string.IsNullOrWhiteSpace(witDef.Icon) ? "check_box" : witDef.Icon,
+                        HierarchyLevel = witDef.HierarchyLevel,
+                        IsDefault = witDef.IsDefault,
+                        Position = string.IsNullOrWhiteSpace(witDef.Position)
+                            ? "V"
+                            : witDef.Position,
+                    }
+                );
+                workItemTypeIdByName.TryAdd(witName, witId);
+                if (witDef.IsDefault || defaultWorkItemTypeId is null)
+                {
+                    defaultWorkItemTypeId = witId;
+                }
+
+                if (witDef.AllowedColumnTitles is { Count: > 0 })
+                {
+                    foreach (
+                        var colTitle in witDef.AllowedColumnTitles.Distinct(
+                            StringComparer.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        if (columnIdByTitle.TryGetValue(colTitle.Trim(), out var mappedStatusId))
+                        {
+                            dbContext.WorkItemTypeStatuses.Add(
+                                new WorkItemTypeStatus
+                                {
+                                    WorkItemTypeId = witId,
+                                    StatusColumnId = mappedStatusId,
+                                }
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Restore ProjectBoards (and their columns + filters)
+        var hasImportedProjectBoards = false;
+        if (backup.ProjectBoards is { Count: > 0 })
+        {
+            foreach (var pbDef in backup.ProjectBoards)
+            {
+                if (string.IsNullOrWhiteSpace(pbDef.Name))
+                {
+                    continue;
+                }
+
+                hasImportedProjectBoards = true;
+                var pbId = Guid.NewGuid();
+                dbContext.ProjectBoards.Add(
+                    new ProjectBoard
+                    {
+                        Id = pbId,
+                        BoardId = board.Id,
+                        Name = pbDef.Name.Trim(),
+                        Description = pbDef.Description,
+                        Icon = string.IsNullOrWhiteSpace(pbDef.Icon) ? "view_kanban" : pbDef.Icon,
+                        Position = string.IsNullOrWhiteSpace(pbDef.Position) ? "V" : pbDef.Position,
+                        IsDefault = pbDef.IsDefault,
+                    }
+                );
+
+                if (pbDef.FilteredWorkItemTypeNames is { Count: > 0 })
+                {
+                    foreach (
+                        var typeName in pbDef.FilteredWorkItemTypeNames.Distinct(
+                            StringComparer.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        if (workItemTypeIdByName.TryGetValue(typeName.Trim(), out var wtId))
+                        {
+                            dbContext.ProjectBoardWorkItemTypes.Add(
+                                new ProjectBoardWorkItemType
+                                {
+                                    ProjectBoardId = pbId,
+                                    WorkItemTypeId = wtId,
+                                }
+                            );
+                        }
+                    }
+                }
+
+                if (pbDef.Columns is { Count: > 0 })
+                {
+                    foreach (var pbcDef in pbDef.Columns)
+                    {
+                        var pbcId = Guid.NewGuid();
+                        dbContext.ProjectBoardColumns.Add(
+                            new ProjectBoardColumn
+                            {
+                                Id = pbcId,
+                                ProjectBoardId = pbId,
+                                Title = string.IsNullOrWhiteSpace(pbcDef.Title)
+                                    ? "Column"
+                                    : pbcDef.Title.Trim(),
+                                Position = string.IsNullOrWhiteSpace(pbcDef.Position)
+                                    ? "V"
+                                    : pbcDef.Position,
+                                WipLimit = pbcDef.WipLimit,
+                                EnforceWipLimit = pbcDef.EnforceWipLimit,
+                                IsCollapsed = pbcDef.IsCollapsed,
+                            }
+                        );
+
+                        foreach (
+                            var mappedTitle in (pbcDef.MappedColumnTitles ?? []).Distinct(
+                                StringComparer.OrdinalIgnoreCase
+                            )
+                        )
+                        {
+                            if (columnIdByTitle.TryGetValue(mappedTitle.Trim(), out var statusId))
+                            {
+                                dbContext.ProjectBoardColumnStatuses.Add(
+                                    new ProjectBoardColumnStatus
+                                    {
+                                        ProjectBoardColumnId = pbcId,
+                                        StatusColumnId = statusId,
+                                    }
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Restore SavedBoardViews
+        if (backup.SavedViews is { Count: > 0 })
+        {
+            foreach (var viewDef in backup.SavedViews)
+            {
+                if (string.IsNullOrWhiteSpace(viewDef.Name))
+                {
+                    continue;
+                }
+
+                dbContext.SavedBoardViews.Add(
+                    new SavedBoardView
+                    {
+                        Id = Guid.NewGuid(),
+                        BoardId = board.Id,
+                        CreatedByUserId = userId,
+                        Name = viewDef.Name.Trim(),
+                        ViewMode = string.IsNullOrWhiteSpace(viewDef.ViewMode)
+                            ? "board"
+                            : viewDef.ViewMode.Trim(),
+                        FilterJson = string.IsNullOrWhiteSpace(viewDef.FilterJson)
+                            ? "{}"
+                            : viewDef.FilterJson,
+                        IsShared = viewDef.IsShared,
+                        IsDefault = viewDef.IsDefault,
+                    }
+                );
+            }
+        }
+
+        // Resolve allowed assignees (only members of the newly imported board: importing user)
+        var importingUsername = await dbContext
+            .Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.Username)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
         var cardByOldKey = new Dictionary<string, Card>(StringComparer.OrdinalIgnoreCase);
         var cardByOldId = new Dictionary<Guid, Card>();
+        var pendingParentLinks = new List<(Card Card, string ParentKey)>();
         var usedNumbers = new HashSet<int>();
         var nextSequential = 1;
+        long extractedBytes = 0;
 
-        foreach (var src in backup.Cards)
+        for (var i = 0; i < backup.Cards.Count; i++)
         {
+            var src = backup.Cards[i];
             var number = src.CardNumber > 0 && usedNumbers.Add(src.CardNumber) ? src.CardNumber : 0;
             if (number == 0)
             {
@@ -390,12 +745,32 @@ public sealed class BoardPortabilityService(
                     ? mappedLane
                     : null;
 
+            Guid? mappedWorkItemTypeId =
+                !string.IsNullOrWhiteSpace(src.WorkItemTypeName)
+                && workItemTypeIdByName.TryGetValue(
+                    src.WorkItemTypeName.Trim(),
+                    out var matchedTypeId
+                )
+                    ? matchedTypeId
+                    : defaultWorkItemTypeId;
+
+            Guid? recurrenceTargetColId =
+                src.Recurrence is not null
+                && !string.IsNullOrWhiteSpace(src.Recurrence.TargetColumnTitle)
+                && columnIdByTitle.TryGetValue(
+                    src.Recurrence.TargetColumnTitle.Trim(),
+                    out var recColId
+                )
+                    ? recColId
+                    : null;
+
             var card = new Card
             {
                 Id = Guid.NewGuid(),
                 BoardId = board.Id,
                 ColumnId = targetColId,
                 SwimlaneId = targetLaneId,
+                WorkItemTypeId = mappedWorkItemTypeId,
                 CardNumber = number,
                 CardKey = $"{keyPrefix}-{number}",
                 Title = src.Title.Trim(),
@@ -407,7 +782,27 @@ public sealed class BoardPortabilityService(
                 CompletedAt = src.CompletedAt,
                 ColumnEnteredAt = DateTimeOffset.UtcNow,
                 StoryPoints = src.StoryPoints,
+                EstimatedMinutes = src.EstimatedMinutes,
                 CoverColor = src.CoverColor,
+                Resolution = src.Resolution,
+                IsFlagged = src.IsFlagged,
+                FlagNote = src.FlagNote,
+                FlaggedAt = src.IsFlagged ? (src.FlaggedAt ?? DateTimeOffset.UtcNow) : null,
+                RecurrenceFrequency = src.Recurrence?.Frequency ?? CardRecurrenceFrequency.None,
+                RecurrenceIntervalDays = Math.Clamp(src.Recurrence?.IntervalDays ?? 7, 1, 3650),
+                RecurrenceIntervalUnit =
+                    src.Recurrence?.IntervalUnit ?? RecurrenceIntervalUnit.Days,
+                RecurrenceIntervalValue = Math.Clamp(src.Recurrence?.IntervalValue ?? 1, 1, 365),
+                RecurrenceDaysOfWeek = src.Recurrence?.DaysOfWeekMask ?? 0,
+                RecurrenceDayOfMonth = src.Recurrence?.DayOfMonth,
+                RecurrenceMonthlyPattern =
+                    src.Recurrence?.MonthlyPattern ?? RecurrenceMonthlyPattern.DayOfMonth,
+                RecurrenceMonthlyOrdinal = src.Recurrence?.Ordinal,
+                RecurrenceMonthlyDayType = src.Recurrence?.DayType,
+                RecurrenceMode = src.Recurrence?.Mode ?? CardRecurrenceMode.AfterCompletion,
+                RecurrenceRequeueImmediately = src.Recurrence?.RequeueImmediately ?? false,
+                RecurrenceTargetColumnId = recurrenceTargetColId,
+                RecurrenceResetChecklists = src.Recurrence?.ResetChecklists ?? true,
                 IsArchived = src.IsArchived,
                 ArchivedAt = src.ArchivedAt,
             };
@@ -417,6 +812,28 @@ public sealed class BoardPortabilityService(
             if (!string.IsNullOrWhiteSpace(src.CardKey))
             {
                 cardByOldKey[src.CardKey] = card;
+            }
+            if (!string.IsNullOrWhiteSpace(src.ParentCardKey))
+            {
+                pendingParentLinks.Add((card, src.ParentCardKey.Trim()));
+            }
+
+            if (
+                !string.IsNullOrWhiteSpace(importingUsername)
+                && src.AssigneeUsernames is { Count: > 0 }
+                && src.AssigneeUsernames.Any(u =>
+                    string.Equals(u, importingUsername, StringComparison.OrdinalIgnoreCase)
+                )
+            )
+            {
+                dbContext.CardAssignees.Add(
+                    new CardAssignee
+                    {
+                        CardId = card.Id,
+                        UserId = userId,
+                        AssignedAt = DateTimeOffset.UtcNow,
+                    }
+                );
             }
 
             foreach (var oldLabelId in src.LabelIds.Distinct())
@@ -510,6 +927,108 @@ public sealed class BoardPortabilityService(
                         IsManual = timeEntry.IsManual,
                     }
                 );
+            }
+
+            if (archive is not null && src.Attachments is { Count: > 0 })
+            {
+                foreach (var attDef in src.Attachments)
+                {
+                    if (
+                        string.IsNullOrWhiteSpace(attDef.ZipEntryPath)
+                        || attDef.ZipEntryPath.Contains("..", StringComparison.Ordinal)
+                        || attDef.ZipEntryPath.StartsWith('/')
+                        || attDef.ZipEntryPath.StartsWith('\\')
+                    )
+                    {
+                        continue;
+                    }
+
+                    var normalizedPath = attDef.ZipEntryPath.Replace('\\', '/');
+                    var entry = archive.GetEntry(normalizedPath);
+                    if (entry is null)
+                    {
+                        continue;
+                    }
+
+                    if (extractedBytes + Math.Max(0, entry.Length) > MaxZipUncompressedBytes)
+                    {
+                        throw new DomainValidationException(
+                            "Slide archive exceeds the 100 MB uncompressed size limit.",
+                            "Archive too large"
+                        );
+                    }
+
+                    var attachmentId = Guid.NewGuid();
+                    await using var entryStream = entry.Open();
+                    var stored = await fileStorageService.SaveAsync(
+                        board.Id,
+                        card.Id,
+                        attachmentId,
+                        attDef.FileName,
+                        attDef.ContentType,
+                        entryStream,
+                        cancellationToken
+                    );
+                    extractedBytes += stored.ByteSize;
+
+                    dbContext.CardAttachments.Add(
+                        new CardAttachment
+                        {
+                            Id = attachmentId,
+                            BoardId = board.Id,
+                            CardId = card.Id,
+                            UploadedByUserId = userId,
+                            OriginalFileName = attDef.FileName,
+                            ContentType = stored.ContentType,
+                            ByteSize = stored.ByteSize,
+                            StorageKey = stored.StorageKey,
+                            ThumbnailStorageKey = stored.ThumbnailStorageKey,
+                            IsImage = stored.IsImage,
+                        }
+                    );
+
+                    if (attDef.IsCover && !card.CoverAttachmentId.HasValue)
+                    {
+                        card.CoverAttachmentId = attachmentId;
+                    }
+                }
+            }
+
+            if ((i + 1) % ImportCardBatchSize == 0)
+            {
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        // Second pass: wire ParentCardId safely (guarding against self-parent & cycles).
+        var assignedParentById = new Dictionary<Guid, Guid>();
+        foreach (var (childCard, parentKey) in pendingParentLinks)
+        {
+            if (
+                !cardByOldKey.TryGetValue(parentKey, out var parentCard)
+                || parentCard.Id == childCard.Id
+            )
+            {
+                continue;
+            }
+
+            var cursor = parentCard.Id;
+            var createsCycle = false;
+            var guard = 0;
+            while (assignedParentById.TryGetValue(cursor, out var nextParent) && guard++ < 2048)
+            {
+                if (nextParent == childCard.Id)
+                {
+                    createsCycle = true;
+                    break;
+                }
+                cursor = nextParent;
+            }
+
+            if (!createsCycle)
+            {
+                childCard.ParentCardId = parentCard.Id;
+                assignedParentById[childCard.Id] = parentCard.Id;
             }
         }
 
@@ -660,6 +1179,15 @@ public sealed class BoardPortabilityService(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (workItemTypeIdByName.Count == 0 || !hasImportedProjectBoards)
+        {
+            await ProjectWorkflowDefaultsHelper.EnsureProjectDefaultsAsync(
+                dbContext,
+                board.Id,
+                cancellationToken
+            );
+        }
 
         return await KanbanAccessHelper.LoadBoardDetailAsync(
             dbContext,
@@ -1034,6 +1562,24 @@ public sealed class BoardPortabilityService(
 
     private async Task<SlideBoardBackupDto> BuildBackupSnapshotAsync(
         Guid boardId,
+        Guid userId,
+        CancellationToken cancellationToken
+    )
+    {
+        var (backup, _) = await BuildBackupSnapshotWithAttachmentsAsync(
+            boardId,
+            userId,
+            cancellationToken
+        );
+        return backup;
+    }
+
+    private async Task<(
+        SlideBoardBackupDto Backup,
+        List<(string EntryPath, string StorageKey)> AttachmentEntries
+    )> BuildBackupSnapshotWithAttachmentsAsync(
+        Guid boardId,
+        Guid userId,
         CancellationToken cancellationToken
     )
     {
@@ -1051,25 +1597,201 @@ public sealed class BoardPortabilityService(
                 .FirstOrDefaultAsync(b => b.Id == boardId, cancellationToken)
             ?? throw new NotFoundException($"Board '{boardId}' was not found.");
 
-        var cards = await dbContext
+        var columnTitleById = board.Columns.ToDictionary(c => c.Id, c => c.Title);
+
+        var workItemTypes = (
+            await dbContext
+                .WorkItemTypes.AsNoTracking()
+                .Include(t => t.AllowedStatuses)
+                .Where(t => t.BoardId == boardId)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(t => t.Position, StringComparer.Ordinal)
+            .ToList();
+        var workItemTypeNameById = workItemTypes.ToDictionary(t => t.Id, t => t.Name);
+
+        var projectBoards = (
+            await dbContext
+                .ProjectBoards.AsNoTracking()
+                .AsSplitQuery()
+                .Include(pb => pb.FilteredWorkItemTypes)
+                .Include(pb => pb.Columns)
+                    .ThenInclude(c => c.MappedStatuses)
+                .Where(pb => pb.BoardId == boardId)
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(pb => pb.Position, StringComparer.Ordinal)
+            .ToList();
+
+        var savedViews = (
+            await dbContext
+                .SavedBoardViews.AsNoTracking()
+                .Where(v => v.BoardId == boardId && (v.IsShared || v.CreatedByUserId == userId))
+                .ToListAsync(cancellationToken)
+        )
+            .OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Fetch ordered card IDs & keys first so large boards (>2,000 cards) export in bounded batches.
+        var cardHeaders = await dbContext
             .Cards.AsNoTracking()
-            .AsSplitQuery()
-            .Include(c => c.Labels)
-            .Include(c => c.Checklists)
-                .ThenInclude(cl => cl.Items)
-            .Include(c => c.Comments)
-                .ThenInclude(cm => cm.Author)
-            .Include(c => c.CustomFieldValues)
-            .Include(c => c.TimeEntries)
             .Where(c => c.BoardId == boardId)
+            .OrderBy(c => c.CardNumber)
+            .Select(c => new { c.Id, c.CardKey })
             .ToListAsync(cancellationToken);
+
+        var cardKeyMap = cardHeaders.ToDictionary(c => c.Id, c => c.CardKey);
+        var orderedCardIds = cardHeaders.Select(c => c.Id).ToList();
+
+        var backupCards = new List<BackupCardDto>(orderedCardIds.Count);
+        var attachmentEntries = new List<(string EntryPath, string StorageKey)>();
+
+        for (var offset = 0; offset < orderedCardIds.Count; offset += ExportCardBatchSize)
+        {
+            var batchIds = orderedCardIds.Skip(offset).Take(ExportCardBatchSize).ToList();
+            var cards = await dbContext
+                .Cards.AsNoTracking()
+                .AsSplitQuery()
+                .Include(c => c.Labels)
+                .Include(c => c.Assignees)
+                    .ThenInclude(a => a.User)
+                .Include(c => c.Attachments)
+                .Include(c => c.Checklists)
+                    .ThenInclude(cl => cl.Items)
+                .Include(c => c.Comments)
+                    .ThenInclude(cm => cm.Author)
+                .Include(c => c.CustomFieldValues)
+                .Include(c => c.TimeEntries)
+                .Where(c => batchIds.Contains(c.Id))
+                .ToListAsync(cancellationToken);
+
+            foreach (var c in cards.OrderBy(x => x.CardNumber))
+            {
+                var cardAttachments = c
+                    .Attachments.OrderBy(a => a.CreatedAt)
+                    .Select(a =>
+                    {
+                        var safeName = SanitizeAttachmentFileName(a.OriginalFileName);
+                        var entryPath = $"attachments/{c.CardKey}/{a.Id:N}_{safeName}";
+                        attachmentEntries.Add((entryPath, a.StorageKey));
+                        return new BackupAttachmentDto(
+                            a.OriginalFileName,
+                            a.ContentType,
+                            a.ByteSize,
+                            c.CoverAttachmentId == a.Id,
+                            entryPath
+                        );
+                    })
+                    .ToList();
+
+                BackupCardRecurrenceDto? recurrenceDto =
+                    c.RecurrenceFrequency != CardRecurrenceFrequency.None
+                        ? new BackupCardRecurrenceDto(
+                            Frequency: c.RecurrenceFrequency,
+                            IntervalValue: c.RecurrenceIntervalValue,
+                            IntervalUnit: c.RecurrenceIntervalUnit,
+                            DaysOfWeekMask: c.RecurrenceDaysOfWeek,
+                            DayOfMonth: c.RecurrenceDayOfMonth,
+                            MonthlyPattern: c.RecurrenceMonthlyPattern,
+                            Ordinal: c.RecurrenceMonthlyOrdinal,
+                            DayType: c.RecurrenceMonthlyDayType,
+                            Mode: c.RecurrenceMode,
+                            RequeueImmediately: c.RecurrenceRequeueImmediately,
+                            TargetColumnTitle: c.RecurrenceTargetColumnId.HasValue
+                                ? columnTitleById.GetValueOrDefault(
+                                    c.RecurrenceTargetColumnId.Value
+                                )
+                                : null,
+                            ResetChecklists: c.RecurrenceResetChecklists,
+                            IntervalDays: c.RecurrenceIntervalDays
+                        )
+                        : null;
+
+                backupCards.Add(
+                    new BackupCardDto(
+                        c.Id,
+                        c.ColumnId,
+                        c.SwimlaneId,
+                        c.CardNumber,
+                        c.CardKey,
+                        c.Title,
+                        c.DescriptionMarkdown,
+                        c.Position,
+                        c.Priority,
+                        c.StartDate,
+                        c.DueDate,
+                        c.CompletedAt,
+                        c.StoryPoints,
+                        c.CoverColor,
+                        c.IsArchived,
+                        c.ArchivedAt,
+                        c.Labels.Select(l => l.LabelId).ToList(),
+                        c.Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
+                            .Select(cl => new BackupChecklistDto(
+                                cl.Title,
+                                cl.Position,
+                                cl.Items.OrderBy(i => i.Position, StringComparer.Ordinal)
+                                    .Select(i => new BackupChecklistItemDto(
+                                        i.Title,
+                                        i.IsCompleted,
+                                        i.Position,
+                                        i.DueDate
+                                    ))
+                                    .ToList()
+                            ))
+                            .ToList(),
+                        c.Comments.OrderBy(cm => cm.CreatedAt)
+                            .Select(cm => new BackupCommentDto(
+                                cm.Author?.Username ?? "Unknown",
+                                cm.BodyMarkdown,
+                                cm.IsEdited,
+                                cm.CreatedAt
+                            ))
+                            .ToList(),
+                        c.CustomFieldValues.Select(cf => new BackupCardCustomFieldValueDto(
+                                cf.CustomFieldId,
+                                cf.TextValue,
+                                cf.NumberValue,
+                                cf.DateValue,
+                                cf.BoolValue
+                            ))
+                            .ToList(),
+                        c.TimeEntries.OrderBy(t => t.StartedAt)
+                            .Select(t => new BackupTimeEntryDto(
+                                t.StartedAt,
+                                t.EndedAt,
+                                t.DurationSeconds,
+                                t.Note,
+                                t.IsManual
+                            ))
+                            .ToList(),
+                        WorkItemTypeName: c.WorkItemTypeId.HasValue
+                            ? workItemTypeNameById.GetValueOrDefault(c.WorkItemTypeId.Value)
+                            : null,
+                        ParentCardKey: c.ParentCardId.HasValue
+                            ? cardKeyMap.GetValueOrDefault(c.ParentCardId.Value)
+                            : null,
+                        IsFlagged: c.IsFlagged,
+                        FlagNote: c.FlagNote,
+                        FlaggedAt: c.FlaggedAt,
+                        Resolution: c.Resolution,
+                        EstimatedMinutes: c.EstimatedMinutes,
+                        Recurrence: recurrenceDto,
+                        AssigneeUsernames: c.Assignees.Select(a => a.User?.Username)
+                            .Where(u => !string.IsNullOrWhiteSpace(u))
+                            .Select(u => u!)
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToList(),
+                        Attachments: cardAttachments
+                    )
+                );
+            }
+        }
 
         var links = await dbContext
             .CardLinks.AsNoTracking()
             .Where(l => l.BoardId == boardId)
             .ToListAsync(cancellationToken);
-
-        var cardKeyMap = cards.ToDictionary(c => c.Id, c => c.CardKey);
 
         var backupColumns = board
             .Columns.OrderBy(c => c.Position, StringComparer.Ordinal)
@@ -1114,68 +1836,6 @@ public sealed class BoardPortabilityService(
                 KanbanAccessHelper.DeserializeFieldOptions(f.OptionsJson),
                 f.ShowOnCardFace,
                 f.Position
-            ))
-            .ToList();
-
-        var backupCards = cards
-            .OrderBy(c => c.CardNumber)
-            .Select(c => new BackupCardDto(
-                c.Id,
-                c.ColumnId,
-                c.SwimlaneId,
-                c.CardNumber,
-                c.CardKey,
-                c.Title,
-                c.DescriptionMarkdown,
-                c.Position,
-                c.Priority,
-                c.StartDate,
-                c.DueDate,
-                c.CompletedAt,
-                c.StoryPoints,
-                c.CoverColor,
-                c.IsArchived,
-                c.ArchivedAt,
-                c.Labels.Select(l => l.LabelId).ToList(),
-                c.Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
-                    .Select(cl => new BackupChecklistDto(
-                        cl.Title,
-                        cl.Position,
-                        cl.Items.OrderBy(i => i.Position, StringComparer.Ordinal)
-                            .Select(i => new BackupChecklistItemDto(
-                                i.Title,
-                                i.IsCompleted,
-                                i.Position,
-                                i.DueDate
-                            ))
-                            .ToList()
-                    ))
-                    .ToList(),
-                c.Comments.OrderBy(cm => cm.CreatedAt)
-                    .Select(cm => new BackupCommentDto(
-                        cm.Author?.Username ?? "Unknown",
-                        cm.BodyMarkdown,
-                        cm.IsEdited,
-                        cm.CreatedAt
-                    ))
-                    .ToList(),
-                c.CustomFieldValues.Select(cf => new BackupCardCustomFieldValueDto(
-                        cf.CustomFieldId,
-                        cf.TextValue,
-                        cf.NumberValue,
-                        cf.DateValue,
-                        cf.BoolValue
-                    ))
-                    .ToList(),
-                c.TimeEntries.OrderBy(t => t.StartedAt)
-                    .Select(t => new BackupTimeEntryDto(
-                        t.StartedAt,
-                        t.EndedAt,
-                        t.DurationSeconds,
-                        t.Note,
-                        t.IsManual
-                    ))
-                    .ToList()
             ))
             .ToList();
 
@@ -1246,8 +1906,65 @@ public sealed class BoardPortabilityService(
             ))
             .ToList();
 
-        return new SlideBoardBackupDto(
-            "1.0",
+        var backupWorkItemTypes = workItemTypes
+            .Select(t => new BackupWorkItemTypeDto(
+                t.Name,
+                t.Description,
+                t.Color,
+                t.Icon,
+                t.HierarchyLevel,
+                t.IsDefault,
+                t.Position,
+                t.AllowedStatuses.Select(s => columnTitleById.GetValueOrDefault(s.StatusColumnId))
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Select(n => n!)
+                    .ToList()
+            ))
+            .ToList();
+
+        var backupProjectBoards = projectBoards
+            .Select(pb => new BackupProjectBoardDto(
+                pb.Name,
+                pb.Description,
+                pb.Position,
+                pb.IsDefault,
+                pb.Icon,
+                pb.FilteredWorkItemTypes.Select(f =>
+                        workItemTypeNameById.GetValueOrDefault(f.WorkItemTypeId)
+                    )
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Select(n => n!)
+                    .ToList(),
+                pb.Columns.OrderBy(c => c.Position, StringComparer.Ordinal)
+                    .Select(c => new BackupProjectBoardColumnDto(
+                        c.Title,
+                        c.Position,
+                        c.WipLimit,
+                        c.EnforceWipLimit,
+                        c.IsCollapsed,
+                        c.MappedStatuses.Select(s =>
+                                columnTitleById.GetValueOrDefault(s.StatusColumnId)
+                            )
+                            .Where(n => !string.IsNullOrWhiteSpace(n))
+                            .Select(n => n!)
+                            .ToList()
+                    ))
+                    .ToList()
+            ))
+            .ToList();
+
+        var backupSavedViews = savedViews
+            .Select(v => new BackupSavedViewDto(
+                v.Name,
+                v.ViewMode,
+                v.FilterJson,
+                v.IsShared,
+                v.IsDefault
+            ))
+            .ToList();
+
+        var backup = new SlideBoardBackupDto(
+            CurrentSchemaVersion,
             DateTimeOffset.UtcNow,
             board.Title,
             board.Description,
@@ -1266,8 +1983,35 @@ public sealed class BoardPortabilityService(
             backupLinks,
             backupTemplates,
             backupRecurring,
-            backupAutomations
+            backupAutomations,
+            TimeZoneId: board.TimeZoneId,
+            FeatureSettings: BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson),
+            WorkItemTypes: backupWorkItemTypes,
+            ProjectBoards: backupProjectBoards,
+            SavedViews: backupSavedViews
         );
+
+        return (backup, attachmentEntries);
+    }
+
+    private static string SanitizeAttachmentFileName(string value)
+    {
+        var baseName = Path.GetFileName(value ?? string.Empty);
+        var sb = new StringBuilder(baseName.Length);
+        foreach (var ch in baseName)
+        {
+            if (char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.')
+            {
+                sb.Append(ch);
+            }
+            else if (char.IsWhiteSpace(ch))
+            {
+                sb.Append('_');
+            }
+        }
+
+        var cleaned = sb.ToString().Trim('.');
+        return string.IsNullOrWhiteSpace(cleaned) ? "file" : cleaned;
     }
 
     private static T DeserializeOrDefault<T>(string json)

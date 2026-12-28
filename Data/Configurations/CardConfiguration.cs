@@ -19,6 +19,7 @@ public sealed class CardConfiguration : IEntityTypeConfiguration<Card>
         builder.Property(c => c.DescriptionMarkdown).HasMaxLength(20000);
         builder.Property(c => c.Position).IsRequired().HasMaxLength(128);
         builder.Property(c => c.StoryPoints).HasPrecision(6, 2);
+        builder.Property(c => c.EstimatedMinutes);
         builder.Property(c => c.CoverColor).HasMaxLength(32);
         builder.Property(c => c.Resolution).HasMaxLength(80);
         builder.Property(c => c.IsFlagged).HasDefaultValue(false);

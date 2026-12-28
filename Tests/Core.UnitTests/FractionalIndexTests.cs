@@ -108,6 +108,19 @@ public sealed class FractionalIndexTests
         );
     }
 
+    [TestMethod]
+    public void NeedsRebalance_DetectsKeysExceedingThreshold()
+    {
+        Assert.IsFalse(FractionalIndex.NeedsRebalance(null));
+        Assert.IsFalse(FractionalIndex.NeedsRebalance("V"));
+        Assert.IsFalse(
+            FractionalIndex.NeedsRebalance(new string('a', FractionalIndex.RebalanceThreshold))
+        );
+        Assert.IsTrue(
+            FractionalIndex.NeedsRebalance(new string('a', FractionalIndex.RebalanceThreshold + 1))
+        );
+    }
+
     private static void AssertStrictlyOrdered(IReadOnlyList<string> keys)
     {
         for (var i = 1; i < keys.Count; i++)

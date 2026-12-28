@@ -117,6 +117,41 @@ public sealed class DualBearerAuthenticationHandler(
                 try
                 {
                     var principal = TokenHandler.ValidateToken(token, validationParameters, out _);
+                    var sub =
+                        principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                        ?? principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value;
+                    if (!Guid.TryParse(sub, out var userId))
+                    {
+                        return AuthenticateResult.Fail("Invalid user identifier in JWT.");
+                    }
+
+                    var stampCacheKey = AuthCacheKeys.SecurityStamp(userId);
+                    if (!cache.TryGetValue(stampCacheKey, out string? currentStamp))
+                    {
+                        currentStamp = await authService.GetSecurityStampAsync(
+                            userId,
+                            Context.RequestAborted
+                        );
+                        if (currentStamp is not null)
+                        {
+                            cache.Set(stampCacheKey, currentStamp, TimeSpan.FromSeconds(30));
+                        }
+                    }
+
+                    if (currentStamp is null)
+                    {
+                        return AuthenticateResult.Fail("User account no longer exists.");
+                    }
+
+                    if (!string.IsNullOrEmpty(currentStamp))
+                    {
+                        var tokenStamp = principal.FindFirst("security_stamp")?.Value;
+                        if (!string.Equals(tokenStamp, currentStamp, StringComparison.Ordinal))
+                        {
+                            return AuthenticateResult.Fail("Session token has been invalidated.");
+                        }
+                    }
+
                     var ticket = new AuthenticationTicket(principal, Scheme.Name);
                     return AuthenticateResult.Success(ticket);
                 }

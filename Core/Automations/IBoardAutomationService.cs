@@ -29,4 +29,11 @@ public interface IBoardAutomationService
         Guid ruleId,
         CancellationToken cancellationToken = default
     );
+
+    Task<IReadOnlyList<BoardAutomationExecutionDto>> ListExecutionsAsync(
+        Guid userId,
+        Guid boardId,
+        int limit = 50,
+        CancellationToken cancellationToken = default
+    );
 }

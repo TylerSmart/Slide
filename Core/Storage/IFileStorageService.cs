@@ -27,4 +27,9 @@ public interface IFileStorageService
         string? thumbnailStorageKey = null,
         CancellationToken cancellationToken = default
     );
+
+    Task<int> PruneStaleTempFilesAsync(
+        TimeSpan maxAge,
+        CancellationToken cancellationToken = default
+    ) => Task.FromResult(0);
 }

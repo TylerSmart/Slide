@@ -51,6 +51,36 @@ public static class SlidePromptFormatter
             CultureInfo.InvariantCulture,
             $"- Blocked cards: {analytics.BlockedCardCount} · Overdue cards: {analytics.OverdueCardCount}"
         );
+        if (analytics.FlowEfficiencyPercent.HasValue || analytics.CycleTimeSle85Hours.HasValue)
+        {
+            var effText = analytics.FlowEfficiencyPercent.HasValue
+                ? $"{analytics.FlowEfficiencyPercent.Value:0.0}%"
+                : "--";
+            var sleText = analytics.CycleTimeSle85Hours.HasValue
+                ? $"{analytics.CycleTimeSle85Hours.Value:0.0}h"
+                : "--";
+            sb.AppendLine(
+                CultureInfo.InvariantCulture,
+                $"- Flow Efficiency: {effText} · 85th-percentile Cycle Time SLE: {sleText}"
+            );
+        }
+
+        if (analytics.AgingWip is { Count: > 0 })
+        {
+            var overSle = analytics.AgingWip.Where(a => a.ExceedsSle).Take(5).ToList();
+            if (overSle.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("## Aging WIP Exceeding 85th SLE");
+                foreach (var item in overSle)
+                {
+                    sb.AppendLine(
+                        CultureInfo.InvariantCulture,
+                        $"- [{item.CardKey}] {item.Title} ({item.ColumnTitle}): {item.AgeInActiveHours:0.0}h active"
+                    );
+                }
+            }
+        }
 
         sb.AppendLine();
         sb.AppendLine("## Columns & WIP Compliance");
@@ -120,11 +150,18 @@ public static class SlidePromptFormatter
                 {
                     flags.Add("UNPRIORITIZED");
                 }
+                if (c.IsFlagged)
+                {
+                    flags.Add("FLAGGED");
+                }
+                var typeSegment = !string.IsNullOrWhiteSpace(c.WorkItemTypeName)
+                    ? $"Type: {c.WorkItemTypeName}, "
+                    : string.Empty;
                 var ptsText = c.StoryPoints.HasValue ? $"{c.StoryPoints.Value:0.##}pts" : "no-pts";
                 var flagText = flags.Count > 0 ? $" [{string.Join(", ", flags)}]" : string.Empty;
                 sb.AppendLine(
                     CultureInfo.InvariantCulture,
-                    $"- [{c.CardKey}] {c.Title} (Id: {c.Id}, Col: {colTitle}, Priority: {c.Priority}, {ptsText}){flagText}"
+                    $"- [{c.CardKey}] {c.Title} (Id: {c.Id}, {typeSegment}Col: {colTitle}, Priority: {c.Priority}, {ptsText}){flagText}"
                 );
             }
         }

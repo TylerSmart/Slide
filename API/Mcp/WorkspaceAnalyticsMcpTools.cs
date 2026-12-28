@@ -33,14 +33,25 @@ public sealed class WorkspaceAnalyticsMcpTools(
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await workspaceQueryService.SearchAsync(
+        {
+            if (boardId is Guid bid && bid != Guid.Empty)
+            {
+                McpAuthorizationGuard.RequireBoardAllowed(userContext, bid);
+            }
+
+            var result = await workspaceQueryService.SearchAsync(
                 CurrentUserId,
                 query,
                 boardId,
                 limit,
                 cancellationToken
-            )
-        );
+            );
+
+            return new GlobalSearchResultDto(
+                McpAuthorizationGuard.FilterAllowedBoards(userContext, result.Boards, b => b.Id),
+                McpAuthorizationGuard.FilterAllowedBoards(userContext, result.Cards, c => c.BoardId)
+            );
+        });
 
     [McpServerTool(
         Name = "get_my_focus",
@@ -50,7 +61,7 @@ public sealed class WorkspaceAnalyticsMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Fetch the user's cross-board My Focus workbench grouped into Overdue, Due Today, Upcoming, and In Progress cards, plus any active timer."
+        "Fetch the user's cross-board My Focus workbench grouped into Today's Plan, Overdue, Due Today, Upcoming, In Progress, and Backlog cards, plus any active timer."
     )]
     public Task<CallToolResult> GetMyFocusAsync(
         [Description("Client timezone offset from UTC in minutes (default 0)")]
@@ -58,12 +69,69 @@ public sealed class WorkspaceAnalyticsMcpTools(
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await workspaceQueryService.GetMyFocusAsync(
+        {
+            var focus = await workspaceQueryService.GetMyFocusAsync(
                 CurrentUserId,
                 timezoneOffsetMinutes,
                 cancellationToken
-            )
-        );
+            );
+
+            var allowed = userContext.AllowedBoardIds;
+            if (allowed is null || allowed.Count == 0)
+            {
+                return focus;
+            }
+
+            var timer =
+                focus.ActiveTimer is not null && allowed.Contains(focus.ActiveTimer.BoardId)
+                    ? focus.ActiveTimer
+                    : null;
+
+            return new MyFocusResponseDto(
+                McpAuthorizationGuard.FilterAllowedBoards(
+                    userContext,
+                    focus.Overdue,
+                    c => c.BoardId
+                ),
+                McpAuthorizationGuard.FilterAllowedBoards(
+                    userContext,
+                    focus.DueToday,
+                    c => c.BoardId
+                ),
+                McpAuthorizationGuard.FilterAllowedBoards(
+                    userContext,
+                    focus.Upcoming,
+                    c => c.BoardId
+                ),
+                McpAuthorizationGuard.FilterAllowedBoards(
+                    userContext,
+                    focus.InProgressAndOther,
+                    c => c.BoardId
+                ),
+                timer,
+                focus.TodayPlan is null
+                    ? null
+                    : McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.TodayPlan,
+                        c => c.BoardId
+                    ),
+                focus.InProgress is null
+                    ? null
+                    : McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.InProgress,
+                        c => c.BoardId
+                    ),
+                focus.Backlog is null
+                    ? null
+                    : McpAuthorizationGuard.FilterAllowedBoards(
+                        userContext,
+                        focus.Backlog,
+                        c => c.BoardId
+                    )
+            );
+        });
 
     [McpServerTool(
         Name = "get_board_analytics",
@@ -73,19 +141,37 @@ public sealed class WorkspaceAnalyticsMcpTools(
         OpenWorld = false
     )]
     [Description(
-        "Compute flow analytics for a board: cycle time, lead time, weekly throughput, CFD points, and column WIP distribution."
+        "Compute flow analytics for a board: cycle time, lead time, flow efficiency, 85th SLE, aging WIP, epic burnup, weekly throughput, CFD points, and column WIP distribution."
     )]
     public Task<CallToolResult> GetBoardAnalyticsAsync(
         [Description("Board unique ID (Guid)")] Guid boardId,
         [Description("Lookback window in days: e.g. 7, 30, 90 (default 30)")] int windowDays = 30,
+        [Description("Optional sub-board ID filter (Guid)")] Guid? projectBoardId = null,
+        [Description("Optional work item type ID filter (Guid)")] Guid? workItemTypeId = null,
+        [Description("Optional assignee user ID filter (Guid)")] Guid? assigneeId = null,
+        [Description("Optional label ID filter (Guid)")] Guid? labelId = null,
+        [Description("Exclude Saturday/Sunday hours from dwell/cycle/lead times")]
+            bool excludeWeekends = false,
+        [Description("Subtract historical pre-window Done counts from CFD")]
+            bool windowRelativeCfd = false,
         CancellationToken cancellationToken = default
     ) =>
         McpToolResultHelper.ExecuteAsync(async () =>
-            await analyticsService.GetBoardAnalyticsAsync(
+        {
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
+            return await analyticsService.GetBoardAnalyticsAsync(
                 CurrentUserId,
                 boardId,
-                windowDays,
+                new BoardAnalyticsQuery(
+                    WindowDays: windowDays,
+                    ProjectBoardId: projectBoardId,
+                    WorkItemTypeId: workItemTypeId,
+                    AssigneeId: assigneeId,
+                    LabelId: labelId,
+                    ExcludeWeekends: excludeWeekends,
+                    WindowRelativeCfd: windowRelativeCfd
+                ),
                 cancellationToken
-            )
-        );
+            );
+        });
 }

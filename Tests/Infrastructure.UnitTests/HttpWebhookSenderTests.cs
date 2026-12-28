@@ -6,6 +6,7 @@ using App.Core.Automations;
 using App.Core.Email;
 using App.Infrastructure.Email;
 using App.Infrastructure.Webhooks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -95,6 +96,124 @@ public sealed class HttpWebhookSenderTests
         Assert.IsFalse(sender.IsConfigured);
         var sent = await sender.SendAsync("user@example.com", "Digest", "<p>Hi</p>", "Hi");
         Assert.IsFalse(sent);
+    }
+
+    [TestMethod]
+    public async Task SendAsync_SlackMattermostNtfyGotify_FormatsPayloadsAndHeadersCorrectly()
+    {
+        var handler = new CaptureHttpHandler(HttpStatusCode.OK);
+        using var httpClient = new HttpClient(handler);
+        var sender = new HttpWebhookSender(httpClient, NullLogger<HttpWebhookSender>.Instance);
+        var payload = new WebhookDispatchPayload(
+            Guid.NewGuid(),
+            "Core Board",
+            "CardFlagged",
+            "Flagged SLD-9",
+            DateTimeOffset.UtcNow
+        );
+
+        var slackResult = await sender.SendAsync(
+            "https://hooks.slack.com/services/T/B/X",
+            WebhookFormat.Slack,
+            null,
+            payload
+        );
+        Assert.IsTrue(slackResult.Success);
+        using (var doc = JsonDocument.Parse(handler.LastBody))
+        {
+            Assert.Contains("Core Board", doc.RootElement.GetProperty("text").GetString()!);
+            Assert.AreEqual(1, doc.RootElement.GetProperty("blocks").GetArrayLength());
+        }
+
+        var mmResult = await sender.SendAsync(
+            "https://mattermost.example.com/hooks/abc",
+            WebhookFormat.Mattermost,
+            null,
+            payload
+        );
+        Assert.IsTrue(mmResult.Success);
+        using (var doc = JsonDocument.Parse(handler.LastBody))
+        {
+            Assert.AreEqual("Slide", doc.RootElement.GetProperty("username").GetString());
+            Assert.Contains("Flagged SLD-9", doc.RootElement.GetProperty("text").GetString()!);
+        }
+
+        var ntfyResult = await sender.SendAsync(
+            "https://ntfy.example.com/slide",
+            WebhookFormat.Ntfy,
+            "tk_ntfy_123",
+            payload
+        );
+        Assert.IsTrue(ntfyResult.Success);
+        Assert.AreEqual("Flagged SLD-9", handler.LastBody);
+        Assert.AreEqual("[Core Board] CardFlagged", handler.LastHeaders["Title"]);
+        Assert.AreEqual("Bearer tk_ntfy_123", handler.LastHeaders["Authorization"]);
+
+        var gotifyResult = await sender.SendAsync(
+            "https://gotify.example.com/message",
+            WebhookFormat.Gotify,
+            "app_gotify_tok",
+            payload
+        );
+        Assert.IsTrue(gotifyResult.Success);
+        Assert.AreEqual("app_gotify_tok", handler.LastHeaders["X-Gotify-Key"]);
+        using (var doc = JsonDocument.Parse(handler.LastBody))
+        {
+            Assert.AreEqual(
+                "[Core Board] CardFlagged",
+                doc.RootElement.GetProperty("title").GetString()
+            );
+            Assert.AreEqual("Flagged SLD-9", doc.RootElement.GetProperty("message").GetString());
+        }
+    }
+
+    [TestMethod]
+    public async Task SendAsync_SsrfGuard_BlocksPrivateLoopbackAndMetadataUrlsUnlessAllowed()
+    {
+        var handler = new CaptureHttpHandler(HttpStatusCode.OK);
+        using var httpClient = new HttpClient(handler);
+        var sender = new HttpWebhookSender(httpClient, NullLogger<HttpWebhookSender>.Instance);
+        var payload = new WebhookDispatchPayload(
+            Guid.NewGuid(),
+            "Security Board",
+            "CardCreated",
+            "Created SEC-1",
+            DateTimeOffset.UtcNow
+        );
+
+        foreach (
+            var blockedUrl in new[]
+            {
+                "http://localhost:8080/hook",
+                "http://127.0.0.1/hook",
+                "http://169.254.169.254/latest/meta-data",
+                "http://10.0.0.1/internal",
+            }
+        )
+        {
+            var res = await sender.SendAsync(blockedUrl, WebhookFormat.GenericJson, null, payload);
+            Assert.IsFalse(res.Success, $"Expected SSRF block for {blockedUrl}");
+            Assert.AreEqual(0, res.StatusCode);
+            Assert.IsNotNull(res.Error);
+        }
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?> { ["Webhooks:AllowPrivateUrls"] = "true" }
+            )
+            .Build();
+        var permissiveSender = new HttpWebhookSender(
+            httpClient,
+            NullLogger<HttpWebhookSender>.Instance,
+            config
+        );
+        var ok = await permissiveSender.SendAsync(
+            "http://127.0.0.1/hook",
+            WebhookFormat.GenericJson,
+            null,
+            payload
+        );
+        Assert.IsTrue(ok.Success);
     }
 
     private sealed class CaptureHttpHandler(HttpStatusCode statusCode) : HttpMessageHandler

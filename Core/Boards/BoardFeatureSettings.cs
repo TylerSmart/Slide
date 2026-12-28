@@ -29,7 +29,11 @@ public sealed record BoardFeatureSettingsDto(
     string? DefaultCardSortDirection = null,
     string? DefaultViewMode = null,
     int? DoneCardRetentionDays = BoardFeatureSettingsDto.DefaultDoneCardRetentionDays,
-    bool IncludeUnassignedInFocus = false
+    bool IncludeUnassignedInFocus = false,
+    bool AutoStopTimersOnDone = true,
+    bool StrictHierarchyLevels = false,
+    bool WarnOnCompleteBlocked = true,
+    bool TimelineView = true
 )
 {
     public const int DefaultInitialColumnCardLimit = 15;
@@ -174,7 +178,11 @@ public sealed record BoardFeatureSettingsDto(
             DefaultCardSortDirection: null,
             DefaultViewMode: null,
             DoneCardRetentionDays: DefaultDoneCardRetentionDays,
-            IncludeUnassignedInFocus: true
+            IncludeUnassignedInFocus: true,
+            AutoStopTimersOnDone: true,
+            StrictHierarchyLevels: false,
+            WarnOnCompleteBlocked: true,
+            TimelineView: false
         );
 }
 

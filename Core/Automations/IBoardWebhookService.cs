@@ -44,4 +44,50 @@ public interface IBoardWebhookService
         object? data = null,
         CancellationToken cancellationToken = default
     );
+
+    Task<IReadOnlyList<BoardWebhookDeliveryDto>> ListDeliveriesAsync(
+        Guid userId,
+        Guid boardId,
+        int limit = 50,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<BoardWebhookDeliveryDto> ReplayDeliveryAsync(
+        Guid userId,
+        Guid boardId,
+        Guid deliveryId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<int> ProcessPendingDeliveriesAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<IReadOnlyList<BoardInboundWebhookDto>> ListInboundWebhooksAsync(
+        Guid userId,
+        Guid boardId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CreatedBoardInboundWebhookDto> CreateInboundWebhookAsync(
+        Guid userId,
+        Guid boardId,
+        CreateBoardInboundWebhookRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task DeleteInboundWebhookAsync(
+        Guid userId,
+        Guid boardId,
+        Guid inboundWebhookId,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<InboundWebhookResultDto> ReceiveInboundWebhookAsync(
+        string token,
+        string rawBody,
+        IReadOnlyDictionary<string, string> headers,
+        CancellationToken cancellationToken = default
+    );
 }

@@ -32,6 +32,7 @@ public sealed class SlideMcpPrompts(
     ) =>
         McpToolResultHelper.ExecuteProtocolAsync<IEnumerable<PromptMessage>>(async () =>
         {
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
             var board = await boardService.GetBoardAsync(
                 CurrentUserId,
                 boardId,
@@ -78,6 +79,7 @@ public sealed class SlideMcpPrompts(
             BoardFlowAnalyticsDto? scopedAnalytics = null;
             if (boardId is Guid targetBoardId && targetBoardId != Guid.Empty)
             {
+                McpAuthorizationGuard.RequireBoardAllowed(userContext, targetBoardId);
                 scopedBoard = await boardService.GetBoardAsync(
                     CurrentUserId,
                     targetBoardId,
@@ -125,6 +127,8 @@ public sealed class SlideMcpPrompts(
                     "Invalid card identifier"
                 );
             }
+
+            McpAuthorizationGuard.RequireBoardAllowed(userContext, boardId);
 
             var board = await boardService.GetBoardAsync(
                 CurrentUserId,

@@ -12,4 +12,9 @@ public interface IAutomationRuleEngine
         DateTimeOffset? nowOverride = null,
         CancellationToken cancellationToken = default
     );
+
+    Task<int> ProcessStaleAndOverdueAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    );
 }

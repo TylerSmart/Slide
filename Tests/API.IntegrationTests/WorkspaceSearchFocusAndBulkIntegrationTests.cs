@@ -700,8 +700,8 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
 
         CollectionAssert.AreEquivalent(new[] { unassignedCard.Id, ownerCard.Id }, ownerIdsAfter);
         CollectionAssert.AreEquivalent(new[] { unassignedCard.Id, collabCard.Id }, collabIdsAfter);
-        Assert.IsFalse(ownerIdsAfter.Contains(doneUnassignedCard.Id));
-        Assert.IsFalse(collabIdsAfter.Contains(doneUnassignedCard.Id));
+        Assert.DoesNotContain(doneUnassignedCard.Id, ownerIdsAfter);
+        Assert.DoesNotContain(doneUnassignedCard.Id, collabIdsAfter);
         Assert.IsTrue(ownerHubAfter.FocusCards.Any(c => c.CardId == unassignedCard.Id));
         Assert.IsTrue(collabHubAfter.FocusCards.Any(c => c.CardId == unassignedCard.Id));
         Assert.IsFalse(ownerHubAfter.FocusCards.Any(c => c.CardId == collabCard.Id));
@@ -952,6 +952,169 @@ public sealed class WorkspaceSearchFocusAndBulkIntegrationTests
         );
         Assert.AreEqual(RecurrenceMonthlyOrdinal.First, reloadedCard.RecurrenceMonthlyOrdinal);
         Assert.AreEqual(RecurrenceMonthlyDayType.Sunday, reloadedCard.RecurrenceMonthlyDayType);
+    }
+
+    [TestMethod]
+    public async Task MyFocus_TodayPlanPinsReorderUnpinAndSeparateBuckets_Work()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "focusplan@example.com", "focusplan");
+        await RegisterAndAuthenticateAsync(
+            _viewerClient,
+            "focusstranger@example.com",
+            "focusstranger"
+        );
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Focus Plan Board", KeyPrefix: "FPL")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardResp.StatusCode);
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var activeCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        var backlogCard = await CreateCardAsync(
+            board.Id,
+            backlogCol.Id,
+            "Unscheduled Backlog Item"
+        );
+        var activeCard = await CreateCardAsync(board.Id, activeCol.Id, "Active Execution Item");
+
+        // Initial /focus splits InProgress vs Backlog
+        var initialFocus = await _ownerClient.GetFromJsonAsync<MyFocusResponseDto>(
+            "/api/focus?tzOffsetMinutes=0"
+        );
+        Assert.IsNotNull(initialFocus);
+        Assert.IsNotNull(initialFocus.TodayPlan);
+        Assert.IsEmpty(initialFocus.TodayPlan);
+        Assert.IsTrue(initialFocus.InProgress!.Any(c => c.CardId == activeCard.Id));
+        Assert.IsFalse(initialFocus.InProgress!.Any(c => c.CardId == backlogCard.Id));
+        Assert.IsTrue(initialFocus.Backlog!.Any(c => c.CardId == backlogCard.Id));
+        Assert.IsFalse(initialFocus.Backlog!.Any(c => c.CardId == activeCard.Id));
+
+        // Non-member cannot pin a private board card
+        var strangerResp = await _viewerClient.PostAsJsonAsync(
+            "/api/focus/pins",
+            new PinFocusCardRequest(activeCard.Id, TzOffsetMinutes: 0)
+        );
+        Assert.AreEqual(HttpStatusCode.Forbidden, strangerResp.StatusCode);
+
+        // Owner pins two cards and re-pin is idempotent
+        var pin1Resp = await _ownerClient.PostAsJsonAsync(
+            "/api/focus/pins",
+            new PinFocusCardRequest(backlogCard.Id, TzOffsetMinutes: 0)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, pin1Resp.StatusCode);
+        var pinDupResp = await _ownerClient.PostAsJsonAsync(
+            "/api/focus/pins",
+            new PinFocusCardRequest(backlogCard.Id, TzOffsetMinutes: 0)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, pinDupResp.StatusCode);
+        var pin2Resp = await _ownerClient.PostAsJsonAsync(
+            "/api/focus/pins",
+            new PinFocusCardRequest(activeCard.Id, TzOffsetMinutes: 0)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, pin2Resp.StatusCode);
+        var afterPins = await pin2Resp.Content.ReadFromJsonAsync<MyFocusResponseDto>();
+        Assert.IsNotNull(afterPins?.TodayPlan);
+        Assert.HasCount(2, afterPins.TodayPlan);
+        Assert.AreEqual(backlogCard.Id, afterPins.TodayPlan[0].CardId);
+        Assert.AreEqual(activeCard.Id, afterPins.TodayPlan[1].CardId);
+        Assert.IsTrue(afterPins.TodayPlan.All(c => c.IsPinnedForToday));
+
+        // Reorder reverses the Today's Plan sequence
+        var reorderResp = await _ownerClient.PutAsJsonAsync(
+            "/api/focus/pins/reorder",
+            new ReorderFocusPinsRequest([activeCard.Id, backlogCard.Id], TzOffsetMinutes: 0)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, reorderResp.StatusCode);
+        var reordered = await reorderResp.Content.ReadFromJsonAsync<MyFocusResponseDto>();
+        Assert.IsNotNull(reordered?.TodayPlan);
+        Assert.AreEqual(activeCard.Id, reordered.TodayPlan[0].CardId);
+        Assert.AreEqual(backlogCard.Id, reordered.TodayPlan[1].CardId);
+
+        // Unpin removes one item from TodayPlan cleanly
+        var unpinResp = await _ownerClient.DeleteAsync(
+            $"/api/focus/pins/{backlogCard.Id}?tzOffsetMinutes=0"
+        );
+        Assert.AreEqual(HttpStatusCode.OK, unpinResp.StatusCode);
+        var afterUnpin = await unpinResp.Content.ReadFromJsonAsync<MyFocusResponseDto>();
+        Assert.IsNotNull(afterUnpin?.TodayPlan);
+        Assert.HasCount(1, afterUnpin.TodayPlan);
+        Assert.AreEqual(activeCard.Id, afterUnpin.TodayPlan[0].CardId);
+        Assert.IsFalse(
+            afterUnpin.Backlog!.Single(c => c.CardId == backlogCard.Id).IsPinnedForToday
+        );
+    }
+
+    [TestMethod]
+    public async Task Search_WithFacetsAndPagination_UsesSqlLikeAndReturnsCounts()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "search-facet@example.com", "searchfacet");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Facet Search Board", KeyPrefix: "FSB")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        var c1 = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Urgent gateway timeout one",
+            priority: CardPriority.Urgent
+        );
+        var c2 = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Urgent gateway timeout two",
+            priority: CardPriority.Urgent
+        );
+        var c3 = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Urgent gateway timeout three",
+            priority: CardPriority.Urgent
+        );
+        _ = await CreateCardAsync(
+            board.Id,
+            todoCol.Id,
+            "Low gateway timeout ignored",
+            priority: CardPriority.Low
+        );
+
+        await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{c2.Id}/flag",
+            new SetCardFlagRequest(true, "Blocker")
+        );
+
+        var page1 = await _ownerClient.GetFromJsonAsync<GlobalSearchResultDto>(
+            $"/api/search?q=gateway&boardId={board.Id}&priority=4&skip=0&limit=2"
+        );
+        Assert.IsNotNull(page1);
+        Assert.AreEqual(3, page1.TotalCardCount);
+        Assert.IsTrue(page1.HasMore);
+        Assert.HasCount(2, page1.Cards);
+
+        var page2 = await _ownerClient.GetFromJsonAsync<GlobalSearchResultDto>(
+            $"/api/search?q=gateway&boardId={board.Id}&priority=4&skip=2&limit=2"
+        );
+        Assert.IsNotNull(page2);
+        Assert.AreEqual(3, page2.TotalCardCount);
+        Assert.IsFalse(page2.HasMore);
+        Assert.HasCount(1, page2.Cards);
+
+        var flaggedOnly = await _ownerClient.GetFromJsonAsync<GlobalSearchResultDto>(
+            $"/api/search?boardId={board.Id}&isFlagged=true"
+        );
+        Assert.IsNotNull(flaggedOnly);
+        Assert.AreEqual(1, flaggedOnly.TotalCardCount);
+        Assert.AreEqual(c2.Id, flaggedOnly.Cards.Single().CardId);
     }
 
     private async Task<CardDetailDto> CreateCardAsync(

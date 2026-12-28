@@ -38,6 +38,8 @@ public sealed class Card : IAuditable
 
     public decimal? StoryPoints { get; set; }
 
+    public int? EstimatedMinutes { get; set; }
+
     public string? CoverColor { get; set; }
 
     public string? Resolution { get; set; }

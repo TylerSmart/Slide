@@ -79,6 +79,31 @@ public sealed class CardTimeEntriesController(ITimeTrackingService timeTrackingS
             return Created($"/api/boards/{boardId}/cards/{cardId}/time-entries/{entry.Id}", entry);
         });
 
+    [HttpPut("{entryId:guid}")]
+    [ProducesResponseType(typeof(CardTimeEntryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> UpdateTimeEntry(
+        Guid boardId,
+        Guid cardId,
+        Guid entryId,
+        [FromBody] UpdateTimeEntryRequest request,
+        CancellationToken cancellationToken
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await timeTrackingService.UpdateTimeEntryAsync(
+                    userId,
+                    boardId,
+                    cardId,
+                    entryId,
+                    request,
+                    cancellationToken
+                )
+            )
+        );
+
     [HttpDelete("{entryId:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]

@@ -41,10 +41,54 @@ public sealed class CardsController(ICardService cardService) : KanbanController
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public Task<IActionResult> ListArchivedCards(
         Guid boardId,
-        CancellationToken cancellationToken
+        [FromQuery] int skip = 0,
+        [FromQuery] int? take = null,
+        CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
-            Ok(await cardService.ListArchivedCardsAsync(userId, boardId, cancellationToken))
+        {
+            if (take.HasValue)
+            {
+                var page = await cardService.ListArchivedCardsPageAsync(
+                    userId,
+                    boardId,
+                    skip,
+                    take.Value,
+                    cancellationToken
+                );
+                Response.Headers["X-Total-Count"] = page.TotalCount.ToString();
+                Response.Headers["X-Has-More"] = page.HasMore ? "true" : "false";
+                return Ok(page.Items);
+            }
+
+            var all = await cardService.ListArchivedCardsAsync(userId, boardId, cancellationToken);
+            Response.Headers["X-Total-Count"] = all.Count.ToString();
+            Response.Headers["X-Has-More"] = "false";
+            return Ok(all);
+        });
+
+    [HttpGet("{cardId:guid}/activities")]
+    [ProducesResponseType(typeof(CardActivitiesPageDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ListCardActivities(
+        Guid boardId,
+        Guid cardId,
+        [FromQuery] int skip = 0,
+        [FromQuery] int take = 50,
+        CancellationToken cancellationToken = default
+    ) =>
+        ExecuteAsync(async userId =>
+            Ok(
+                await cardService.ListCardActivitiesPageAsync(
+                    userId,
+                    boardId,
+                    cardId,
+                    skip,
+                    take,
+                    cancellationToken
+                )
+            )
         );
 
     [HttpGet]

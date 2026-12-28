@@ -288,6 +288,108 @@ public sealed class CustomFieldsAndTimeTrackingIntegrationTests
         Assert.AreEqual(HttpStatusCode.NoContent, delResp.StatusCode);
     }
 
+    [TestMethod]
+    public async Task TimeTracking_UpdateEntry_EstimatedMinutes_Summary_And_AutoStopOnDone_Work()
+    {
+        await RegisterAndAuthenticateAsync(_ownerClient, "ttv2@example.com", "ttv2owner");
+
+        var boardResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Time Loop Project", KeyPrefix: "TLP")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage != ColumnStage.Done);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var cardResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(todoCol.Id, Title: "Estimated Work", EstimatedMinutes: 90)
+        );
+        cardResp.EnsureSuccessStatusCode();
+        var card = await cardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(card);
+        Assert.AreEqual(90, card.EstimatedMinutes);
+
+        // Log manual entry and update its duration + note via PUT
+        var manualResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/time-entries/manual",
+            new CreateManualTimeEntryRequest(1800, Note: "Initial pass")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, manualResp.StatusCode);
+        var entry = await manualResp.Content.ReadFromJsonAsync<CardTimeEntryDto>();
+        Assert.IsNotNull(entry);
+
+        var putResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/time-entries/{entry.Id}",
+            new UpdateTimeEntryRequest(
+                DurationSeconds: 2700,
+                Note: "Refined note",
+                UpdateNote: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, putResp.StatusCode);
+        var updatedEntry = await putResp.Content.ReadFromJsonAsync<CardTimeEntryDto>();
+        Assert.IsNotNull(updatedEntry);
+        Assert.AreEqual(2700, updatedEntry.DurationSeconds);
+        Assert.AreEqual("Refined note", updatedEntry.Note);
+
+        // Update EstimatedMinutes on card
+        var updateCardResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}",
+            new UpdateCardRequest(
+                Title: card.Title,
+                DescriptionMarkdown: card.DescriptionMarkdown,
+                Priority: card.Priority,
+                StartDate: card.StartDate,
+                DueDate: card.DueDate,
+                StoryPoints: card.StoryPoints,
+                CoverColor: card.CoverColor,
+                LabelIds: card.LabelIds,
+                AssigneeIds: card.Assignees.Select(a => a.UserId).ToArray(),
+                EstimatedMinutes: 120,
+                UpdateEstimatedMinutes: true
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, updateCardResp.StatusCode);
+        var updatedCard = await updateCardResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(updatedCard);
+        Assert.AreEqual(120, updatedCard.EstimatedMinutes);
+
+        // Board time summary aggregates users, cards, and estimated minutes
+        var summary = await _ownerClient.GetFromJsonAsync<BoardTimeSummaryDto>(
+            $"/api/boards/{board.Id}/time-entries/summary"
+        );
+        Assert.IsNotNull(summary);
+        Assert.IsGreaterThanOrEqualTo(2700, summary.TotalTrackedSeconds);
+        Assert.AreEqual(120, summary.TotalEstimatedMinutes);
+        Assert.IsTrue(summary.ByUser.Any(u => u.Username == "ttv2owner" && u.TotalSeconds == 2700));
+        Assert.IsTrue(summary.TopCards.Any(c => c.CardId == card.Id && c.EstimatedMinutes == 120));
+
+        // Start a timer, then move card to Done -> timer auto-stops when AutoStopTimersOnDone = true
+        var startResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/time-entries/start",
+            new StartTimerRequest("Finalizing")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, startResp.StatusCode);
+
+        var activeBeforeDone = await _ownerClient.GetFromJsonAsync<ActiveTimerDto>(
+            "/api/time-entries/active"
+        );
+        Assert.IsNotNull(activeBeforeDone);
+        Assert.AreEqual(card.Id, activeBeforeDone.CardId);
+
+        var moveDoneResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards/{card.Id}/move",
+            new MoveCardRequest(doneCol.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, moveDoneResp.StatusCode);
+
+        var activeAfterDone = await _ownerClient.GetAsync("/api/time-entries/active");
+        Assert.AreEqual(HttpStatusCode.NoContent, activeAfterDone.StatusCode);
+    }
+
     private async Task<BoardCustomFieldDto> CreateFieldAsync(
         Guid boardId,
         CreateBoardCustomFieldRequest request

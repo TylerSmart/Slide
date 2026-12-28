@@ -67,13 +67,15 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IPersonalAccessTokenService, PersonalAccessTokenService>();
         services.AddScoped<IMcpOAuthService, McpOAuthService>();
         services.AddScoped<IUserInviteService, UserInviteService>();
+        services.AddScoped<IUserDeletionHandler, KanbanUserDeletionHandler>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IPushNotificationService, PushNotificationService>();
         services.TryAddSingleton<IBoardRealtimeNotifier, NullBoardRealtimeNotifier>();
         services.AddScoped<IBoardService, BoardService>();
         services.AddScoped<IProjectWorkflowService, ProjectWorkflowService>();
         services.AddScoped<IBoardSharingService, BoardSharingService>();
-        services.AddScoped<ICardService, CardService>();
+        services.AddScoped<CardService>();
+        services.AddScoped<ICardService>(sp => sp.GetRequiredService<CardService>());
         services.AddScoped<ICardCollaborationService, CardCollaborationService>();
         services.AddScoped<ICustomFieldService, CustomFieldService>();
         services.AddScoped<ITimeTrackingService, TimeTrackingService>();
@@ -94,6 +96,7 @@ public static class DataServiceCollectionExtensions
         services.AddScoped<IBoardAnalyticsService, BoardAnalyticsService>();
         services.AddScoped<IBoardPortabilityService, BoardPortabilityService>();
         services.AddScoped<ICalendarFeedService, CalendarFeedService>();
+        services.AddScoped<App.Core.Maintenance.IHousekeepingService, HousekeepingService>();
 
         if (
             string.Equals(

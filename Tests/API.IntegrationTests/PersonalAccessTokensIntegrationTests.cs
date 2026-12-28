@@ -99,7 +99,7 @@ public sealed class PersonalAccessTokensIntegrationTests
 
         var tokens = await response.Content.ReadFromJsonAsync<List<PersonalAccessTokenDto>>();
         Assert.IsNotNull(tokens);
-        Assert.AreEqual(1, tokens.Count);
+        Assert.HasCount(1, tokens);
         Assert.AreEqual("User B Token", tokens[0].Name);
     }
 
@@ -172,6 +172,34 @@ public sealed class PersonalAccessTokensIntegrationTests
 
         var tokensResponse = await patClient.GetAsync("/api/account/tokens");
         Assert.AreEqual(HttpStatusCode.Unauthorized, tokensResponse.StatusCode);
+    }
+
+    [TestMethod]
+    public async Task CreateToken_WithScopesAndBoardRestriction_PersistsAndRejectsInvalidScope()
+    {
+        await RegisterAndAuthorizeAsync("scoped@example.com", "scopeduser", "Password123!");
+        var boardId = Guid.NewGuid();
+
+        var okResponse = await _client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest(
+                "Scoped Bot",
+                Scopes: "read",
+                AllowedBoardIds: [boardId]
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, okResponse.StatusCode);
+        var created = await okResponse.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>();
+        Assert.IsNotNull(created);
+        Assert.AreEqual("read", created.Token.Scopes);
+        Assert.IsNotNull(created.Token.AllowedBoardIds);
+        CollectionAssert.AreEquivalent(new[] { boardId }, created.Token.AllowedBoardIds.ToList());
+
+        var badResponse = await _client.PostAsJsonAsync(
+            "/api/account/tokens",
+            new CreatePersonalAccessTokenRequest("Bad Bot", Scopes: "read superuser")
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badResponse.StatusCode);
     }
 
     private async Task<AuthResponse> RegisterAndAuthorizeAsync(

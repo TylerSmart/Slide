@@ -132,8 +132,11 @@ public sealed record BoardDetailDto(
     BoardFeatureSettingsDto? FeatureSettings = null,
     IReadOnlyDictionary<Guid, int>? ColumnCardCounts = null,
     IReadOnlyDictionary<Guid, int>? HiddenDoneColumnCardCounts = null,
-    string? TimeZoneId = null
+    string? TimeZoneId = null,
+    IReadOnlyList<BoardDependencyEdgeDto>? DependencyEdges = null
 );
+
+public sealed record BoardDependencyEdgeDto(Guid LinkId, Guid SourceCardId, Guid TargetCardId);
 
 public sealed record FocusCardPreviewDto(
     Guid CardId,

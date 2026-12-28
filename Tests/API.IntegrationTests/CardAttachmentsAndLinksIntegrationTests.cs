@@ -6,6 +6,7 @@ using System.Text;
 using App.Core.Authentication;
 using App.Core.Boards;
 using App.Core.Cards;
+using App.Core.Notifications;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace App.API.IntegrationTests;
@@ -244,7 +245,154 @@ public sealed class CardAttachmentsAndLinksIntegrationTests
         Assert.AreEqual(HttpStatusCode.NoContent, delLink.StatusCode);
     }
 
-    private static async Task RegisterAndAuthenticateAsync(
+    [TestMethod]
+    public async Task CrossBoardLinks_ViewerAccessRedaction_ParentOfReconciliation_AndCardUnblockedNotifications_Work()
+    {
+        await RegisterAndAuthenticateAsync(_client, "xbowner@example.com", "xbowner");
+        var memberAuth = await RegisterAndAuthenticateAsync(
+            _outsiderClient,
+            "xbmember@example.com",
+            "xbmember"
+        );
+
+        var boardAResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(Title: "Shared Frontend", KeyPrefix: "FE")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardAResp.StatusCode);
+        var boardA = await boardAResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(boardA);
+
+        var boardBResp = await _client.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(Title: "Secret Platform", KeyPrefix: "SEC")
+        );
+        Assert.AreEqual(HttpStatusCode.Created, boardBResp.StatusCode);
+        var boardB = await boardBResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(boardB);
+
+        // Add xbmember to Board A as Editor, but NOT to Board B
+        var addMemberResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardA.Id}/sharing/members",
+            new AddBoardMemberRequest("xbmember", BoardRole.Editor)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, addMemberResp.StatusCode);
+
+        var aBacklog = boardA.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var bBacklog = boardB.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var bDone = boardB.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var aParent = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{boardA.Id}/cards",
+                new CreateCardRequest(aBacklog.Id, Title: "Parent Epic")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var aChild = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{boardA.Id}/cards",
+                new CreateCardRequest(
+                    aBacklog.Id,
+                    Title: "UI Consumer",
+                    AssigneeIds: [memberAuth.Id]
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var bBlocker = await (
+            await _client.PostAsJsonAsync(
+                $"/api/boards/{boardB.Id}/cards",
+                new CreateCardRequest(bBacklog.Id, Title: "Secret API Migration")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(aParent);
+        Assert.IsNotNull(aChild);
+        Assert.IsNotNull(bBlocker);
+
+        // Non-member cannot link across to private Board B
+        var forbiddenCrossResp = await _outsiderClient.PostAsJsonAsync(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}/links",
+            new CreateCardLinkRequest(bBlocker.Id, CardLinkDirection.BlockedBy)
+        );
+        Assert.AreEqual(HttpStatusCode.Forbidden, forbiddenCrossResp.StatusCode);
+
+        // Cross-board ParentOf is disallowed
+        var badCrossParent = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardA.Id}/cards/{aParent.Id}/links",
+            new CreateCardLinkRequest(bBlocker.Id, CardLinkDirection.ParentOf)
+        );
+        Assert.AreEqual(HttpStatusCode.BadRequest, badCrossParent.StatusCode);
+
+        // Owner creates cross-board Blocks link: bBlocker -> aChild
+        var crossBlockResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}/links",
+            new CreateCardLinkRequest(bBlocker.Id, CardLinkDirection.BlockedBy)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, crossBlockResp.StatusCode);
+        var crossLink = await crossBlockResp.Content.ReadFromJsonAsync<CardLinkViewDto>();
+        Assert.IsNotNull(crossLink);
+        Assert.AreEqual(boardB.Id, crossLink.OtherBoardId);
+        Assert.AreEqual("Secret Platform", crossLink.OtherBoardTitle);
+        Assert.IsFalse(crossLink.IsRestricted);
+
+        // Owner sees unredacted target details; Board A collaborator without Board B access sees RESTRICTED
+        var ownerChildView = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}"
+        );
+        Assert.IsNotNull(ownerChildView);
+        Assert.IsTrue(ownerChildView.IsBlocked);
+        Assert.AreEqual(bBlocker.CardKey, ownerChildView.Links[0].OtherCardKey);
+        Assert.IsFalse(ownerChildView.Links[0].IsRestricted);
+
+        var memberChildView = await _outsiderClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}"
+        );
+        Assert.IsNotNull(memberChildView);
+        Assert.IsTrue(memberChildView.IsBlocked);
+        Assert.AreEqual("RESTRICTED", memberChildView.Links[0].OtherCardKey);
+        Assert.IsNull(memberChildView.Links[0].OtherBoardId);
+        Assert.IsTrue(memberChildView.Links[0].IsRestricted);
+
+        // Completing the sole blocker on Board B fires NotificationType.CardUnblocked to aChild assignee
+        var completeBlocker = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardB.Id}/cards/{bBlocker.Id}/move",
+            new MoveCardRequest(bDone.Id)
+        );
+        Assert.AreEqual(HttpStatusCode.OK, completeBlocker.StatusCode);
+
+        var feed = await _outsiderClient.GetFromJsonAsync<NotificationFeedDto>(
+            "/api/notifications?unreadOnly=true"
+        );
+        Assert.IsNotNull(feed);
+        Assert.IsTrue(
+            feed.Items.Any(n => n.Type == NotificationType.CardUnblocked && n.CardId == aChild.Id)
+        );
+
+        // Same-board ParentOf link sets Card.ParentCardId, and DeleteLinkAsync clears it
+        var parentLinkResp = await _client.PostAsJsonAsync(
+            $"/api/boards/{boardA.Id}/cards/{aParent.Id}/links",
+            new CreateCardLinkRequest(aChild.Id, CardLinkDirection.ParentOf)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, parentLinkResp.StatusCode);
+        var createdParentLink = await parentLinkResp.Content.ReadFromJsonAsync<CardLinkViewDto>();
+        Assert.IsNotNull(createdParentLink);
+
+        var syncedChild = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}"
+        );
+        Assert.AreEqual(aParent.Id, syncedChild?.ParentCardId);
+
+        var delParentLink = await _client.DeleteAsync(
+            $"/api/boards/{boardA.Id}/cards/{aParent.Id}/links/{createdParentLink.Id}"
+        );
+        Assert.AreEqual(HttpStatusCode.NoContent, delParentLink.StatusCode);
+
+        var clearedChild = await _client.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{boardA.Id}/cards/{aChild.Id}"
+        );
+        Assert.IsNull(clearedChild?.ParentCardId);
+    }
+
+    private static async Task<AuthResponse> RegisterAndAuthenticateAsync(
         HttpClient client,
         string email,
         string username
@@ -261,6 +409,7 @@ public sealed class CardAttachmentsAndLinksIntegrationTests
             "Bearer",
             auth.Token
         );
+        return auth;
     }
 
     private static byte[] CreateBmpBytes(int width, int height)

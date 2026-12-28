@@ -1,3 +1,4 @@
+using App.Core.Boards;
 using App.Core.Workspace;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,17 +19,47 @@ public sealed class SearchController(IWorkspaceQueryService workspaceQueryServic
         [FromQuery] string? q = null,
         [FromQuery] Guid? boardId = null,
         [FromQuery] int limit = 30,
+        [FromQuery] int skip = 0,
+        [FromQuery] CardPriority? priority = null,
+        [FromQuery] Guid? assigneeId = null,
+        [FromQuery] Guid? labelId = null,
+        [FromQuery] ColumnStage? stage = null,
+        [FromQuery] bool? isOverdue = null,
+        [FromQuery] bool? isFlagged = null,
+        [FromQuery] Guid? workItemTypeId = null,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
-            Ok(
+        {
+            var hasFacets =
+                priority.HasValue
+                || assigneeId.HasValue
+                || labelId.HasValue
+                || stage.HasValue
+                || isOverdue.HasValue
+                || isFlagged.HasValue
+                || workItemTypeId.HasValue;
+            var filter = hasFacets
+                ? new SearchCardsFilter(
+                    priority,
+                    assigneeId,
+                    labelId,
+                    stage,
+                    isOverdue,
+                    isFlagged,
+                    workItemTypeId
+                )
+                : null;
+            return Ok(
                 await workspaceQueryService.SearchAsync(
                     userId,
                     q,
                     boardId,
+                    filter,
+                    skip,
                     limit,
                     cancellationToken
                 )
-            )
-        );
+            );
+        });
 }

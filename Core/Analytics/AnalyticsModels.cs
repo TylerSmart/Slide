@@ -23,7 +23,26 @@ public sealed record AnalyticsCardInput(
     DateTimeOffset? CompletedAt,
     bool IsArchived,
     DateTimeOffset? ArchivedAt,
-    bool IsBlocked
+    bool IsBlocked,
+    string CardKey = "",
+    string Title = "",
+    string? Resolution = null,
+    DateTimeOffset? ColumnEnteredAt = null,
+    Guid? WorkItemTypeId = null,
+    Guid? ParentCardId = null,
+    IReadOnlyList<Guid>? AssigneeIds = null,
+    IReadOnlyList<Guid>? LabelIds = null,
+    bool IsFlagged = false
+);
+
+public sealed record BoardAnalyticsQuery(
+    int WindowDays = 30,
+    Guid? ProjectBoardId = null,
+    Guid? WorkItemTypeId = null,
+    Guid? AssigneeId = null,
+    Guid? LabelId = null,
+    bool ExcludeWeekends = false,
+    bool WindowRelativeCfd = false
 );
 
 public sealed record AnalyticsTransitionInput(
@@ -61,6 +80,31 @@ public sealed record CfdPointDto(
     decimal DonePoints
 );
 
+public sealed record AgingWipItemDto(
+    Guid CardId,
+    string CardKey,
+    string Title,
+    Guid ColumnId,
+    string ColumnTitle,
+    double AgeInActiveHours,
+    double AgeInCurrentColumnHours,
+    double? Sle85Hours,
+    bool ExceedsSle,
+    bool IsBlocked,
+    bool IsFlagged
+);
+
+public sealed record EpicBurnupItemDto(
+    Guid EpicCardId,
+    string CardKey,
+    string Title,
+    int TotalChildCards,
+    int CompletedChildCards,
+    decimal TotalStoryPoints,
+    decimal CompletedStoryPoints,
+    int CompletionPercent
+);
+
 public sealed record BoardFlowAnalyticsDto(
     Guid BoardId,
     int WindowDays,
@@ -76,5 +120,13 @@ public sealed record BoardFlowAnalyticsDto(
     double? MedianLeadTimeHours,
     IReadOnlyList<ColumnDistributionDto> ColumnDistribution,
     IReadOnlyList<WeeklyThroughputPointDto> WeeklyThroughput,
-    IReadOnlyList<CfdPointDto> CumulativeFlow
+    IReadOnlyList<CfdPointDto> CumulativeFlow,
+    double? CycleTimeSle85Hours = null,
+    double? FlowEfficiencyPercent = null,
+    int ExcludedNonDeliveryCount = 0,
+    bool ExcludeWeekends = false,
+    bool WindowRelativeCfd = false,
+    string? TimeZoneId = null,
+    IReadOnlyList<AgingWipItemDto>? AgingWip = null,
+    IReadOnlyList<EpicBurnupItemDto>? EpicBurnup = null
 );

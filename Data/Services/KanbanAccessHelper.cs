@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,6 +11,7 @@ using App.Core.Realtime;
 using App.Core.Templates;
 using App.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace App.Data.Services;
 
@@ -298,7 +301,366 @@ internal static partial class KanbanAccessHelper
         return (activeBlockers > 0, activeBlockers);
     }
 
-    public static IReadOnlyList<CardLinkViewDto> MapCardLinks(Card card)
+    public static async Task<HashSet<Guid>> LoadAccessibleBoardIdsAsync(
+        AppDbContext dbContext,
+        Guid userId,
+        CancellationToken cancellationToken = default
+    ) =>
+        (
+            await dbContext
+                .BoardMembers.AsNoTracking()
+                .Where(m => m.UserId == userId)
+                .Select(m => m.BoardId)
+                .ToListAsync(cancellationToken)
+        ).ToHashSet();
+
+    internal sealed record ChildCardRollup(
+        int TotalCount,
+        int CompletedCount,
+        decimal TotalStoryPoints,
+        decimal CompletedStoryPoints
+    );
+
+    public static async Task<Dictionary<Guid, ChildCardRollup>> ComputeChildRollupsAsync(
+        AppDbContext dbContext,
+        IReadOnlyCollection<Guid> parentCardIds,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var distinctIds = parentCardIds.Distinct().ToList();
+        if (distinctIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c =>
+                c.ParentCardId.HasValue
+                && distinctIds.Contains(c.ParentCardId.Value)
+                && !c.IsArchived
+            )
+            .GroupBy(c => new
+            {
+                ParentId = c.ParentCardId!.Value,
+                IsDone = c.Column.Stage == ColumnStage.Done,
+            })
+            .Select(g => new
+            {
+                g.Key.ParentId,
+                g.Key.IsDone,
+                Count = g.Count(),
+                Points = g.Sum(c => c.StoryPoints ?? 0m),
+            })
+            .ToListAsync(cancellationToken);
+
+        var result = new Dictionary<Guid, ChildCardRollup>();
+        foreach (var group in rows.GroupBy(r => r.ParentId))
+        {
+            var totalCount = group.Sum(r => r.Count);
+            var doneCount = group.Where(r => r.IsDone).Sum(r => r.Count);
+            var totalPoints = group.Sum(r => r.Points);
+            var donePoints = group.Where(r => r.IsDone).Sum(r => r.Points);
+            result[group.Key] = new ChildCardRollup(totalCount, doneCount, totalPoints, donePoints);
+        }
+
+        return result;
+    }
+
+    public static async Task<string?> ValidateParentAssignmentAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        IReadOnlyCollection<Guid> childCardIds,
+        Guid? parentCardId,
+        IReadOnlyCollection<Guid?> childWorkItemTypeIds,
+        BoardFeatureSettingsDto features,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!parentCardId.HasValue)
+        {
+            return null;
+        }
+
+        var childSet = childCardIds.ToHashSet();
+        if (childSet.Contains(parentCardId.Value))
+        {
+            throw new DomainValidationException(
+                "A work item cannot be its own parent.",
+                "Invalid parent card"
+            );
+        }
+
+        var boardCards = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived)
+            .Select(c => new
+            {
+                c.Id,
+                c.ParentCardId,
+                c.CardKey,
+                c.WorkItemTypeId,
+            })
+            .ToDictionaryAsync(c => c.Id, cancellationToken);
+
+        if (!boardCards.TryGetValue(parentCardId.Value, out var parentInfo))
+        {
+            throw new DomainValidationException(
+                $"Parent card '{parentCardId.Value}' was not found on this project.",
+                "Invalid parent card"
+            );
+        }
+
+        if (features.StrictHierarchyLevels)
+        {
+            var workTypes = await dbContext
+                .WorkItemTypes.AsNoTracking()
+                .Where(t => t.BoardId == boardId)
+                .Select(t => new
+                {
+                    t.Id,
+                    t.Name,
+                    t.HierarchyLevel,
+                })
+                .ToDictionaryAsync(t => t.Id, cancellationToken);
+
+            var parentLevel =
+                parentInfo.WorkItemTypeId.HasValue
+                && workTypes.TryGetValue(parentInfo.WorkItemTypeId.Value, out var parentType)
+                    ? parentType.HierarchyLevel
+                    : 0;
+
+            foreach (var childTypeId in childWorkItemTypeIds)
+            {
+                var childLevel = 0;
+                var childName = "Work item";
+                if (childTypeId.HasValue && workTypes.TryGetValue(childTypeId.Value, out var ct))
+                {
+                    childLevel = ct.HierarchyLevel;
+                    childName = ct.Name;
+                }
+
+                if (parentLevel <= childLevel)
+                {
+                    throw new DomainValidationException(
+                        $"Strict hierarchy rules require a higher-level parent for '{childName}' (cannot nest under '{parentInfo.CardKey}').",
+                        "Hierarchy level violation"
+                    );
+                }
+            }
+        }
+
+        var visited = new HashSet<Guid> { parentCardId.Value };
+        var cursor = parentInfo.ParentCardId;
+        while (cursor.HasValue && boardCards.TryGetValue(cursor.Value, out var nextInfo))
+        {
+            if (childSet.Contains(cursor.Value))
+            {
+                throw new DomainValidationException(
+                    "Cannot set a circular parent work item hierarchy.",
+                    "Invalid parent card"
+                );
+            }
+
+            if (!visited.Add(cursor.Value))
+            {
+                break;
+            }
+
+            cursor = nextInfo.ParentCardId;
+        }
+
+        return parentInfo.CardKey;
+    }
+
+    public static async Task ValidateStrictTypeHierarchyForChildrenAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        Guid cardId,
+        Guid newWorkItemTypeId,
+        BoardFeatureSettingsDto features,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!features.StrictHierarchyLevels)
+        {
+            return;
+        }
+
+        var workTypes = await dbContext
+            .WorkItemTypes.AsNoTracking()
+            .Where(t => t.BoardId == boardId)
+            .Select(t => new
+            {
+                t.Id,
+                t.Name,
+                t.HierarchyLevel,
+            })
+            .ToDictionaryAsync(t => t.Id, cancellationToken);
+
+        var newLevel = workTypes.TryGetValue(newWorkItemTypeId, out var newType)
+            ? newType.HierarchyLevel
+            : 0;
+        var newName = newType?.Name ?? "Work item";
+
+        var children = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c => c.BoardId == boardId && c.ParentCardId == cardId && !c.IsArchived)
+            .Select(c => new { c.CardKey, c.WorkItemTypeId })
+            .ToListAsync(cancellationToken);
+
+        foreach (var child in children)
+        {
+            var childLevel =
+                child.WorkItemTypeId.HasValue
+                && workTypes.TryGetValue(child.WorkItemTypeId.Value, out var childType)
+                    ? childType.HierarchyLevel
+                    : 0;
+            if (newLevel <= childLevel)
+            {
+                throw new DomainValidationException(
+                    $"Strict hierarchy rules do not allow changing to '{newName}' while child '{child.CardKey}' has the same or higher level.",
+                    "Hierarchy level violation"
+                );
+            }
+        }
+    }
+
+    public static async Task EnforceColumnWipLimitsAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        BoardColumn targetColumn,
+        IReadOnlyCollection<(
+            Guid CardId,
+            Guid? CurrentColumnId,
+            Guid? WorkItemTypeId,
+            bool IsNewOrRestored
+        )> incomingCards,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (incomingCards.Count == 0)
+        {
+            return;
+        }
+
+        var enteringBoardCol = incomingCards
+            .Where(c => c.IsNewOrRestored || c.CurrentColumnId != targetColumn.Id)
+            .ToList();
+
+        if (
+            targetColumn.EnforceWipLimit
+            && targetColumn.WipLimit.HasValue
+            && enteringBoardCol.Count > 0
+        )
+        {
+            var enteringIds = enteringBoardCol.Select(c => c.CardId).ToHashSet();
+            var existingCount = await dbContext.Cards.CountAsync(
+                c =>
+                    c.BoardId == boardId
+                    && c.ColumnId == targetColumn.Id
+                    && !c.IsArchived
+                    && !enteringIds.Contains(c.Id),
+                cancellationToken
+            );
+
+            if (existingCount + enteringBoardCol.Count > targetColumn.WipLimit.Value)
+            {
+                if (incomingCards.Count == 1)
+                {
+                    throw new DomainValidationException(
+                        $"Column '{targetColumn.Title}' has reached its WIP limit of {targetColumn.WipLimit.Value}.",
+                        "WIP limit reached"
+                    );
+                }
+
+                throw new DomainValidationException(
+                    $"Moving {enteringBoardCol.Count} card(s) would exceed '{targetColumn.Title}' WIP limit of {targetColumn.WipLimit.Value}.",
+                    "WIP limit exceeded"
+                );
+            }
+        }
+
+        var projectBoards = await dbContext
+            .ProjectBoards.AsNoTracking()
+            .Include(pb => pb.FilteredWorkItemTypes)
+            .Include(pb => pb.Columns)
+                .ThenInclude(c => c.MappedStatuses)
+            .Where(pb => pb.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var pb in projectBoards)
+        {
+            var typeFilter = pb.FilteredWorkItemTypes.Select(t => t.WorkItemTypeId).ToHashSet();
+            foreach (var pbCol in pb.Columns)
+            {
+                if (
+                    !pbCol.EnforceWipLimit
+                    || !pbCol.WipLimit.HasValue
+                    || pbCol.MappedStatuses.All(ms => ms.StatusColumnId != targetColumn.Id)
+                )
+                {
+                    continue;
+                }
+
+                var mappedStatusIds = pbCol
+                    .MappedStatuses.Select(ms => ms.StatusColumnId)
+                    .ToHashSet();
+                var enteringPbCards = incomingCards
+                    .Where(c =>
+                        (
+                            typeFilter.Count == 0
+                            || (
+                                c.WorkItemTypeId.HasValue
+                                && typeFilter.Contains(c.WorkItemTypeId.Value)
+                            )
+                        )
+                        && (
+                            c.IsNewOrRestored
+                            || !c.CurrentColumnId.HasValue
+                            || !mappedStatusIds.Contains(c.CurrentColumnId.Value)
+                        )
+                    )
+                    .ToList();
+
+                if (enteringPbCards.Count == 0)
+                {
+                    continue;
+                }
+
+                var enteringIds = enteringPbCards.Select(c => c.CardId).ToHashSet();
+                var existingInPbQuery = dbContext
+                    .Cards.AsNoTracking()
+                    .Where(c =>
+                        c.BoardId == boardId
+                        && !c.IsArchived
+                        && mappedStatusIds.Contains(c.ColumnId)
+                        && !enteringIds.Contains(c.Id)
+                    );
+
+                if (typeFilter.Count > 0)
+                {
+                    existingInPbQuery = existingInPbQuery.Where(c =>
+                        c.WorkItemTypeId.HasValue && typeFilter.Contains(c.WorkItemTypeId.Value)
+                    );
+                }
+
+                var existingInPb = await existingInPbQuery.CountAsync(cancellationToken);
+                if (existingInPb + enteringPbCards.Count > pbCol.WipLimit.Value)
+                {
+                    throw new DomainValidationException(
+                        $"Column '{pbCol.Title}' on '{pb.Name}' has reached its WIP limit of {pbCol.WipLimit.Value}.",
+                        "WIP limit reached"
+                    );
+                }
+            }
+        }
+    }
+
+    public static IReadOnlyList<CardLinkViewDto> MapCardLinks(
+        Card card,
+        IReadOnlySet<Guid>? accessibleBoardIds = null
+    )
     {
         var list = new List<CardLinkViewDto>();
 
@@ -308,6 +670,13 @@ internal static partial class KanbanAccessHelper
             {
                 continue;
             }
+
+            var other = link.TargetCard;
+            var isCrossBoard = other.BoardId != card.BoardId;
+            var restricted =
+                isCrossBoard
+                && accessibleBoardIds is not null
+                && !accessibleBoardIds.Contains(other.BoardId);
 
             var direction = link.LinkType switch
             {
@@ -322,12 +691,17 @@ internal static partial class KanbanAccessHelper
                 new CardLinkViewDto(
                     link.Id,
                     link.TargetCardId,
-                    link.TargetCard.CardKey,
-                    link.TargetCard.Title,
-                    link.TargetCard.Column?.Stage ?? ColumnStage.Active,
-                    link.TargetCard.IsArchived,
+                    restricted ? "RESTRICTED" : other.CardKey,
+                    restricted ? "Restricted item (no board access)" : other.Title,
+                    other.Column?.Stage ?? ColumnStage.Active,
+                    other.IsArchived,
                     direction,
-                    link.CreatedAt
+                    link.CreatedAt,
+                    OtherBoardId: restricted ? null : other.BoardId,
+                    OtherBoardTitle: restricted
+                        ? "Restricted project"
+                        : (isCrossBoard ? other.Board?.Title : null),
+                    IsRestricted: restricted
                 )
             );
         }
@@ -338,6 +712,13 @@ internal static partial class KanbanAccessHelper
             {
                 continue;
             }
+
+            var other = link.SourceCard;
+            var isCrossBoard = other.BoardId != card.BoardId;
+            var restricted =
+                isCrossBoard
+                && accessibleBoardIds is not null
+                && !accessibleBoardIds.Contains(other.BoardId);
 
             var direction = link.LinkType switch
             {
@@ -352,12 +733,17 @@ internal static partial class KanbanAccessHelper
                 new CardLinkViewDto(
                     link.Id,
                     link.SourceCardId,
-                    link.SourceCard.CardKey,
-                    link.SourceCard.Title,
-                    link.SourceCard.Column?.Stage ?? ColumnStage.Active,
-                    link.SourceCard.IsArchived,
+                    restricted ? "RESTRICTED" : other.CardKey,
+                    restricted ? "Restricted item (no board access)" : other.Title,
+                    other.Column?.Stage ?? ColumnStage.Active,
+                    other.IsArchived,
                     direction,
-                    link.CreatedAt
+                    link.CreatedAt,
+                    OtherBoardId: restricted ? null : other.BoardId,
+                    OtherBoardTitle: restricted
+                        ? "Restricted project"
+                        : (isCrossBoard ? other.Board?.Title : null),
+                    IsRestricted: restricted
                 )
             );
         }
@@ -428,13 +814,20 @@ internal static partial class KanbanAccessHelper
         return total;
     }
 
-    public static CardSummaryDto MapCardSummary(Card card)
+    public static CardSummaryDto MapCardSummary(Card card) => MapCardSummary(card, null);
+
+    public static CardSummaryDto MapCardSummary(
+        Card card,
+        IReadOnlyDictionary<Guid, ChildCardRollup>? rollups
+    )
     {
         var checklists = card.Checklists ?? [];
         var checklistItemCount = checklists.Sum(cl => cl.Items.Count);
         var completedChecklistItemCount = checklists.Sum(cl => cl.Items.Count(i => i.IsCompleted));
         var (isBlocked, activeBlockerCount) = ComputeBlockedMetrics(card);
         var linkCount = (card.OutgoingLinks?.Count ?? 0) + (card.IncomingLinks?.Count ?? 0);
+        ChildCardRollup? rollup = null;
+        rollups?.TryGetValue(card.Id, out rollup);
 
         return new CardSummaryDto(
             card.Id,
@@ -497,7 +890,12 @@ internal static partial class KanbanAccessHelper
             card.FlaggedAt,
             card.RecurrenceMonthlyPattern,
             card.RecurrenceMonthlyOrdinal,
-            card.RecurrenceMonthlyDayType
+            card.RecurrenceMonthlyDayType,
+            card.EstimatedMinutes,
+            rollup?.TotalCount ?? 0,
+            rollup?.CompletedCount ?? 0,
+            rollup?.TotalStoryPoints ?? 0m,
+            rollup?.CompletedStoryPoints ?? 0m
         );
     }
 
@@ -548,12 +946,21 @@ internal static partial class KanbanAccessHelper
                 .ThenInclude(ch => ch.Column)
             .Include(c => c.ChildCards)
                 .ThenInclude(ch => ch.WorkItemType)
+            .Include(c => c.IncomingLinks)
+                .ThenInclude(l => l.SourceCard)
+                    .ThenInclude(sc => sc.Board)
             .Include(c => c.OutgoingLinks)
                 .ThenInclude(l => l.TargetCard)
-                    .ThenInclude(tc => tc.Column);
+                    .ThenInclude(tc => tc.Column)
+            .Include(c => c.OutgoingLinks)
+                .ThenInclude(l => l.TargetCard)
+                    .ThenInclude(tc => tc.Board);
     }
 
-    public static CardDetailDto MapCardDetail(Card card)
+    public static CardDetailDto MapCardDetail(
+        Card card,
+        IReadOnlySet<Guid>? accessibleBoardIds = null
+    )
     {
         var checklists = card
             .Checklists.OrderBy(cl => cl.Position, StringComparer.Ordinal)
@@ -574,8 +981,10 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
-        var activities = card
-            .Activities.OrderByDescending(a => a.OccurredAt)
+        var allActivities = card.Activities.OrderByDescending(a => a.OccurredAt).ToList();
+        var totalActivityCount = allActivities.Count;
+        var activities = allActivities
+            .Take(50)
             .Select(a => new CardActivityDto(
                 a.Id,
                 a.BoardId,
@@ -589,7 +998,8 @@ internal static partial class KanbanAccessHelper
                 a.ToStage,
                 a.Summary,
                 a.OccurredAt,
-                CardActivityChangeFormatter.DeserializeChanges(a.ChangesJson)
+                CardActivityChangeFormatter.DeserializeChanges(a.ChangesJson),
+                a.ClientAttribution
             ))
             .ToList();
 
@@ -611,7 +1021,7 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
-        var links = MapCardLinks(card);
+        var links = MapCardLinks(card, accessibleBoardIds);
         var (isBlocked, activeBlockerCount) = ComputeBlockedMetrics(card);
         var customFieldValues = MapCustomFieldValues(card);
         var timeEntries = card
@@ -717,7 +1127,9 @@ internal static partial class KanbanAccessHelper
             card.FlaggedAt,
             card.RecurrenceMonthlyPattern,
             card.RecurrenceMonthlyOrdinal,
-            card.RecurrenceMonthlyDayType
+            card.RecurrenceMonthlyDayType,
+            card.EstimatedMinutes,
+            totalActivityCount
         );
     }
 
@@ -751,7 +1163,8 @@ internal static partial class KanbanAccessHelper
     public static async Task<CardDetailDto> LoadCardDetailAsync(
         AppDbContext dbContext,
         Guid cardId,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Guid? viewerUserId = null
     )
     {
         var card =
@@ -759,7 +1172,10 @@ internal static partial class KanbanAccessHelper
                 .FirstOrDefaultAsync(c => c.Id == cardId, cancellationToken)
             ?? throw new NotFoundException($"Card '{cardId}' was not found.");
 
-        return MapCardDetail(card);
+        var accessibleBoardIds = viewerUserId.HasValue
+            ? await LoadAccessibleBoardIdsAsync(dbContext, viewerUserId.Value, cancellationToken)
+            : null;
+        return MapCardDetail(card, accessibleBoardIds);
     }
 
     public static CardSortKey ToCardSortKey(Card card) =>
@@ -837,12 +1253,6 @@ internal static partial class KanbanAccessHelper
             boardId,
             BoardRole.Viewer,
             asNoTracking: true,
-            cancellationToken
-        );
-
-        await ProjectWorkflowDefaultsHelper.EnsureProjectDefaultsAsync(
-            dbContext,
-            boardId,
             cancellationToken
         );
 
@@ -1092,9 +1502,15 @@ internal static partial class KanbanAccessHelper
             ))
             .ToList();
 
+        var cardRollups = await ComputeChildRollupsAsync(
+            dbContext,
+            cards.Select(c => c.Id).ToList(),
+            cancellationToken
+        );
+
         var mappedCards = BoardCardSort
             .OrderCards(cards, ToCardSortKey, effectiveSortField, effectiveSortDir)
-            .Select(MapCardSummary)
+            .Select(c => MapCardSummary(c, cardRollups))
             .ToList();
 
         var customFields = board
@@ -1138,14 +1554,50 @@ internal static partial class KanbanAccessHelper
             .ToList();
 
         var activeStatusIds = board.Columns.Where(c => !c.IsArchived).Select(c => c.Id).ToHashSet();
-        var workItemTypes = board
-            .WorkItemTypes.OrderBy(t => t.Position, StringComparer.Ordinal)
-            .Select(t => ProjectWorkflowDefaultsHelper.MapWorkItemType(t, activeStatusIds))
-            .ToList();
-        var projectBoards = board
-            .ProjectBoards.OrderBy(pb => pb.Position, StringComparer.Ordinal)
-            .Select(pb => ProjectWorkflowDefaultsHelper.MapProjectBoard(pb, activeStatusIds))
-            .ToList();
+        var workItemTypes =
+            board.WorkItemTypes.Count > 0
+                ? board
+                    .WorkItemTypes.OrderBy(t => t.Position, StringComparer.Ordinal)
+                    .Select(t => ProjectWorkflowDefaultsHelper.MapWorkItemType(t, activeStatusIds))
+                    .ToList()
+                : ProjectWorkflowDefaultsHelper
+                    .BuildDefaultWorkItemTypes(boardId)
+                    .OrderBy(t => t.Position, StringComparer.Ordinal)
+                    .Select(t => ProjectWorkflowDefaultsHelper.MapWorkItemType(t, activeStatusIds))
+                    .ToList();
+
+        var projectBoards =
+            board.ProjectBoards.Count > 0
+                ? board
+                    .ProjectBoards.OrderBy(pb => pb.Position, StringComparer.Ordinal)
+                    .Select(pb =>
+                        ProjectWorkflowDefaultsHelper.MapProjectBoard(pb, activeStatusIds)
+                    )
+                    .ToList()
+                :
+                [
+                    ProjectWorkflowDefaultsHelper.MapProjectBoard(
+                        ProjectWorkflowDefaultsHelper.BuildDefaultProjectBoard(
+                            boardId,
+                            activeColumns
+                        ),
+                        activeStatusIds
+                    ),
+                ];
+
+        var loadedCardIds = cards.Select(c => c.Id).ToHashSet();
+        var dependencyEdges =
+            loadedCardIds.Count == 0
+                ? []
+                : await dbContext
+                    .CardLinks.AsNoTracking()
+                    .Where(l =>
+                        l.LinkType == CardLinkType.Blocks
+                        && loadedCardIds.Contains(l.SourceCardId)
+                        && loadedCardIds.Contains(l.TargetCardId)
+                    )
+                    .Select(l => new BoardDependencyEdgeDto(l.Id, l.SourceCardId, l.TargetCardId))
+                    .ToListAsync(cancellationToken);
 
         return new BoardDetailDto(
             board.Id,
@@ -1176,7 +1628,8 @@ internal static partial class KanbanAccessHelper
             featureSettings,
             columnCardCounts,
             hiddenDoneColumnCardCounts.Count > 0 ? hiddenDoneColumnCardCounts : null,
-            board.TimeZoneId
+            board.TimeZoneId,
+            dependencyEdges
         );
     }
 
@@ -1204,6 +1657,166 @@ internal static partial class KanbanAccessHelper
             .ToList();
 
         return FractionalIndex.GenerateKeyBetween(positions.LastOrDefault(), null);
+    }
+
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> CardNumberLocks = new();
+
+    public static async Task<int> AllocateCardNumbersAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        int count = 1,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (count < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), "Count must be at least 1.");
+        }
+
+        var localBoard = dbContext.Boards.Local.FirstOrDefault(b => b.Id == boardId);
+        if (localBoard is not null && dbContext.Entry(localBoard).State == EntityState.Added)
+        {
+            var localStart = localBoard.NextCardNumber;
+            localBoard.NextCardNumber = localStart + count;
+            return localStart;
+        }
+
+        if (!dbContext.Database.IsRelational())
+        {
+            var gate = CardNumberLocks.GetOrAdd(boardId, static _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                var board = localBoard;
+                if (board is null)
+                {
+                    board =
+                        await dbContext.Boards.FirstOrDefaultAsync(
+                            b => b.Id == boardId,
+                            cancellationToken
+                        ) ?? throw new NotFoundException($"Board '{boardId}' was not found.");
+                }
+                else if (dbContext.Entry(board).State == EntityState.Unchanged)
+                {
+                    await dbContext.Entry(board).ReloadAsync(cancellationToken);
+                }
+
+                var allocatedStart = board.NextCardNumber;
+                board.NextCardNumber = allocatedStart + count;
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return allocatedStart;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        var connection = dbContext.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+        if (openedHere)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
+        try
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = dbContext.Database.CurrentTransaction?.GetDbTransaction();
+            cmd.CommandText = """
+                UPDATE Boards
+                SET NextCardNumber = NextCardNumber + @count
+                OUTPUT INSERTED.NextCardNumber
+                WHERE Id = @boardId;
+                """;
+            var pCount = cmd.CreateParameter();
+            pCount.ParameterName = "@count";
+            pCount.Value = count;
+            cmd.Parameters.Add(pCount);
+
+            var pBoardId = cmd.CreateParameter();
+            pBoardId.ParameterName = "@boardId";
+            pBoardId.Value = boardId;
+            cmd.Parameters.Add(pBoardId);
+
+            var scalar = await cmd.ExecuteScalarAsync(cancellationToken);
+            if (scalar is null || scalar == DBNull.Value)
+            {
+                throw new NotFoundException($"Board '{boardId}' was not found.");
+            }
+
+            var insertedNext = Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
+            if (localBoard is not null)
+            {
+                var prop = dbContext.Entry(localBoard).Property(b => b.NextCardNumber);
+                prop.CurrentValue = insertedNext;
+                prop.OriginalValue = insertedNext;
+                prop.IsModified = false;
+            }
+
+            return insertedNext - count;
+        }
+        finally
+        {
+            if (openedHere)
+            {
+                await connection.CloseAsync();
+            }
+        }
+    }
+
+    public static async Task<bool> RebalanceContainerPositionsIfNeededAsync(
+        AppDbContext dbContext,
+        Guid boardId,
+        Guid columnId,
+        Guid? swimlaneId,
+        string? candidatePosition,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (!FractionalIndex.NeedsRebalance(candidatePosition))
+        {
+            return false;
+        }
+
+        var cardsInContainer = await dbContext
+            .Cards.Where(c =>
+                c.BoardId == boardId
+                && c.ColumnId == columnId
+                && c.SwimlaneId == swimlaneId
+                && !c.IsArchived
+            )
+            .ToListAsync(cancellationToken);
+
+        var localExtras = dbContext
+            .Cards.Local.Where(c =>
+                dbContext.Entry(c).State != EntityState.Deleted
+                && c.BoardId == boardId
+                && c.ColumnId == columnId
+                && c.SwimlaneId == swimlaneId
+                && !c.IsArchived
+                && cardsInContainer.All(existing => existing.Id != c.Id)
+            )
+            .ToList();
+
+        cardsInContainer.AddRange(localExtras);
+        if (cardsInContainer.Count == 0)
+        {
+            return false;
+        }
+
+        var ordered = cardsInContainer
+            .OrderBy(c => c.Position, StringComparer.Ordinal)
+            .ThenBy(c => c.CardNumber)
+            .ToList();
+
+        var freshKeys = FractionalIndex.GenerateNKeysBetween(null, null, ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Position = freshKeys[i];
+        }
+
+        return true;
     }
 
     public static string ExpandTitleTokens(string pattern, DateTimeOffset utcNow)
@@ -1315,5 +1928,195 @@ internal static partial class KanbanAccessHelper
         }
 
         return -1;
+    }
+
+    public static async Task<(
+        List<(string StorageKey, string? ThumbnailStorageKey)> FileKeys,
+        List<string> RevokedShareTokens
+    )> StageBoardDeletionAsync(
+        AppDbContext dbContext,
+        Board board,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var boardId = board.Id;
+        var cardIds = await dbContext
+            .Cards.Where(c => c.BoardId == boardId)
+            .Select(c => c.Id)
+            .ToListAsync(cancellationToken);
+
+        var attachments = await dbContext
+            .CardAttachments.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        var fileKeysToDelete = attachments
+            .Select(a => (a.StorageKey, a.ThumbnailStorageKey))
+            .ToList();
+        dbContext.CardAttachments.RemoveRange(attachments);
+
+        var links = await dbContext
+            .CardLinks.Where(l =>
+                l.BoardId == boardId
+                || cardIds.Contains(l.SourceCardId)
+                || cardIds.Contains(l.TargetCardId)
+            )
+            .ToListAsync(cancellationToken);
+        dbContext.CardLinks.RemoveRange(links);
+
+        var shareLinks = await dbContext
+            .BoardShareLinks.Where(s => s.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        var revokedShareTokens = shareLinks.Where(s => s.IsActive).Select(s => s.Token).ToList();
+        dbContext.BoardShareLinks.RemoveRange(shareLinks);
+
+        var activities = await dbContext
+            .CardActivities.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardActivities.RemoveRange(activities);
+
+        var customFieldValues = await dbContext
+            .CardCustomFieldValues.Where(v => v.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardCustomFieldValues.RemoveRange(customFieldValues);
+
+        var timeEntries = await dbContext
+            .CardTimeEntries.Where(t => t.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardTimeEntries.RemoveRange(timeEntries);
+
+        var customFields = await dbContext
+            .BoardCustomFields.Where(f => f.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardCustomFields.RemoveRange(customFields);
+
+        var savedViews = await dbContext
+            .SavedBoardViews.Where(v => v.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.SavedBoardViews.RemoveRange(savedViews);
+
+        var recurringRules = await dbContext
+            .RecurringCardRules.Where(r => r.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.RecurringCardRules.RemoveRange(recurringRules);
+
+        var cardTemplates = await dbContext
+            .CardTemplates.Where(t => t.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.CardTemplates.RemoveRange(cardTemplates);
+
+        var automationRules = await dbContext
+            .BoardAutomationRules.Where(a => a.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardAutomationRules.RemoveRange(automationRules);
+
+        var webhooks = await dbContext
+            .BoardWebhooks.Where(w => w.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardWebhooks.RemoveRange(webhooks);
+
+        var boardNotifications = await dbContext
+            .UserNotifications.Where(n =>
+                n.BoardId == boardId || (n.CardId.HasValue && cardIds.Contains(n.CardId.Value))
+            )
+            .ToListAsync(cancellationToken);
+        dbContext.UserNotifications.RemoveRange(boardNotifications);
+
+        if (cardIds.Count > 0)
+        {
+            var cardLabels = await dbContext
+                .CardLabels.Where(cl => cardIds.Contains(cl.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardLabels.RemoveRange(cardLabels);
+
+            var cardAssignees = await dbContext
+                .CardAssignees.Where(ca => cardIds.Contains(ca.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardAssignees.RemoveRange(cardAssignees);
+
+            var focusPins = await dbContext
+                .UserFocusPins.Where(p => cardIds.Contains(p.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.UserFocusPins.RemoveRange(focusPins);
+
+            var comments = await dbContext
+                .CardComments.Where(cm => cardIds.Contains(cm.CardId))
+                .ToListAsync(cancellationToken);
+            dbContext.CardComments.RemoveRange(comments);
+
+            var checklists = await dbContext
+                .CardChecklists.Include(cl => cl.Items)
+                .Where(cl => cardIds.Contains(cl.CardId))
+                .ToListAsync(cancellationToken);
+            foreach (var checklist in checklists)
+            {
+                dbContext.CardChecklistItems.RemoveRange(checklist.Items);
+            }
+            dbContext.CardChecklists.RemoveRange(checklists);
+
+            var cards = await dbContext
+                .Cards.Where(c => c.BoardId == boardId)
+                .ToListAsync(cancellationToken);
+            foreach (var c in cards)
+            {
+                c.ParentCardId = null;
+                c.WorkItemTypeId = null;
+            }
+            dbContext.Cards.RemoveRange(cards);
+        }
+
+        var subBoardColStatuses = await dbContext
+            .ProjectBoardColumnStatuses.Where(x =>
+                x.ProjectBoardColumn.ProjectBoard.BoardId == boardId
+            )
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardColumnStatuses.RemoveRange(subBoardColStatuses);
+
+        var subBoardCols = await dbContext
+            .ProjectBoardColumns.Where(x => x.ProjectBoard.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardColumns.RemoveRange(subBoardCols);
+
+        var subBoardTypes = await dbContext
+            .ProjectBoardWorkItemTypes.Where(x => x.ProjectBoard.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoardWorkItemTypes.RemoveRange(subBoardTypes);
+
+        var subBoards = await dbContext
+            .ProjectBoards.Where(x => x.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.ProjectBoards.RemoveRange(subBoards);
+
+        var typeStatuses = await dbContext
+            .WorkItemTypeStatuses.Where(x => x.WorkItemType.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.WorkItemTypeStatuses.RemoveRange(typeStatuses);
+
+        var workTypes = await dbContext
+            .WorkItemTypes.Where(x => x.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.WorkItemTypes.RemoveRange(workTypes);
+
+        var columns = await dbContext
+            .BoardColumns.Where(c => c.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardColumns.RemoveRange(columns);
+
+        var swimlanes = await dbContext
+            .BoardSwimlanes.Where(s => s.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardSwimlanes.RemoveRange(swimlanes);
+
+        var labels = await dbContext
+            .BoardLabels.Where(l => l.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardLabels.RemoveRange(labels);
+
+        var members = await dbContext
+            .BoardMembers.Where(m => m.BoardId == boardId)
+            .ToListAsync(cancellationToken);
+        dbContext.BoardMembers.RemoveRange(members);
+
+        dbContext.Boards.Remove(board);
+
+        return (fileKeysToDelete, revokedShareTokens);
     }
 }

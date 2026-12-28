@@ -1,5 +1,6 @@
 using App.Core.Automations;
 using App.Core.Cards;
+using App.Core.Maintenance;
 using App.Core.Notifications;
 
 namespace App.API.Workers;
@@ -10,6 +11,8 @@ public sealed class SlideAutomationWorker(
     ILogger<SlideAutomationWorker> logger
 ) : BackgroundService
 {
+    private DateTimeOffset _lastHousekeepingUtc = DateTimeOffset.MinValue;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var enabled = configuration.GetValue("BackgroundWorkers:Enabled", true);
@@ -37,7 +40,9 @@ public sealed class SlideAutomationWorker(
         var cardService = scope.ServiceProvider.GetRequiredService<ICardService>();
         var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
         var automationEngine = scope.ServiceProvider.GetRequiredService<IAutomationRuleEngine>();
+        var webhookService = scope.ServiceProvider.GetRequiredService<IBoardWebhookService>();
         var digestService = scope.ServiceProvider.GetRequiredService<IDigestService>();
+        var timeTrackingService = scope.ServiceProvider.GetRequiredService<ITimeTrackingService>();
 
         await ExecuteStepAsync(
             "recurring card processing",
@@ -65,10 +70,42 @@ public sealed class SlideAutomationWorker(
             stoppingToken
         );
         await ExecuteStepAsync(
+            "stale and overdue automation scan",
+            () => automationEngine.ProcessStaleAndOverdueAsync(null, stoppingToken),
+            stoppingToken
+        );
+        await ExecuteStepAsync(
+            "webhook outbox delivery",
+            () => webhookService.ProcessPendingDeliveriesAsync(null, stoppingToken),
+            stoppingToken
+        );
+        await ExecuteStepAsync(
             "notification digest dispatch",
             () => digestService.SendDueDigestsAsync(null, stoppingToken),
             stoppingToken
         );
+        await ExecuteStepAsync(
+            "runaway timer scan",
+            () => timeTrackingService.ScanRunawayTimersAsync(null, stoppingToken),
+            stoppingToken
+        );
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastHousekeepingUtc >= TimeSpan.FromHours(24))
+        {
+            var housekeepingService =
+                scope.ServiceProvider.GetRequiredService<IHousekeepingService>();
+            await ExecuteStepAsync(
+                "daily housekeeping",
+                async () =>
+                {
+                    var pruned = await housekeepingService.RunDailyHousekeepingAsync(stoppingToken);
+                    _lastHousekeepingUtc = now;
+                    return pruned;
+                },
+                stoppingToken
+            );
+        }
     }
 
     private async Task ExecuteStepAsync(

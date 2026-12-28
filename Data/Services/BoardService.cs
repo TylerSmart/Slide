@@ -49,25 +49,37 @@ public sealed class BoardService(
             .Select(b => b.Id)
             .ToHashSet();
 
-        var candidateCards = await dbContext
-            .Cards.AsNoTracking()
-            .Include(c => c.Board)
-                .ThenInclude(b => b.Members)
-            .Include(c => c.Column)
-            .Include(c => c.Assignees)
-            .Where(c =>
-                memberBoardIds.Contains(c.BoardId)
-                && !c.IsArchived
-                && !c.Board.IsArchived
-                && !c.Column.IsArchived
-                && c.Column.Stage != ColumnStage.Done
-                && (
-                    c.Assignees.Any(a => a.UserId == userId)
-                    || c.Board.Members.Count == 1
-                    || (includeUnassignedBoardIds.Contains(c.BoardId) && !c.Assignees.Any())
-                )
-            )
-            .ToListAsync(cancellationToken);
+        var boardTitleById = boards.ToDictionary(b => b.Id, b => (b.Title, b.AccentColor));
+
+        var candidateCards =
+            memberBoardIds.Count == 0
+                ? []
+                : await dbContext
+                    .Cards.AsNoTracking()
+                    .Where(c =>
+                        memberBoardIds.Contains(c.BoardId)
+                        && !c.IsArchived
+                        && !c.Board.IsArchived
+                        && !c.Column.IsArchived
+                        && c.Column.Stage != ColumnStage.Done
+                        && (
+                            c.Assignees.Any(a => a.UserId == userId)
+                            || c.Board.Members.Count == 1
+                            || (includeUnassignedBoardIds.Contains(c.BoardId) && !c.Assignees.Any())
+                        )
+                    )
+                    .Select(c => new
+                    {
+                        c.Id,
+                        c.BoardId,
+                        c.CardKey,
+                        c.Title,
+                        c.Priority,
+                        c.DueDate,
+                        c.ModifiedAt,
+                        ColumnTitle = c.Column.Title,
+                    })
+                    .ToListAsync(cancellationToken);
 
         var focusCards = candidateCards
             .Select(c => new
@@ -81,18 +93,22 @@ public sealed class BoardService(
             .ThenByDescending(x => x.Card.Priority)
             .ThenByDescending(x => x.Card.ModifiedAt)
             .Take(10)
-            .Select(x => new FocusCardPreviewDto(
-                x.Card.Id,
-                x.Card.BoardId,
-                x.Card.Board.Title,
-                x.Card.Board.AccentColor,
-                x.Card.CardKey,
-                x.Card.Title,
-                x.Card.Priority,
-                x.Card.DueDate,
-                x.Card.Column.Title,
-                x.IsOverdue
-            ))
+            .Select(x =>
+            {
+                var boardMeta = boardTitleById.GetValueOrDefault(x.Card.BoardId);
+                return new FocusCardPreviewDto(
+                    x.Card.Id,
+                    x.Card.BoardId,
+                    boardMeta.Title ?? string.Empty,
+                    boardMeta.AccentColor ?? "#2563eb",
+                    x.Card.CardKey,
+                    x.Card.Title,
+                    x.Card.Priority,
+                    x.Card.DueDate,
+                    x.Card.ColumnTitle,
+                    x.IsOverdue
+                );
+            })
             .ToList();
 
         return new BoardHubSummaryDto(folders, boards, focusCards);
@@ -215,39 +231,89 @@ public sealed class BoardService(
         CancellationToken cancellationToken = default
     )
     {
-        var memberships = await dbContext
+        var projectedMemberships = await dbContext
             .BoardMembers.AsNoTracking()
-            .AsSplitQuery()
-            .Include(m => m.Board)
-                .ThenInclude(b => b.Columns)
-            .Include(m => m.Board)
-                .ThenInclude(b => b.ProjectBoards)
-            .Include(m => m.Board)
-                .ThenInclude(b => b.Cards)
-                    .ThenInclude(c => c.Column)
             .Where(m => m.UserId == userId && (includeArchived || !m.Board.IsArchived))
+            .Select(m => new ProjectedBoardRow(
+                m.BoardId,
+                m.Board.Title,
+                m.Board.Description,
+                m.Board.KeyPrefix,
+                m.Board.Icon,
+                m.Board.AccentColor,
+                m.Board.BackgroundType,
+                m.Board.BackgroundValue,
+                m.Board.DefaultCardDensity,
+                m.Role,
+                m.Board.OwnerId != m.UserId,
+                m.IsFavorite,
+                m.FolderId,
+                m.Board.IsArchived,
+                m.Board.ArchivedAt,
+                m.Board.ModifiedAt,
+                m.Board.FeatureSettingsJson,
+                m.Board.TimeZoneId
+            ))
             .ToListAsync(cancellationToken);
 
-        var boardIds = memberships.Select(m => m.BoardId).Distinct().ToList();
-        var memberCounts =
-            boardIds.Count == 0
-                ? new Dictionary<Guid, int>()
-                : await dbContext
-                    .BoardMembers.AsNoTracking()
-                    .Where(m => boardIds.Contains(m.BoardId))
-                    .GroupBy(m => m.BoardId)
-                    .Select(g => new { BoardId = g.Key, Count = g.Count() })
-                    .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
+        var boardIds = projectedMemberships.Select(m => m.BoardId).Distinct().ToList();
+        if (boardIds.Count == 0)
+        {
+            return [];
+        }
+
+        var memberCounts = await dbContext
+            .BoardMembers.AsNoTracking()
+            .Where(m => boardIds.Contains(m.BoardId))
+            .GroupBy(m => m.BoardId)
+            .Select(g => new { BoardId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
+
+        var columnCounts = await dbContext
+            .BoardColumns.AsNoTracking()
+            .Where(c => boardIds.Contains(c.BoardId) && !c.IsArchived)
+            .GroupBy(c => c.BoardId)
+            .Select(g => new { BoardId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
+
+        var projectBoardCounts = await dbContext
+            .ProjectBoards.AsNoTracking()
+            .Where(pb => boardIds.Contains(pb.BoardId))
+            .GroupBy(pb => pb.BoardId)
+            .Select(g => new { BoardId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.BoardId, x => x.Count, cancellationToken);
+
+        var cardProjections = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c => boardIds.Contains(c.BoardId) && !c.IsArchived && !c.Column.IsArchived)
+            .Select(c => new ProjectedBoardCardRow(
+                c.BoardId,
+                c.Id,
+                c.CardNumber,
+                c.CardKey,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.Column.Stage,
+                c.Column.Title
+            ))
+            .ToListAsync(cancellationToken);
+
+        var cardsByBoard = cardProjections
+            .GroupBy(c => c.BoardId)
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         var now = DateTimeOffset.UtcNow;
         var localToday = CardDueDateHelper.ResolveLocalToday(now, timezoneOffsetMinutes);
 
-        return memberships
+        return projectedMemberships
             .Select(m =>
-                MapBoardSummary(
-                    m.Board,
+                BuildProjectedBoardSummary(
                     m,
                     memberCounts.GetValueOrDefault(m.BoardId, 1),
+                    columnCounts.GetValueOrDefault(m.BoardId, 0),
+                    projectBoardCounts.GetValueOrDefault(m.BoardId, 1),
+                    cardsByBoard.GetValueOrDefault(m.BoardId, []),
                     localToday
                 )
             )
@@ -757,174 +823,9 @@ public sealed class BoardService(
             cancellationToken
         );
 
-        // Clean up Restrict-linked children explicitly so deletes succeed on both SQL Server and EF InMemory.
-        var cardIds = await dbContext
-            .Cards.Where(c => c.BoardId == boardId)
-            .Select(c => c.Id)
-            .ToListAsync(cancellationToken);
+        var (fileKeysToDelete, revokedShareTokens) =
+            await KanbanAccessHelper.StageBoardDeletionAsync(dbContext, board, cancellationToken);
 
-        var attachments = await dbContext
-            .CardAttachments.Where(a => a.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        var fileKeysToDelete = attachments
-            .Select(a => (a.StorageKey, a.ThumbnailStorageKey))
-            .ToList();
-        dbContext.CardAttachments.RemoveRange(attachments);
-
-        var links = await dbContext
-            .CardLinks.Where(l => l.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.CardLinks.RemoveRange(links);
-
-        var shareLinks = await dbContext
-            .BoardShareLinks.Where(s => s.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        var revokedShareTokens = shareLinks.Where(s => s.IsActive).Select(s => s.Token).ToList();
-        dbContext.BoardShareLinks.RemoveRange(shareLinks);
-
-        var activities = await dbContext
-            .CardActivities.Where(a => a.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.CardActivities.RemoveRange(activities);
-
-        var customFieldValues = await dbContext
-            .CardCustomFieldValues.Where(v => v.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.CardCustomFieldValues.RemoveRange(customFieldValues);
-
-        var timeEntries = await dbContext
-            .CardTimeEntries.Where(t => t.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.CardTimeEntries.RemoveRange(timeEntries);
-
-        var customFields = await dbContext
-            .BoardCustomFields.Where(f => f.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardCustomFields.RemoveRange(customFields);
-
-        var savedViews = await dbContext
-            .SavedBoardViews.Where(v => v.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.SavedBoardViews.RemoveRange(savedViews);
-
-        var recurringRules = await dbContext
-            .RecurringCardRules.Where(r => r.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.RecurringCardRules.RemoveRange(recurringRules);
-
-        var cardTemplates = await dbContext
-            .CardTemplates.Where(t => t.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.CardTemplates.RemoveRange(cardTemplates);
-
-        var automationRules = await dbContext
-            .BoardAutomationRules.Where(a => a.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardAutomationRules.RemoveRange(automationRules);
-
-        var webhooks = await dbContext
-            .BoardWebhooks.Where(w => w.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardWebhooks.RemoveRange(webhooks);
-
-        var boardNotifications = await dbContext
-            .UserNotifications.Where(n =>
-                n.BoardId == boardId || (n.CardId.HasValue && cardIds.Contains(n.CardId.Value))
-            )
-            .ToListAsync(cancellationToken);
-        dbContext.UserNotifications.RemoveRange(boardNotifications);
-
-        if (cardIds.Count > 0)
-        {
-            var cardLabels = await dbContext
-                .CardLabels.Where(cl => cardIds.Contains(cl.CardId))
-                .ToListAsync(cancellationToken);
-            dbContext.CardLabels.RemoveRange(cardLabels);
-
-            var cardAssignees = await dbContext
-                .CardAssignees.Where(ca => cardIds.Contains(ca.CardId))
-                .ToListAsync(cancellationToken);
-            dbContext.CardAssignees.RemoveRange(cardAssignees);
-
-            var comments = await dbContext
-                .CardComments.Where(cm => cardIds.Contains(cm.CardId))
-                .ToListAsync(cancellationToken);
-            dbContext.CardComments.RemoveRange(comments);
-
-            var checklists = await dbContext
-                .CardChecklists.Include(cl => cl.Items)
-                .Where(cl => cardIds.Contains(cl.CardId))
-                .ToListAsync(cancellationToken);
-            foreach (var checklist in checklists)
-            {
-                dbContext.CardChecklistItems.RemoveRange(checklist.Items);
-            }
-            dbContext.CardChecklists.RemoveRange(checklists);
-
-            var cards = await dbContext
-                .Cards.Where(c => c.BoardId == boardId)
-                .ToListAsync(cancellationToken);
-            foreach (var c in cards)
-            {
-                c.ParentCardId = null;
-                c.WorkItemTypeId = null;
-            }
-            dbContext.Cards.RemoveRange(cards);
-        }
-
-        var subBoardColStatuses = await dbContext
-            .ProjectBoardColumnStatuses.Where(x =>
-                x.ProjectBoardColumn.ProjectBoard.BoardId == boardId
-            )
-            .ToListAsync(cancellationToken);
-        dbContext.ProjectBoardColumnStatuses.RemoveRange(subBoardColStatuses);
-
-        var subBoardCols = await dbContext
-            .ProjectBoardColumns.Where(x => x.ProjectBoard.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.ProjectBoardColumns.RemoveRange(subBoardCols);
-
-        var subBoardTypes = await dbContext
-            .ProjectBoardWorkItemTypes.Where(x => x.ProjectBoard.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.ProjectBoardWorkItemTypes.RemoveRange(subBoardTypes);
-
-        var subBoards = await dbContext
-            .ProjectBoards.Where(x => x.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.ProjectBoards.RemoveRange(subBoards);
-
-        var typeStatuses = await dbContext
-            .WorkItemTypeStatuses.Where(x => x.WorkItemType.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.WorkItemTypeStatuses.RemoveRange(typeStatuses);
-
-        var workTypes = await dbContext
-            .WorkItemTypes.Where(x => x.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.WorkItemTypes.RemoveRange(workTypes);
-
-        var columns = await dbContext
-            .BoardColumns.Where(c => c.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardColumns.RemoveRange(columns);
-
-        var swimlanes = await dbContext
-            .BoardSwimlanes.Where(s => s.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardSwimlanes.RemoveRange(swimlanes);
-
-        var labels = await dbContext
-            .BoardLabels.Where(l => l.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardLabels.RemoveRange(labels);
-
-        var members = await dbContext
-            .BoardMembers.Where(m => m.BoardId == boardId)
-            .ToListAsync(cancellationToken);
-        dbContext.BoardMembers.RemoveRange(members);
-
-        dbContext.Boards.Remove(board);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         foreach (var fileKey in fileKeysToDelete)
@@ -1940,23 +1841,101 @@ public sealed class BoardService(
         CancellationToken cancellationToken
     )
     {
-        var board = await dbContext
+        var row = await dbContext
             .Boards.AsNoTracking()
-            .AsSplitQuery()
-            .Include(b => b.Members)
-            .Include(b => b.Columns)
-            .Include(b => b.ProjectBoards)
-            .Include(b => b.Cards)
-                .ThenInclude(c => c.Column)
-            .FirstAsync(b => b.Id == boardId, cancellationToken);
+            .Where(b => b.Id == boardId)
+            .Select(b => new ProjectedBoardRow(
+                b.Id,
+                b.Title,
+                b.Description,
+                b.KeyPrefix,
+                b.Icon,
+                b.AccentColor,
+                b.BackgroundType,
+                b.BackgroundValue,
+                b.DefaultCardDensity,
+                membership.Role,
+                b.OwnerId != membership.UserId,
+                membership.IsFavorite,
+                membership.FolderId,
+                b.IsArchived,
+                b.ArchivedAt,
+                b.ModifiedAt,
+                b.FeatureSettingsJson,
+                b.TimeZoneId
+            ))
+            .FirstAsync(cancellationToken);
 
-        return MapBoardSummary(
-            board,
-            membership,
-            board.Members.Count,
+        var memberCount = await dbContext
+            .BoardMembers.AsNoTracking()
+            .CountAsync(m => m.BoardId == boardId, cancellationToken);
+
+        var columnCount = await dbContext
+            .BoardColumns.AsNoTracking()
+            .CountAsync(c => c.BoardId == boardId && !c.IsArchived, cancellationToken);
+
+        var projectBoardCount = await dbContext
+            .ProjectBoards.AsNoTracking()
+            .CountAsync(pb => pb.BoardId == boardId, cancellationToken);
+
+        var cards = await dbContext
+            .Cards.AsNoTracking()
+            .Where(c => c.BoardId == boardId && !c.IsArchived && !c.Column.IsArchived)
+            .Select(c => new ProjectedBoardCardRow(
+                c.BoardId,
+                c.Id,
+                c.CardNumber,
+                c.CardKey,
+                c.Title,
+                c.Priority,
+                c.DueDate,
+                c.Column.Stage,
+                c.Column.Title
+            ))
+            .ToListAsync(cancellationToken);
+
+        return BuildProjectedBoardSummary(
+            row,
+            memberCount,
+            columnCount,
+            projectBoardCount,
+            cards,
             DateOnly.FromDateTime(DateTimeOffset.UtcNow.UtcDateTime)
         );
     }
+
+    private sealed record ProjectedBoardRow(
+        Guid BoardId,
+        string Title,
+        string? Description,
+        string KeyPrefix,
+        string Icon,
+        string AccentColor,
+        BoardBackgroundType BackgroundType,
+        string? BackgroundValue,
+        CardDensity DefaultCardDensity,
+        BoardRole Role,
+        bool IsShared,
+        bool IsFavorite,
+        Guid? FolderId,
+        bool IsArchived,
+        DateTimeOffset? ArchivedAt,
+        DateTimeOffset ModifiedAt,
+        string? FeatureSettingsJson,
+        string? TimeZoneId
+    );
+
+    private sealed record ProjectedBoardCardRow(
+        Guid BoardId,
+        Guid CardId,
+        int CardNumber,
+        string CardKey,
+        string Title,
+        CardPriority Priority,
+        DateTimeOffset? DueDate,
+        ColumnStage Stage,
+        string ColumnTitle
+    );
 
     private static BoardFolderDto MapFolder(BoardFolder folder) =>
         new(
@@ -1968,34 +1947,32 @@ public sealed class BoardService(
             folder.ModifiedAt
         );
 
-    private static BoardSummaryDto MapBoardSummary(
-        Board board,
-        BoardMember membership,
+    private static BoardSummaryDto BuildProjectedBoardSummary(
+        ProjectedBoardRow board,
         int memberCount,
+        int columnCount,
+        int projectBoardCount,
+        List<ProjectedBoardCardRow> activeCards,
         DateOnly localToday
     )
     {
-        var activeCards = board.Cards.Where(c => !c.IsArchived && !c.Column.IsArchived).ToList();
         var overdueList = activeCards
             .Where(c =>
-                c.Column.Stage != ColumnStage.Done
-                && CardDueDateHelper.IsOverdue(c.DueDate, localToday)
+                c.Stage != ColumnStage.Done && CardDueDateHelper.IsOverdue(c.DueDate, localToday)
             )
             .OrderBy(c => c.DueDate)
             .ThenBy(c => c.CardNumber)
             .ToList();
         var dueTodayList = activeCards
             .Where(c =>
-                c.Column.Stage != ColumnStage.Done
-                && CardDueDateHelper.IsDueToday(c.DueDate, localToday)
+                c.Stage != ColumnStage.Done && CardDueDateHelper.IsDueToday(c.DueDate, localToday)
             )
             .OrderByDescending(c => c.Priority)
             .ThenBy(c => c.CardNumber)
             .ToList();
-        var columnCount = board.Columns.Count(c => !c.IsArchived);
 
         return new BoardSummaryDto(
-            board.Id,
+            board.BoardId,
             board.Title,
             board.Description,
             board.KeyPrefix,
@@ -2004,37 +1981,37 @@ public sealed class BoardService(
             board.BackgroundType,
             board.BackgroundValue,
             board.DefaultCardDensity,
-            membership.Role,
-            board.OwnerId != membership.UserId,
+            board.Role,
+            board.IsShared,
             memberCount,
-            membership.IsFavorite,
-            membership.FolderId,
+            board.IsFavorite,
+            board.FolderId,
             board.IsArchived,
             board.ArchivedAt,
             activeCards.Count,
             overdueList.Count,
             columnCount,
             board.ModifiedAt,
-            Math.Max(1, board.ProjectBoards.Count),
+            Math.Max(1, projectBoardCount),
             BoardFeatureSettingsSerializer.Deserialize(board.FeatureSettingsJson),
             dueTodayList.Count,
             overdueList
                 .Take(5)
                 .Select(c => new BoardDueCardPreviewDto(
-                    c.Id,
+                    c.CardId,
                     c.CardKey,
                     c.Title,
-                    c.Column.Title,
+                    c.ColumnTitle,
                     c.DueDate!.Value
                 ))
                 .ToList(),
             dueTodayList
                 .Take(5)
                 .Select(c => new BoardDueCardPreviewDto(
-                    c.Id,
+                    c.CardId,
                     c.CardKey,
                     c.Title,
-                    c.Column.Title,
+                    c.ColumnTitle,
                     c.DueDate!.Value
                 ))
                 .ToList(),

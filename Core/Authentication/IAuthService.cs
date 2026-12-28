@@ -39,4 +39,6 @@ public interface IAuthService
         string? inviteToken,
         CancellationToken cancellationToken = default
     );
+
+    Task<string?> GetSecurityStampAsync(Guid userId, CancellationToken cancellationToken = default);
 }

@@ -462,6 +462,7 @@ public sealed class NotificationService(
             if (prefs is not { NotifyOnDueSoon: false })
             {
                 var dueSoonItems = userCards
+                    .DistinctBy(c => c.Id)
                     .Where(c =>
                         DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) == localTomorrow
                     )
@@ -512,6 +513,7 @@ public sealed class NotificationService(
             if (prefs is not { NotifyOnOverdue: false })
             {
                 var overdueItems = userCards
+                    .DistinctBy(c => c.Id)
                     .Where(c => DateOnly.FromDateTime(c.DueDate!.Value.UtcDateTime) < localToday)
                     .OrderBy(c => c.DueDate!.Value)
                     .ThenBy(c => c.CardKey, StringComparer.OrdinalIgnoreCase)

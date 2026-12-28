@@ -42,6 +42,11 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options) : IJwtTokenSer
         claims.Add(new Claim(ClaimTypes.Role, effectiveRole));
         claims.Add(new Claim("role", effectiveRole));
 
+        if (!string.IsNullOrWhiteSpace(user.SecurityStamp))
+        {
+            claims.Add(new Claim("security_stamp", user.SecurityStamp));
+        }
+
         if (
             user.IsAdmin
             && !string.Equals(effectiveRole, AppRoles.Admin, StringComparison.OrdinalIgnoreCase)

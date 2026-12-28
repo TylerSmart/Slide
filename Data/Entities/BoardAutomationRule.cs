@@ -19,6 +19,14 @@ public sealed class BoardAutomationRule : IAuditable
 
     public ColumnStage? TriggerStage { get; set; }
 
+    public int? TriggerStaleHours { get; set; }
+
+    public Guid? TriggerLabelId { get; set; }
+
+    public string? ConditionsJson { get; set; }
+
+    public string? ActionsJson { get; set; }
+
     public AutomationActionType ActionType { get; set; }
 
     public Guid? ActionColumnId { get; set; }
@@ -44,4 +52,7 @@ public sealed class BoardAutomationRule : IAuditable
     public string ModifiedBy { get; set; } = "System";
 
     public Board Board { get; set; } = null!;
+
+    public ICollection<BoardAutomationExecution> Executions { get; set; } =
+        new List<BoardAutomationExecution>();
 }

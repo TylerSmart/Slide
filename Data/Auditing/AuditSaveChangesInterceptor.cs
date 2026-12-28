@@ -36,6 +36,7 @@ public sealed class AuditSaveChangesInterceptor(IUserContext userContext) : Save
             return;
 
         var userId = ResolveUserId();
+        var clientAttribution = ResolveClientAttribution();
         var now = DateTimeOffset.UtcNow;
 
         foreach (var entry in context.ChangeTracker.Entries<IAuditable>())
@@ -57,6 +58,20 @@ public sealed class AuditSaveChangesInterceptor(IUserContext userContext) : Save
                 entry.Entity.ModifiedBy = userId;
             }
         }
+
+        if (!string.IsNullOrWhiteSpace(clientAttribution))
+        {
+            foreach (var entry in context.ChangeTracker.Entries<CardActivity>())
+            {
+                if (
+                    entry.State == EntityState.Added
+                    && string.IsNullOrWhiteSpace(entry.Entity.ClientAttribution)
+                )
+                {
+                    entry.Entity.ClientAttribution = clientAttribution;
+                }
+            }
+        }
     }
 
     private string ResolveUserId()
@@ -69,6 +84,19 @@ public sealed class AuditSaveChangesInterceptor(IUserContext userContext) : Save
         catch (InvalidOperationException)
         {
             return "System";
+        }
+    }
+
+    private string? ResolveClientAttribution()
+    {
+        try
+        {
+            var attr = userContext.ClientAttribution;
+            return string.IsNullOrWhiteSpace(attr) ? null : attr.Trim();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
         }
     }
 

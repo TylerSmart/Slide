@@ -13,6 +13,7 @@ public enum NotificationType
     AutomationTriggered = 6,
     DueToday = 7,
     General = 8,
+    CardUnblocked = 9,
 }
 
 public enum DigestFrequency

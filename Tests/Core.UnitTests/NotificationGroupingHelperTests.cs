@@ -388,4 +388,29 @@ public sealed class NotificationGroupingHelperTests
         Assert.AreEqual("2 mentions on CHR-1", mentionUpdate.Title);
         Assert.AreEqual("Latest · alice: Ping @bob", mentionUpdate.Body);
     }
+
+    [TestMethod]
+    public void BuildDueSummary_DeduplicatesRepeatedCardIds()
+    {
+        var sharedCardId = Guid.NewGuid();
+        var item = new DueCardSummaryItem(
+            sharedCardId,
+            BoardA,
+            "Chores",
+            "CHR-9",
+            "Clean filter",
+            new DateOnly(2026, 12, 24)
+        );
+        var duplicate = item with { };
+
+        var summary = NotificationGroupingHelper.BuildDueSummary(
+            NotificationType.Overdue,
+            [item, duplicate],
+            new DateOnly(2026, 12, 26)
+        );
+
+        Assert.AreEqual(1, summary.GroupCount);
+        Assert.AreEqual(sharedCardId, summary.CardId);
+        Assert.AreEqual("Overdue: CHR-9 — Clean filter", summary.Title);
+    }
 }

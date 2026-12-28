@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using App.Core.Boards;
 using App.Core.Cards;
 using App.Core.Exceptions;
@@ -25,7 +28,24 @@ public sealed class PublicShareController(
         try
         {
             var board = await sharingService.GetPublicBoardAsync(token, cancellationToken);
-            return Ok(board);
+            var payload = JsonSerializer.SerializeToUtf8Bytes(
+                board,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            );
+            var etag = $"\"{Convert.ToHexStringLower(SHA256.HashData(payload))}\"";
+            Response.Headers.ETag = etag;
+            Response.Headers.CacheControl = "private, max-age=60, must-revalidate";
+
+            var ifNoneMatch = Request.Headers.IfNoneMatch.ToString();
+            if (
+                !string.IsNullOrWhiteSpace(ifNoneMatch)
+                && string.Equals(ifNoneMatch.Trim(), etag, StringComparison.Ordinal)
+            )
+            {
+                return StatusCode(StatusCodes.Status304NotModified);
+            }
+
+            return File(payload, "application/json");
         }
         catch (NotFoundException ex)
         {

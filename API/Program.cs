@@ -31,6 +31,8 @@ builder.Host.UseSerilog(
 
 builder.Services.AddProblemDetails();
 
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+
 builder.Services.AddControllers();
 
 var allowedCorsOrigins = builder
@@ -332,6 +334,8 @@ app.MapHub<BoardHub>("/hubs/board");
 app.MapGet("/version", () => Results.Ok(ApiBuildVersion.Info))
     .AllowAnonymous()
     .ExcludeFromDescription();
+
+app.MapHealthChecks("/healthz").AllowAnonymous().ExcludeFromDescription();
 
 app.MapPost("/api/_lenser/ingest", () => Results.Accepted())
     .AllowAnonymous()

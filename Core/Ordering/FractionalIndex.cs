@@ -11,7 +11,12 @@ public static class FractionalIndex
 {
     public const string Digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
+    public const int RebalanceThreshold = 64;
+
     private const int AlphabetLength = 62;
+
+    public static bool NeedsRebalance(string? position) =>
+        !string.IsNullOrEmpty(position) && position.Length > RebalanceThreshold;
 
     public static string GenerateKeyBetween(string? before, string? after)
     {

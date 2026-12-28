@@ -195,7 +195,14 @@ public sealed class AccountIntegrationTests
             db.Users.Add(user);
             await db.SaveChangesAsync();
             externalUserId = user.Id;
-            token = jwt.GenerateToken(new UserSummary(user.Id, user.Email, user.Username));
+            token = jwt.GenerateToken(
+                new UserSummary(
+                    user.Id,
+                    user.Email,
+                    user.Username,
+                    SecurityStamp: user.SecurityStamp
+                )
+            );
         }
 
         _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
@@ -225,12 +232,18 @@ public sealed class AccountIntegrationTests
         );
         Assert.AreEqual(HttpStatusCode.OK, usernameChanged.StatusCode);
 
-        // Setting initial password succeeds without CurrentPassword
+        // Setting initial password succeeds without CurrentPassword and rotates SecurityStamp
         var setPassword = await _client.PutAsJsonAsync(
             "/api/account/password",
             new ChangePasswordRequest(CurrentPassword: null, NewPassword: "InitialPassword123!")
         );
         Assert.AreEqual(HttpStatusCode.OK, setPassword.StatusCode);
+        var setPasswordAuth = await setPassword.Content.ReadFromJsonAsync<AuthResponse>();
+        Assert.IsNotNull(setPasswordAuth);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            setPasswordAuth.Token
+        );
 
         var refreshedAccount = await _client.GetFromJsonAsync<AccountDto>("/api/account");
         Assert.IsNotNull(refreshedAccount);

@@ -240,6 +240,19 @@ public sealed class McpServerIntegrationTests
             ["search_workspace"] = (true, false, true, false),
             ["get_my_focus"] = (true, false, true, false),
             ["get_board_analytics"] = (true, false, true, false),
+            ["get_board_schema"] = (true, false, true, false),
+            ["query_cards"] = (true, false, true, false),
+            ["create_card_tree"] = (false, false, false, false),
+            ["claim_next_card"] = (false, false, false, false),
+            ["set_card_flag"] = (false, false, true, false),
+            ["requeue_card"] = (false, false, false, false),
+            ["bulk_edit_cards"] = (false, false, false, false),
+            ["list_card_templates"] = (true, false, true, false),
+            ["apply_card_template"] = (false, false, false, false),
+            ["list_work_item_types"] = (true, false, true, false),
+            ["list_project_boards"] = (true, false, true, false),
+            ["list_automations"] = (true, false, true, false),
+            ["list_automation_executions"] = (true, false, true, false),
         };
 
         Assert.HasCount(expectedAnnotations.Count, tools);
@@ -884,6 +897,172 @@ public sealed class McpServerIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task McpV2_GlobalCardKeyWorkflowToolsMarkdownResourceScopedPatsAndAttribution_Work()
+    {
+        await RegisterAndAuthorizeAsync("mcpv2@example.com", "mcpv2", "Password123!");
+        var fullPat = await CreatePatAsync("Full Agent");
+
+        await using var fullClient = await CreateMcpClientAsync(fullPat.PlaintextToken);
+
+        var allowedBoard = await CallToolJsonAsync(
+            fullClient,
+            "create_board",
+            new Dictionary<string, object?> { ["title"] = "Allowed MCPv2", ["keyPrefix"] = "MV2" }
+        );
+        var boardId = allowedBoard.RootElement.GetProperty("id").GetGuid();
+
+        var forbiddenBoard = await CallToolJsonAsync(
+            fullClient,
+            "create_board",
+            new Dictionary<string, object?> { ["title"] = "Hidden MCPv2", ["keyPrefix"] = "HID" }
+        );
+        var hiddenBoardId = forbiddenBoard.RootElement.GetProperty("id").GetGuid();
+
+        var schemaJson = await CallToolJsonAsync(
+            fullClient,
+            "get_board_schema",
+            new Dictionary<string, object?> { ["boardId"] = boardId }
+        );
+        Assert.AreEqual("Allowed MCPv2", schemaJson.RootElement.GetProperty("title").GetString());
+        Assert.IsFalse(schemaJson.RootElement.TryGetProperty("cards", out _));
+        var backlogColId = schemaJson
+            .RootElement.GetProperty("columns")[0]
+            .GetProperty("id")
+            .GetGuid();
+
+        // create_card_tree with parent + 2 child tasks
+        var treeJson = await CallToolJsonAsync(
+            fullClient,
+            "create_card_tree",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = backlogColId,
+                ["title"] = "MCPv2 Epic",
+                ["priority"] = CardPriority.High,
+                ["children"] = new[]
+                {
+                    new { title = "Child A", storyPoints = 3 },
+                    new { title = "Child B", storyPoints = 2 },
+                },
+            }
+        );
+        var parentKey = treeJson
+            .RootElement.GetProperty("parent")
+            .GetProperty("cardKey")
+            .GetString();
+        var childAId = treeJson.RootElement.GetProperty("children")[0].GetProperty("id").GetGuid();
+        var childBId = treeJson.RootElement.GetProperty("children")[1].GetProperty("id").GetGuid();
+        var childAKey = treeJson
+            .RootElement.GetProperty("children")[0]
+            .GetProperty("cardKey")
+            .GetString();
+        Assert.IsNotNull(parentKey);
+        Assert.IsNotNull(childAKey);
+
+        // Global cardKey resolution without passing boardId + ClientAttribution check
+        await CallToolJsonAsync(
+            fullClient,
+            "add_comment",
+            new Dictionary<string, object?>
+            {
+                ["cardKey"] = childAKey,
+                ["bodyMarkdown"] = "Global key comment",
+            }
+        );
+        await CallToolJsonAsync(
+            fullClient,
+            "set_card_flag",
+            new Dictionary<string, object?>
+            {
+                ["cardKey"] = childAKey,
+                ["isFlagged"] = true,
+                ["flagNote"] = "Needs API review",
+            }
+        );
+
+        var fetchedGlobal = await CallToolJsonAsync(
+            fullClient,
+            "get_card",
+            new Dictionary<string, object?> { ["cardKey"] = childAKey }
+        );
+        Assert.IsTrue(fetchedGlobal.RootElement.GetProperty("isFlagged").GetBoolean());
+        var activities = fetchedGlobal.RootElement.GetProperty("activities");
+        Assert.IsGreaterThan(0, activities.GetArrayLength());
+        Assert.AreEqual(
+            "MCP PAT: Full Agent",
+            activities[0].GetProperty("clientAttribution").GetString()
+        );
+
+        // claim_next_card picks unblocked, unassigned Backlog item & moves to Active
+        var claimJson = await CallToolJsonAsync(
+            fullClient,
+            "claim_next_card",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["startTimer"] = true }
+        );
+        Assert.IsTrue(claimJson.RootElement.GetProperty("claimed").GetBoolean());
+        Assert.AreNotEqual(
+            JsonValueKind.Null,
+            claimJson.RootElement.GetProperty("startedTimer").ValueKind
+        );
+
+        // query_cards filters flagged card
+        var queriedJson = await CallToolJsonAsync(
+            fullClient,
+            "query_cards",
+            new Dictionary<string, object?> { ["boardId"] = boardId, ["isFlagged"] = true }
+        );
+        Assert.AreEqual(1, queriedJson.RootElement.GetProperty("totalCount").GetInt32());
+
+        // bulk_edit_cards updates priority across children
+        await CallToolJsonAsync(
+            fullClient,
+            "bulk_edit_cards",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["cardIds"] = new[] { childAId, childBId },
+                ["priority"] = CardPriority.Urgent,
+            }
+        );
+
+        // slide://boards/{id}/markdown resource
+        var mdResult = await fullClient.ReadResourceAsync($"slide://boards/{boardId}/markdown");
+        var mdText = mdResult.Contents.OfType<TextResourceContents>().FirstOrDefault()?.Text;
+        Assert.IsNotNull(mdText);
+        Assert.Contains("MCPv2 Epic", mdText);
+
+        // Read-only + board-scoped PAT enforcement
+        var roScopedPat = await CreatePatAsync(
+            "RO Scoped",
+            scopes: "read",
+            allowedBoardIds: [boardId]
+        );
+        await using var roClient = await CreateMcpClientAsync(roScopedPat.PlaintextToken);
+
+        var roBoards = await CallToolJsonAsync(roClient, "list_boards");
+        Assert.AreEqual(1, roBoards.RootElement.GetArrayLength());
+        Assert.AreEqual(boardId, roBoards.RootElement[0].GetProperty("id").GetGuid());
+
+        var hiddenBoardErr = await roClient.CallToolAsync(
+            "get_board",
+            new Dictionary<string, object?> { ["boardId"] = hiddenBoardId }
+        );
+        Assert.IsTrue(hiddenBoardErr.IsError);
+
+        var writeErr = await roClient.CallToolAsync(
+            "create_card",
+            new Dictionary<string, object?>
+            {
+                ["boardId"] = boardId,
+                ["columnId"] = backlogColId,
+                ["title"] = "Blocked ReadOnly",
+            }
+        );
+        Assert.IsTrue(writeErr.IsError);
+    }
+
     private async Task<McpClient> CreateMcpClientAsync(string bearerToken)
     {
         var testClient = _factory.CreateClient();
@@ -940,11 +1119,19 @@ public sealed class McpServerIntegrationTests
         return auth;
     }
 
-    private async Task<CreatedPersonalAccessTokenDto> CreatePatAsync(string name)
+    private async Task<CreatedPersonalAccessTokenDto> CreatePatAsync(
+        string name,
+        string? scopes = null,
+        IReadOnlyList<Guid>? allowedBoardIds = null
+    )
     {
         var response = await _client.PostAsJsonAsync(
             "/api/account/tokens",
-            new CreatePersonalAccessTokenRequest(name)
+            new CreatePersonalAccessTokenRequest(
+                name,
+                Scopes: scopes,
+                AllowedBoardIds: allowedBoardIds
+            )
         );
         Assert.AreEqual(HttpStatusCode.Created, response.StatusCode);
         var created = await response.Content.ReadFromJsonAsync<CreatedPersonalAccessTokenDto>();

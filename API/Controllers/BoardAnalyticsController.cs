@@ -17,6 +17,12 @@ public sealed class BoardAnalyticsController(IBoardAnalyticsService analyticsSer
     public Task<IActionResult> GetBoardAnalytics(
         Guid boardId,
         [FromQuery] int days = 30,
+        [FromQuery] Guid? projectBoardId = null,
+        [FromQuery] Guid? workItemTypeId = null,
+        [FromQuery] Guid? assigneeId = null,
+        [FromQuery] Guid? labelId = null,
+        [FromQuery] bool excludeWeekends = false,
+        [FromQuery] bool windowRelativeCfd = false,
         CancellationToken cancellationToken = default
     ) =>
         ExecuteAsync(async userId =>
@@ -24,7 +30,15 @@ public sealed class BoardAnalyticsController(IBoardAnalyticsService analyticsSer
                 await analyticsService.GetBoardAnalyticsAsync(
                     userId,
                     boardId,
-                    days,
+                    new BoardAnalyticsQuery(
+                        WindowDays: days,
+                        ProjectBoardId: projectBoardId,
+                        WorkItemTypeId: workItemTypeId,
+                        AssigneeId: assigneeId,
+                        LabelId: labelId,
+                        ExcludeWeekends: excludeWeekends,
+                        WindowRelativeCfd: windowRelativeCfd
+                    ),
                     cancellationToken
                 )
             )

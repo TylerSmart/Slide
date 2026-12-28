@@ -106,6 +106,51 @@ namespace App.Data.Migrations
                     b.ToTable("Boards", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.BoardAutomationExecution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("CardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTimeOffset>("ExecutedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("RuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Succeeded")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Summary")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("TriggerType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardId");
+
+                    b.HasIndex("BoardId", "ExecutedAt");
+
+                    b.HasIndex("RuleId", "ExecutedAt");
+
+                    b.ToTable("BoardAutomationExecutions", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.BoardAutomationRule", b =>
                 {
                     b.Property<Guid>("Id")
@@ -130,8 +175,16 @@ namespace App.Data.Migrations
                     b.Property<Guid?>("ActionUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("ActionsJson")
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("BoardId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ConditionsJson")
+                        .HasMaxLength(8000)
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
@@ -166,7 +219,13 @@ namespace App.Data.Migrations
                     b.Property<Guid?>("TriggerColumnId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid?>("TriggerLabelId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<int?>("TriggerStage")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("TriggerStaleHours")
                         .HasColumnType("int");
 
                     b.Property<int>("TriggerType")
@@ -339,6 +398,71 @@ namespace App.Data.Migrations
                     b.HasIndex("OwnerId", "SortOrder");
 
                     b.ToTable("BoardFolders", (string)null);
+                });
+
+            modelBuilder.Entity("App.Data.Entities.BoardInboundWebhook", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid?>("DefaultWorkItemTypeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTimeOffset?>("LastReceivedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<int>("Provider")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Secret")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid>("TargetColumnId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TargetColumnId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("BoardId", "IsEnabled");
+
+                    b.ToTable("BoardInboundWebhooks", (string)null);
                 });
 
             modelBuilder.Entity("App.Data.Entities.BoardLabel", b =>
@@ -679,6 +803,60 @@ namespace App.Data.Migrations
                     b.ToTable("BoardWebhooks", (string)null);
                 });
 
+            modelBuilder.Entity("App.Data.Entities.BoardWebhookDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int?>("LastStatusCode")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(32000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("WebhookId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BoardId", "CreatedAt");
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.HasIndex("WebhookId", "CreatedAt");
+
+                    b.ToTable("BoardWebhookDeliveries", (string)null);
+                });
+
             modelBuilder.Entity("App.Data.Entities.Card", b =>
                 {
                     b.Property<Guid>("Id")
@@ -728,6 +906,9 @@ namespace App.Data.Migrations
 
                     b.Property<DateTimeOffset?>("DueDate")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<int?>("EstimatedMinutes")
+                        .HasColumnType("int");
 
                     b.Property<string>("FlagNote")
                         .HasMaxLength(1000)
@@ -887,6 +1068,10 @@ namespace App.Data.Migrations
 
                     b.Property<string>("ChangesJson")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("ClientAttribution")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<int>("EventType")
                         .HasColumnType("int");
@@ -1610,6 +1795,10 @@ namespace App.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AllowedBoardIdsJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -1639,6 +1828,13 @@ namespace App.Data.Migrations
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Scopes")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasDefaultValue("read write");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -2151,6 +2347,13 @@ namespace App.Data.Migrations
                         .HasColumnType("nvarchar(50)")
                         .HasDefaultValue("User");
 
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasDefaultValue("");
+
                     b.Property<string>("ThemeSettings")
                         .HasMaxLength(4000)
                         .HasColumnType("nvarchar(4000)");
@@ -2215,6 +2418,53 @@ namespace App.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("UserCalendarFeedTokens");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.UserFocusPin", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CardId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTimeOffset>("ModifiedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ModifiedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateOnly>("PinDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardId");
+
+                    b.HasIndex("UserId", "CardId", "PinDate")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "PinDate", "SortOrder");
+
+                    b.ToTable("UserFocusPins", (string)null);
                 });
 
             modelBuilder.Entity("App.Data.Entities.UserInvite", b =>
@@ -2557,6 +2807,32 @@ namespace App.Data.Migrations
                     b.Navigation("Owner");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.BoardAutomationExecution", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.Card", "Card")
+                        .WithMany()
+                        .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("App.Data.Entities.BoardAutomationRule", "Rule")
+                        .WithMany("Executions")
+                        .HasForeignKey("RuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("Card");
+
+                    b.Navigation("Rule");
+                });
+
             modelBuilder.Entity("App.Data.Entities.BoardAutomationRule", b =>
                 {
                     b.HasOne("App.Data.Entities.Board", "Board")
@@ -2599,6 +2875,25 @@ namespace App.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.BoardInboundWebhook", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany("InboundWebhooks")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.BoardColumn", "TargetColumn")
+                        .WithMany()
+                        .HasForeignKey("TargetColumnId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("TargetColumn");
                 });
 
             modelBuilder.Entity("App.Data.Entities.BoardLabel", b =>
@@ -2680,6 +2975,25 @@ namespace App.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Board");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.BoardWebhookDelivery", b =>
+                {
+                    b.HasOne("App.Data.Entities.Board", "Board")
+                        .WithMany()
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.BoardWebhook", "Webhook")
+                        .WithMany("Deliveries")
+                        .HasForeignKey("WebhookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Board");
+
+                    b.Navigation("Webhook");
                 });
 
             modelBuilder.Entity("App.Data.Entities.Card", b =>
@@ -3177,6 +3491,25 @@ namespace App.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("App.Data.Entities.UserFocusPin", b =>
+                {
+                    b.HasOne("App.Data.Entities.Card", "Card")
+                        .WithMany()
+                        .HasForeignKey("CardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("App.Data.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Card");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("App.Data.Entities.UserInvite", b =>
                 {
                     b.HasOne("App.Data.Entities.User", "CreatedByUser")
@@ -3281,6 +3614,8 @@ namespace App.Data.Migrations
 
                     b.Navigation("CustomFields");
 
+                    b.Navigation("InboundWebhooks");
+
                     b.Navigation("Labels");
 
                     b.Navigation("Members");
@@ -3300,6 +3635,11 @@ namespace App.Data.Migrations
                     b.Navigation("Webhooks");
 
                     b.Navigation("WorkItemTypes");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.BoardAutomationRule", b =>
+                {
+                    b.Navigation("Executions");
                 });
 
             modelBuilder.Entity("App.Data.Entities.BoardColumn", b =>
@@ -3325,6 +3665,11 @@ namespace App.Data.Migrations
             modelBuilder.Entity("App.Data.Entities.BoardSwimlane", b =>
                 {
                     b.Navigation("Cards");
+                });
+
+            modelBuilder.Entity("App.Data.Entities.BoardWebhook", b =>
+                {
+                    b.Navigation("Deliveries");
                 });
 
             modelBuilder.Entity("App.Data.Entities.Card", b =>

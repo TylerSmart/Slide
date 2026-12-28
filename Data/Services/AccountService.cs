@@ -3,6 +3,7 @@ using App.Core.Account;
 using App.Core.Authentication;
 using App.Core.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace App.Data.Services;
@@ -11,7 +12,8 @@ public sealed class AccountService(
     AppDbContext dbContext,
     IPasswordHasher passwordHasher,
     IJwtTokenService jwtTokenService,
-    IOptions<JwtOptions> jwtOptions
+    IOptions<JwtOptions> jwtOptions,
+    IMemoryCache? memoryCache = null
 ) : IAccountService
 {
     private const int MaxThemeSettingsLength = 4000;
@@ -159,7 +161,8 @@ public sealed class AccountService(
             user.Username,
             user.ThemeSettings,
             user.IsAdmin,
-            user.Role
+            user.Role,
+            user.SecurityStamp
         );
     }
 
@@ -197,7 +200,9 @@ public sealed class AccountService(
         }
 
         user.PasswordHash = passwordHasher.HashPassword(request.NewPassword);
+        user.SecurityStamp = Guid.NewGuid().ToString("N");
         await dbContext.SaveChangesAsync(cancellationToken);
+        memoryCache?.Remove(AuthCacheKeys.SecurityStamp(user.Id));
 
         return CreateAuthResponse(
             user.Id,
@@ -205,7 +210,8 @@ public sealed class AccountService(
             user.Username,
             user.ThemeSettings,
             user.IsAdmin,
-            user.Role
+            user.Role,
+            user.SecurityStamp
         );
     }
 
@@ -263,6 +269,13 @@ public sealed class AccountService(
             usersQuery = usersQuery.Where(u => u.Id != currentUserId);
         }
 
+        var callerIsAdmin = await dbContext
+            .Users.AsNoTracking()
+            .Where(u => u.Id == currentUserId)
+            .Select(u => u.IsAdmin || u.Role == AppRoles.Admin)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        List<UserDirectoryEntryDto> entries;
         if (trimmed.Length > 0)
         {
             var normalized = trimmed.ToUpperInvariant();
@@ -270,7 +283,7 @@ public sealed class AccountService(
                 u.NormalizedUsername.Contains(normalized) || u.NormalizedEmail.Contains(normalized)
             );
 
-            return await usersQuery
+            entries = await usersQuery
                 .OrderBy(u =>
                     u.NormalizedUsername.StartsWith(normalized) ? 0
                     : u.NormalizedEmail.StartsWith(normalized) ? 1
@@ -281,12 +294,41 @@ public sealed class AccountService(
                 .Select(u => new UserDirectoryEntryDto(u.Id, u.Username, u.Email))
                 .ToListAsync(cancellationToken);
         }
+        else
+        {
+            entries = await usersQuery
+                .OrderBy(u => u.Username)
+                .Take(clampedLimit)
+                .Select(u => new UserDirectoryEntryDto(u.Id, u.Username, u.Email))
+                .ToListAsync(cancellationToken);
+        }
 
-        return await usersQuery
-            .OrderBy(u => u.Username)
-            .Take(clampedLimit)
-            .Select(u => new UserDirectoryEntryDto(u.Id, u.Username, u.Email))
-            .ToListAsync(cancellationToken);
+        if (callerIsAdmin)
+        {
+            return entries;
+        }
+
+        return entries
+            .Select(e => e.Id == currentUserId ? e : e with { Email = MaskDirectoryEmail(e.Email) })
+            .ToList();
+    }
+
+    private static string MaskDirectoryEmail(string email)
+    {
+        var at = email.IndexOf('@');
+        if (at < 0)
+        {
+            return "***";
+        }
+
+        var local = email[..at];
+        var domain = email[at..];
+        if (local.Length <= 1)
+        {
+            return $"*{domain}";
+        }
+
+        return $"{local[0]}***{domain}";
     }
 
     private AuthResponse CreateAuthResponse(
@@ -295,7 +337,8 @@ public sealed class AccountService(
         string username,
         string? themeSettings,
         bool isAdmin,
-        string role
+        string role,
+        string? securityStamp = null
     )
     {
         var effectiveRole =
@@ -306,7 +349,15 @@ public sealed class AccountService(
             )
                 ? AppRoles.Admin
                 : (string.IsNullOrWhiteSpace(role) ? AppRoles.User : role);
-        var summary = new UserSummary(id, email, username, themeSettings, isAdmin, effectiveRole);
+        var summary = new UserSummary(
+            id,
+            email,
+            username,
+            themeSettings,
+            isAdmin,
+            effectiveRole,
+            securityStamp
+        );
         var token = jwtTokenService.GenerateToken(summary);
         DateTimeOffset? expiresAt =
             _jwtOptions.ExpirationMinutes > 0

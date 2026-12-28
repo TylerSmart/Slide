@@ -6,5 +6,6 @@ public sealed record UserSummary(
     string Username,
     string? ThemeSettings = null,
     bool IsAdmin = false,
-    string Role = AppRoles.User
+    string Role = AppRoles.User,
+    string? SecurityStamp = null
 );

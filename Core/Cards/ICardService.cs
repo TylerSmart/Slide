@@ -22,6 +22,23 @@ public interface ICardService
         CancellationToken cancellationToken = default
     );
 
+    Task<ArchivedCardsPageDto> ListArchivedCardsPageAsync(
+        Guid userId,
+        Guid boardId,
+        int skip = 0,
+        int take = 50,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<CardActivitiesPageDto> ListCardActivitiesPageAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        int skip = 0,
+        int take = 50,
+        CancellationToken cancellationToken = default
+    );
+
     Task<ColumnCardsPageDto> ListColumnCardsPageAsync(
         Guid userId,
         Guid boardId,

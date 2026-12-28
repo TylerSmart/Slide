@@ -16,7 +16,7 @@ public static class McpServiceCollectionExtensions
                 options.ServerInfo = new Implementation
                 {
                     Name = $"{appName} MCP Server",
-                    Version = "1.0.0",
+                    Version = "2.0.0",
                 };
             })
             .WithHttpTransport(options =>
@@ -25,6 +25,7 @@ public static class McpServiceCollectionExtensions
             })
             .WithTools<BoardMcpTools>(McpToolResultHelper.SerializerOptions)
             .WithTools<CardMcpTools>(McpToolResultHelper.SerializerOptions)
+            .WithTools<WorkflowMcpTools>(McpToolResultHelper.SerializerOptions)
             .WithTools<WorkspaceAnalyticsMcpTools>(McpToolResultHelper.SerializerOptions)
             .WithPrompts<SlideMcpPrompts>(McpToolResultHelper.SerializerOptions)
             .WithResources<SlideMcpResources>();

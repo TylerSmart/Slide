@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using App.Core.Authentication;
 using App.Core.Automations;
 using App.Core.Boards;
@@ -1542,6 +1544,592 @@ public sealed class AutomationsNotificationsAndWebhooksIntegrationTests
         Assert.AreEqual(collab.Email, sent.ToEmail);
         StringAssert.Contains(sent.HtmlBody, "Water plants");
         Assert.DoesNotContain("Owner only task", sent.HtmlBody, StringComparison.Ordinal);
+    }
+
+    [TestMethod]
+    public async Task AutomationMoveToColumn_RespectsWorkflowAllowedStatusesWipLimitAndResolutionClearing()
+    {
+        using var factory = new AppWebApplicationFactory();
+        using var ownerClient = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(ownerClient, "auto-wf@example.com", "autowf");
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Workflow Guard Board", KeyPrefix: "WFG")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+
+        var backlogCol = board.Columns.First(c => c.Stage == ColumnStage.Backlog);
+        var todoCol = board.Columns.First(c => c.Title == "To Do");
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        // Restrict Task work type to exclude To Do
+        var taskType = board.WorkItemTypes!.First(t => t.Name == "Task");
+        (
+            await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/work-types/{taskType.Id}",
+                new UpdateWorkItemTypeRequest(
+                    taskType.Name,
+                    taskType.Icon,
+                    taskType.Color,
+                    taskType.Description,
+                    taskType.HierarchyLevel,
+                    taskType.IsDefault,
+                    [backlogCol.Id, doneCol.Id]
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Enforce WIP limit 1 on Done
+        (
+            await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/columns/{doneCol.Id}",
+                new UpdateBoardColumnRequest(
+                    doneCol.Title,
+                    Stage: ColumnStage.Done,
+                    Color: doneCol.Color,
+                    Icon: doneCol.Icon,
+                    WipLimit: 1,
+                    EnforceWipLimit: true,
+                    IsCollapsed: false
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Automation 1: CardCreated -> MoveToColumn(To Do) [should skip for Task due to AllowedStatuses]
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    "Disallow Move To ToDo",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.CardCreated,
+                    ActionType: AutomationActionType.MoveToColumn,
+                    ActionColumnId: todoCol.Id
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Automation 2: ChecklistCompleted -> MoveToColumn(Backlog) [should clear Resolution when leaving Done]
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    "Reopen To Backlog",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.ChecklistCompleted,
+                    ActionType: AutomationActionType.MoveToColumn,
+                    ActionColumnId: backlogCol.Id
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var taskResp = await ownerClient.PostAsJsonAsync(
+            $"/api/boards/{board.Id}/cards",
+            new CreateCardRequest(
+                backlogCol.Id,
+                Title: "Task Stay In Backlog",
+                WorkItemTypeId: taskType.Id
+            )
+        );
+        taskResp.EnsureSuccessStatusCode();
+        var taskCard = await taskResp.Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(taskCard);
+        Assert.AreEqual(backlogCol.Id, taskCard.ColumnId);
+
+        // Move task to Done with a resolution, then complete a checklist to trigger move back to Backlog
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{taskCard.Id}/move",
+                new MoveCardRequest(doneCol.Id, Resolution: "Completed")
+            )
+        ).EnsureSuccessStatusCode();
+
+        var cl = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{taskCard.Id}/checklists",
+                new CreateChecklistRequest("Reopen check")
+            )
+        ).Content.ReadFromJsonAsync<CardChecklistDto>();
+        Assert.IsNotNull(cl);
+
+        var item = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{taskCard.Id}/checklists/{cl.Id}/items",
+                new CreateChecklistItemRequest("Trigger")
+            )
+        ).Content.ReadFromJsonAsync<CardChecklistItemDto>();
+        Assert.IsNotNull(item);
+
+        (
+            await ownerClient.PutAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{taskCard.Id}/checklists/{cl.Id}/items/{item.Id}",
+                new UpdateChecklistItemRequest(item.Title, IsCompleted: true)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var afterReopen = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{taskCard.Id}"
+        );
+        Assert.IsNotNull(afterReopen);
+        Assert.AreEqual(backlogCol.Id, afterReopen.ColumnId);
+        Assert.IsNull(afterReopen.Resolution);
+    }
+
+    [TestMethod]
+    public async Task AutomationsV2_ConditionsMultiActionsNewTriggersAndExecutionLog_WorkEndToEnd()
+    {
+        using var factory = new AppWebApplicationFactory();
+        using var ownerClient = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(ownerClient, "autov2@example.com", "autov2owner");
+
+        var boardResp = await ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest("Automations v2 Board", KeyPrefix: "AV2")
+        );
+        boardResp.EnsureSuccessStatusCode();
+        var board = await boardResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+        var doneCol = board.Columns.First(c => c.Stage == ColumnStage.Done);
+
+        var hotLabel = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/labels",
+                new CreateBoardLabelRequest("Hotfix", "#dc2626")
+            )
+        ).Content.ReadFromJsonAsync<BoardLabelDto>();
+        Assert.IsNotNull(hotLabel);
+
+        var triageField = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/custom-fields",
+                new CreateBoardCustomFieldRequest("TriageNote", CustomFieldType.Text)
+            )
+        ).Content.ReadFromJsonAsync<BoardCustomFieldDto>();
+        Assert.IsNotNull(triageField);
+
+        // Rule 1: LabelAdded (Hotfix) AND priority == Urgent -> SetDueDateOffset(+4), AddComment, SetFlag(true), SetCustomField
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    Name: "Escalate Urgent Hotfix",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.LabelAdded,
+                    TriggerLabelId: hotLabel.Id,
+                    Conditions: [new AutomationConditionDto("priority", "eq", "Urgent")],
+                    Actions:
+                    [
+                        new AutomationActionSpecDto(
+                            AutomationActionType.SetDueDateOffset,
+                            ActionDueDateOffsetDays: 4
+                        ),
+                        new AutomationActionSpecDto(
+                            AutomationActionType.AddComment,
+                            ActionMessage: "Escalated automatically by v2 rule."
+                        ),
+                        new AutomationActionSpecDto(
+                            AutomationActionType.SetFlag,
+                            ActionFlagValue: true
+                        ),
+                        new AutomationActionSpecDto(
+                            AutomationActionType.SetCustomField,
+                            ActionCustomFieldId: triageField.Id,
+                            ActionCustomFieldValue: "P0-Escalated"
+                        ),
+                    ],
+                    ActionType: AutomationActionType.SetFlag
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Low priority card with Hotfix label should NOT pass IF condition
+        var lowCard = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Low priority tweak",
+                    Priority: CardPriority.Low,
+                    LabelIds: [hotLabel.Id]
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(lowCard);
+        Assert.IsFalse(lowCard.IsFlagged);
+        Assert.IsNull(lowCard.DueDate);
+        Assert.IsEmpty(lowCard.Comments);
+
+        // Urgent card with Hotfix label SHOULD match IF condition and run all 4 actions
+        var urgentCard = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Production crash",
+                    Priority: CardPriority.Urgent,
+                    LabelIds: [hotLabel.Id]
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(urgentCard);
+        Assert.IsTrue(urgentCard.IsFlagged);
+        Assert.IsNotNull(urgentCard.DueDate);
+        Assert.IsTrue(
+            urgentCard.Comments.Any(c => c.BodyMarkdown.Contains("Escalated automatically"))
+        );
+        Assert.IsTrue(
+            urgentCard.CustomFieldValues.Any(v =>
+                v.CustomFieldId == triageField.Id && v.TextValue == "P0-Escalated"
+            )
+        );
+
+        // Rule 2: AllChildCardsCompleted -> Move parent Epic to Done
+        var epicType = board.WorkItemTypes!.First(t => t.Name == "Epic");
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    Name: "Complete Parent On All Children Done",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.AllChildCardsCompleted,
+                    ActionType: AutomationActionType.MoveToColumn,
+                    ActionColumnId: doneCol.Id
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var parentEpic = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: "Parent Epic", WorkItemTypeId: epicType.Id)
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(parentEpic);
+
+        var childCard = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Sole Subtask",
+                    ParentCardId: parentEpic.Id
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(childCard);
+
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{childCard.Id}/move",
+                new MoveCardRequest(doneCol.Id)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var reloadedEpic = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{parentEpic.Id}"
+        );
+        Assert.IsNotNull(reloadedEpic);
+        Assert.AreEqual(doneCol.Id, reloadedEpic.ColumnId);
+
+        // Rule 3: CardUnblocked -> AddComment
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    Name: "Comment When Unblocked",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.CardUnblocked,
+                    Actions:
+                    [
+                        new AutomationActionSpecDto(
+                            AutomationActionType.AddComment,
+                            ActionMessage: "All blockers resolved."
+                        ),
+                    ],
+                    ActionType: AutomationActionType.AddComment,
+                    ActionMessage: "All blockers resolved."
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var blocker = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: "Blocker item")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        var dependent = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: "Blocked item")
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(blocker);
+        Assert.IsNotNull(dependent);
+
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{blocker.Id}/links",
+                new CreateCardLinkRequest(dependent.Id, CardLinkDirection.Blocks)
+            )
+        ).EnsureSuccessStatusCode();
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards/{blocker.Id}/move",
+                new MoveCardRequest(doneCol.Id)
+            )
+        ).EnsureSuccessStatusCode();
+
+        var unblockedDependent = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{dependent.Id}"
+        );
+        Assert.IsNotNull(unblockedDependent);
+        Assert.IsTrue(
+            unblockedDependent.Comments.Any(c => c.BodyMarkdown.Contains("All blockers resolved."))
+        );
+
+        // Rule 4: CardStaleInColumn + CardOverdue via ProcessStaleAndOverdueAsync + Execution log endpoint
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/automations",
+                new CreateBoardAutomationRuleRequest(
+                    Name: "Flag Stale",
+                    IsEnabled: true,
+                    TriggerType: AutomationTriggerType.CardStaleInColumn,
+                    TriggerStaleHours: 24,
+                    Actions:
+                    [
+                        new AutomationActionSpecDto(
+                            AutomationActionType.SetFlag,
+                            ActionFlagValue: true
+                        ),
+                    ],
+                    ActionType: AutomationActionType.SetFlag
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        var staleCard = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(
+                    todoCol.Id,
+                    Title: "Stale item",
+                    DueDate: DateTimeOffset.UtcNow.AddDays(-2)
+                )
+            )
+        ).Content.ReadFromJsonAsync<CardDetailDto>();
+        Assert.IsNotNull(staleCard);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var engine = scope.ServiceProvider.GetRequiredService<IAutomationRuleEngine>();
+            var processed = await engine.ProcessStaleAndOverdueAsync(
+                DateTimeOffset.UtcNow.AddHours(30)
+            );
+            Assert.IsGreaterThanOrEqualTo(1, processed);
+        }
+
+        var refreshedStale = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{staleCard.Id}"
+        );
+        Assert.IsNotNull(refreshedStale);
+        Assert.IsTrue(refreshedStale.IsFlagged);
+
+        var executions = await ownerClient.GetFromJsonAsync<BoardAutomationExecutionDto[]>(
+            $"/api/boards/{board.Id}/automations/executions"
+        );
+        Assert.IsNotNull(executions);
+        Assert.IsGreaterThanOrEqualTo(3, executions.Length);
+        Assert.IsTrue(executions.All(e => e.Succeeded));
+    }
+
+    [TestMethod]
+    public async Task WebhooksV2_OutboxDeadLetterReplayAndInboundProviders_WorkEndToEnd()
+    {
+        var sender = new ToggleWebhookSender { ShouldSucceed = false };
+        using var baseFactory = new AppWebApplicationFactory();
+        using var factory = baseFactory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IWebhookSender>();
+                services.AddSingleton<IWebhookSender>(sender);
+            });
+        });
+
+        using var ownerClient = factory.CreateClient();
+        using var anonClient = factory.CreateClient();
+        await RegisterAndAuthorizeAsync(ownerClient, "whv2@example.com", "whv2owner");
+
+        var board = await (
+            await ownerClient.PostAsJsonAsync(
+                "/api/boards",
+                new CreateBoardRequest("Webhooks v2 Board", KeyPrefix: "WHV")
+            )
+        ).Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(board);
+        var todoCol = board.Columns.First(c => c.Stage == ColumnStage.Active);
+
+        // Register outbound webhook while sender is failing
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/webhooks",
+                new CreateBoardWebhookRequest(
+                    Name: "Flaky Endpoint",
+                    Url: "https://hooks.example.com/flaky",
+                    Format: WebhookFormat.Slack,
+                    IsEnabled: true,
+                    Events: ["CardCreated"]
+                )
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Trigger CardCreated -> 1st attempt fails inline -> delivery is Failed (AttemptCount = 1)
+        (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/cards",
+                new CreateCardRequest(todoCol.Id, Title: "Outbox Test Card")
+            )
+        ).EnsureSuccessStatusCode();
+
+        // Simulate 2 retry cycles in worker -> DeadLettered after 3 total attempts
+        using (var scope = factory.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<IBoardWebhookService>();
+            var r1 = await svc.ProcessPendingDeliveriesAsync(DateTimeOffset.UtcNow.AddMinutes(1));
+            Assert.AreEqual(1, r1);
+            var r2 = await svc.ProcessPendingDeliveriesAsync(DateTimeOffset.UtcNow.AddMinutes(5));
+            Assert.AreEqual(1, r2);
+            var r3 = await svc.ProcessPendingDeliveriesAsync(DateTimeOffset.UtcNow.AddMinutes(15));
+            Assert.AreEqual(0, r3);
+        }
+
+        var deliveries = await ownerClient.GetFromJsonAsync<BoardWebhookDeliveryDto[]>(
+            $"/api/boards/{board.Id}/webhooks/deliveries"
+        );
+        Assert.IsNotNull(deliveries);
+        Assert.HasCount(1, deliveries);
+        Assert.AreEqual(WebhookDeliveryStatus.DeadLettered, deliveries[0].Status);
+        Assert.AreEqual(3, deliveries[0].AttemptCount);
+
+        // Endpoint recovers -> owner replays DeadLettered delivery
+        sender.ShouldSucceed = true;
+        var replayResp = await ownerClient.PostAsync(
+            $"/api/boards/{board.Id}/webhooks/deliveries/{deliveries[0].Id}/replay",
+            null
+        );
+        Assert.AreEqual(HttpStatusCode.OK, replayResp.StatusCode);
+        var replayed = await replayResp.Content.ReadFromJsonAsync<BoardWebhookDeliveryDto>();
+        Assert.IsNotNull(replayed);
+        Assert.AreEqual(WebhookDeliveryStatus.Succeeded, replayed.Status);
+        Assert.AreEqual(200, replayed.LastStatusCode);
+
+        // Inbound webhook: GitHub with HMAC secret
+        var ghCreated = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/webhooks/inbound",
+                new CreateBoardInboundWebhookRequest(
+                    Name: "GitHub Repo",
+                    Provider: InboundWebhookProvider.GitHub,
+                    TargetColumnId: todoCol.Id,
+                    Secret: "gh-hmac-secret"
+                )
+            )
+        ).Content.ReadFromJsonAsync<CreatedBoardInboundWebhookDto>();
+        Assert.IsNotNull(ghCreated);
+
+        var ghPayload =
+            """{"issue":{"number":42,"title":"Fix OAuth callback","body":"Details here","html_url":"https://github.com/org/repo/issues/42"}}""";
+        var badReq = new HttpRequestMessage(HttpMethod.Post, ghCreated.EndpointPath)
+        {
+            Content = new StringContent(ghPayload, Encoding.UTF8, "application/json"),
+        };
+        badReq.Headers.Add("X-Hub-Signature-256", "sha256=deadbeef");
+        var badResp = await anonClient.SendAsync(badReq);
+        Assert.AreEqual(HttpStatusCode.Forbidden, badResp.StatusCode);
+
+        var validSig =
+            "sha256="
+            + Convert.ToHexStringLower(
+                HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes("gh-hmac-secret"),
+                    Encoding.UTF8.GetBytes(ghPayload)
+                )
+            );
+        var goodReq = new HttpRequestMessage(HttpMethod.Post, ghCreated.EndpointPath)
+        {
+            Content = new StringContent(ghPayload, Encoding.UTF8, "application/json"),
+        };
+        goodReq.Headers.Add("X-Hub-Signature-256", validSig);
+        var goodResp = await anonClient.SendAsync(goodReq);
+        Assert.AreEqual(HttpStatusCode.OK, goodResp.StatusCode);
+        var ghResult = await goodResp.Content.ReadFromJsonAsync<InboundWebhookResultDto>();
+        Assert.IsNotNull(ghResult);
+        Assert.IsTrue(ghResult.Accepted);
+
+        var ghCard = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{ghResult.CardId}"
+        );
+        Assert.IsNotNull(ghCard);
+        Assert.AreEqual("#42: Fix OAuth callback", ghCard.Title);
+        Assert.IsTrue(
+            ghCard.Activities.Any(a => a.ClientAttribution == "Inbound Webhook: GitHub Repo")
+        );
+
+        // Inbound webhook: UptimeKuma down alert -> Urgent card
+        var ukCreated = await (
+            await ownerClient.PostAsJsonAsync(
+                $"/api/boards/{board.Id}/webhooks/inbound",
+                new CreateBoardInboundWebhookRequest(
+                    Name: "Uptime Monitor",
+                    Provider: InboundWebhookProvider.UptimeKuma,
+                    TargetColumnId: todoCol.Id
+                )
+            )
+        ).Content.ReadFromJsonAsync<CreatedBoardInboundWebhookDto>();
+        Assert.IsNotNull(ukCreated);
+
+        var ukResp = await anonClient.PostAsync(
+            ukCreated.EndpointPath,
+            new StringContent(
+                """{"monitor":{"name":"API Production"},"heartbeat":{"status":0},"msg":"503 Service Unavailable"}""",
+                Encoding.UTF8,
+                "application/json"
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, ukResp.StatusCode);
+        var ukResult = await ukResp.Content.ReadFromJsonAsync<InboundWebhookResultDto>();
+        Assert.IsNotNull(ukResult);
+
+        var ukCard = await ownerClient.GetFromJsonAsync<CardDetailDto>(
+            $"/api/boards/{board.Id}/cards/{ukResult.CardId}"
+        );
+        Assert.IsNotNull(ukCard);
+        Assert.AreEqual("[DOWN] API Production", ukCard.Title);
+        Assert.AreEqual(CardPriority.Urgent, ukCard.Priority);
+    }
+
+    private sealed class ToggleWebhookSender : IWebhookSender
+    {
+        public bool ShouldSucceed { get; set; }
+
+        public Task<WebhookSendResult> SendAsync(
+            string url,
+            WebhookFormat format,
+            string? secret,
+            WebhookDispatchPayload payload,
+            CancellationToken cancellationToken = default
+        ) =>
+            Task.FromResult(
+                ShouldSucceed
+                    ? new WebhookSendResult(true, 200)
+                    : new WebhookSendResult(false, 500, "HTTP 500 Internal Server Error")
+            );
     }
 
     private sealed record UnreadCountPayload(int UnreadCount);

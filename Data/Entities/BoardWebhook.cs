@@ -35,4 +35,7 @@ public sealed class BoardWebhook : IAuditable
     public string ModifiedBy { get; set; } = "System";
 
     public Board Board { get; set; } = null!;
+
+    public ICollection<BoardWebhookDelivery> Deliveries { get; set; } =
+        new List<BoardWebhookDelivery>();
 }

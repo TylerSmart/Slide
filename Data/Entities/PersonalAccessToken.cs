@@ -12,6 +12,10 @@ public sealed class PersonalAccessToken : IAuditable
 
     public string TokenHash { get; set; } = string.Empty;
 
+    public string Scopes { get; set; } = "read write";
+
+    public string? AllowedBoardIdsJson { get; set; }
+
     public DateTimeOffset? ExpiresAt { get; set; }
 
     public DateTimeOffset? LastUsedAt { get; set; }

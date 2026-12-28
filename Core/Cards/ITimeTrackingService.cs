@@ -31,6 +31,27 @@ public interface ITimeTrackingService
         CancellationToken cancellationToken = default
     );
 
+    Task<CardTimeEntryDto> UpdateTimeEntryAsync(
+        Guid userId,
+        Guid boardId,
+        Guid cardId,
+        Guid entryId,
+        UpdateTimeEntryRequest request,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<BoardTimeSummaryDto> GetBoardTimeSummaryAsync(
+        Guid userId,
+        Guid boardId,
+        int? days = null,
+        CancellationToken cancellationToken = default
+    );
+
+    Task<int> ScanRunawayTimersAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default
+    );
+
     Task DeleteTimeEntryAsync(
         Guid userId,
         Guid boardId,

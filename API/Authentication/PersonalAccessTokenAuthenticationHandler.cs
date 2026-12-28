@@ -47,6 +47,25 @@ public sealed class PersonalAccessTokenAuthenticationHandler(
                 );
             }
 
+            var patClaims = new List<Claim>
+            {
+                new("token_type", "pat"),
+                new("pat_id", validatedPat.TokenId.ToString()),
+                new("scope", validatedPat.Scopes),
+                new(
+                    "client_attribution",
+                    string.IsNullOrWhiteSpace(validatedPat.TokenName)
+                        ? "MCP PAT"
+                        : $"MCP PAT: {validatedPat.TokenName}"
+                ),
+            };
+            if (validatedPat.AllowedBoardIds is { Count: > 0 })
+            {
+                patClaims.Add(
+                    new Claim("allowed_board_ids", string.Join(',', validatedPat.AllowedBoardIds))
+                );
+            }
+
             return AuthenticateResult.Success(
                 BuildTicket(
                     validatedPat.UserId,
@@ -54,10 +73,7 @@ public sealed class PersonalAccessTokenAuthenticationHandler(
                     validatedPat.Username,
                     validatedPat.IsAdmin,
                     validatedPat.Role,
-                    [
-                        new Claim("token_type", "pat"),
-                        new Claim("pat_id", validatedPat.TokenId.ToString()),
-                    ]
+                    patClaims
                 )
             );
         }
@@ -87,6 +103,7 @@ public sealed class PersonalAccessTokenAuthenticationHandler(
                         new Claim("token_type", "mcp_oauth"),
                         new Claim("oauth_client_id", validatedOAuth.ClientId),
                         new Claim("scope", validatedOAuth.Scope),
+                        new Claim("client_attribution", $"MCP OAuth: {validatedOAuth.ClientId}"),
                     ]
                 )
             );
