@@ -161,23 +161,37 @@
         <td mat-cell *matCellDef="let card" class="col-column">
           <div class="list-col-cell-inner">
             @if (canEdit()) {
-              <mat-form-field
-                appearance="outline"
-                class="inline-mat-field select-field compact-mat-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-select
-                  #listColSelect
-                  [value]="card.columnId"
-                  (selectionChange)="onColumnSelect(card, $event.value, listColSelect)"
+              @if (isEditingCell(card.id, 'column')) {
+                <mat-form-field
+                  appearance="outline"
+                  class="inline-mat-field select-field compact-mat-field"
+                  subscriptSizing="dynamic"
+                >
+                  <mat-select
+                    #activeInlineSelect
+                    [value]="card.columnId"
+                    (selectionChange)="onColumnSelect(card, $event.value, activeInlineSelect)"
+                    (closed)="closeInlineSelect()"
+                    [attr.aria-label]="'Status for ' + card.cardKey"
+                    data-testid="list-col-select"
+                  >
+                    @for (col of allowedColumnsForCard(card); track col.id) {
+                      <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              } @else {
+                <button
+                  type="button"
+                  class="inline-select-trigger"
+                  (click)="activateInlineSelect(card.id, 'column')"
                   [attr.aria-label]="'Status for ' + card.cardKey"
                   data-testid="list-col-select"
                 >
-                  @for (col of allowedColumnsForCard(card); track col.id) {
-                    <mat-option [value]="col.id">{{ col.title }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
+                  <span class="inline-select-label">{{ columnTitle(card.columnId) }}</span>
+                  <mat-icon aria-hidden="true">arrow_drop_down</mat-icon>
+                </button>
+              }
             } @else {
               <span class="list-status-pill">{{ columnTitle(card.columnId) }}</span>
             }
@@ -461,22 +475,37 @@
         </th>
         <td mat-cell *matCellDef="let card" class="col-priority">
           @if (canEdit()) {
-            <mat-form-field
-              appearance="outline"
-              class="inline-mat-field select-field compact-mat-field"
-              subscriptSizing="dynamic"
-            >
-              <mat-select
-                [value]="card.priority"
-                (selectionChange)="onPrioritySelect(card, $event.value)"
+            @if (isEditingCell(card.id, 'priority')) {
+              <mat-form-field
+                appearance="outline"
+                class="inline-mat-field select-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-select
+                  #activeInlineSelect
+                  [value]="card.priority"
+                  (selectionChange)="onPrioritySelect(card, $event.value)"
+                  (closed)="closeInlineSelect()"
+                  [attr.aria-label]="'Priority for ' + card.cardKey"
+                  data-testid="list-priority-select"
+                >
+                  @for (opt of priorityOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else {
+              <button
+                type="button"
+                class="inline-select-trigger"
+                (click)="activateInlineSelect(card.id, 'priority')"
                 [attr.aria-label]="'Priority for ' + card.cardKey"
                 data-testid="list-priority-select"
               >
-                @for (opt of priorityOptions; track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+                <span class="inline-select-label">{{ priorityLabel(card.priority) }}</span>
+                <mat-icon aria-hidden="true">arrow_drop_down</mat-icon>
+              </button>
+            }
           } @else {
             <span class="list-priority-badge" [style.color]="priorityColor(card.priority)">
               <mat-icon aria-hidden="true">{{ priorityIcon(card.priority) }}</mat-icon>
@@ -585,8 +614,14 @@
           @if (card.assignees.length > 0) {
             <div class="assignees-cell-inner">
               @for (a of card.assignees; track a.userId) {
-                <span class="list-assignee-avatar" [matTooltip]="a.username">
-                  {{ a.username.charAt(0).toUpperCase() }}
+                @let c = avatarColors(a.username);
+                <span
+                  class="list-assignee-avatar"
+                  [style.background-color]="c.bg"
+                  [style.color]="c.fg"
+                  [matTooltip]="a.username"
+                >
+                  {{ avatarInitials(a.username) }}
                 </span>
               }
               <span class="assignee-text">
@@ -707,7 +742,14 @@
           Tracked
         </th>
         <td mat-cell *matCellDef="let card" class="col-tracked tracked-cell">
-          {{ formatDuration(card.totalTrackedSeconds) }}
+          @if (activeTimer()?.cardId === card.id) {
+            <span class="card-timer-running-badge" data-testid="list-active-timer-badge">
+              <span class="card-timer-pulse-dot" aria-hidden="true"></span>
+              <span>Running</span>
+            </span>
+          } @else {
+            {{ formatDuration(card.totalTrackedSeconds) }}
+          }
         </td>
       </ng-container>
 

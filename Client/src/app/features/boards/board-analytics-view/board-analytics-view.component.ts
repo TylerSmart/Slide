@@ -6,6 +6,7 @@ import {
   inject,
   input,
   model,
+  output,
   signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -14,11 +15,15 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { Subscription } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { fromIsoDateString } from '../../../core/api/iso-date';
-import type { BoardFlowAnalyticsDto } from '../../../core/models/analytics.models';
-import { ColumnStages } from '../../../core/models/board.models';
+import type {
+  BoardAnalyticsQuery,
+  BoardFlowAnalyticsDto,
+} from '../../../core/models/analytics.models';
+import { BoardDetailDto, ColumnStages } from '../../../core/models/board.models';
 import { AnalyticsService } from '../../../core/services/analytics/analytics.service';
 import {
   AnalyticsChartComponent,
@@ -44,6 +49,7 @@ function formatShortDate(iso: string): string {
     MatIconModule,
     MatProgressSpinnerModule,
     MatSelectModule,
+    MatTooltipModule,
     AnalyticsChartComponent,
   ],
   templateUrl: './board-analytics-view.component.html',
@@ -54,9 +60,18 @@ export class BoardAnalyticsViewComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   readonly boardId = input.required<string>();
+  readonly board = input<BoardDetailDto | null>(null);
+  readonly openCard = output<string>();
 
   readonly windowDays = model<number>(30);
   readonly weightMode = model<AnalyticsWeightMode>('cards');
+  protected readonly projectBoardFilter = signal<string | null>(null);
+  protected readonly workItemTypeFilter = signal<string | null>(null);
+  protected readonly assigneeFilter = signal<string | null>(null);
+  protected readonly labelFilter = signal<string | null>(null);
+  protected readonly excludeWeekends = signal<boolean>(false);
+  protected readonly windowRelativeCfd = signal<boolean>(false);
+
   protected readonly loading = signal<boolean>(true);
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly analytics = signal<BoardFlowAnalyticsDto | null>(null);
@@ -64,13 +79,50 @@ export class BoardAnalyticsViewComponent {
   protected readonly columnStages = ColumnStages;
 
   private activeSub: Subscription | null = null;
+  private lastLoadedBoardId: string | null = null;
 
   constructor() {
     effect(() => {
       const id = this.boardId();
+      if (this.lastLoadedBoardId !== null && this.lastLoadedBoardId !== id) {
+        this.projectBoardFilter.set(null);
+        this.workItemTypeFilter.set(null);
+        this.assigneeFilter.set(null);
+        this.labelFilter.set(null);
+      }
+      this.lastLoadedBoardId = id;
+
       const days = this.windowDays();
+      const projectBoardId = this.projectBoardFilter();
+      const workItemTypeId = this.workItemTypeFilter();
+      const assigneeId = this.assigneeFilter();
+      const labelId = this.labelFilter();
+      const excludeWeekends = this.excludeWeekends();
+      const windowRelativeCfd = this.windowRelativeCfd();
+
       if (id) {
-        this.load(id, days);
+        const hasQueryFlags = Boolean(
+          projectBoardId ||
+          workItemTypeId ||
+          assigneeId ||
+          labelId ||
+          excludeWeekends ||
+          windowRelativeCfd,
+        );
+        this.load(
+          id,
+          hasQueryFlags
+            ? {
+                windowDays: days,
+                projectBoardId,
+                workItemTypeId,
+                assigneeId,
+                labelId,
+                excludeWeekends,
+                windowRelativeCfd,
+              }
+            : days,
+        );
       }
     });
 
@@ -81,6 +133,15 @@ export class BoardAnalyticsViewComponent {
 
   protected readonly metricAxisUnit = computed(() =>
     this.weightMode() === 'points' ? ' pts' : '',
+  );
+
+  protected readonly hasActiveFilters = computed(() =>
+    Boolean(
+      this.projectBoardFilter() ||
+      this.workItemTypeFilter() ||
+      this.assigneeFilter() ||
+      this.labelFilter(),
+    ),
   );
 
   protected readonly cfdLabels = computed<readonly string[]>(() =>
@@ -158,8 +219,8 @@ export class BoardAnalyticsViewComponent {
     return Math.min(100, Math.round((metric / this.maxColumnMetric()) * 100));
   }
 
-  protected formatHours(hours: number | null): string {
-    if (hours === null) {
+  protected formatHours(hours: number | null | undefined): string {
+    if (hours === null || hours === undefined) {
       return '--';
     }
     if (hours >= 48) {
@@ -168,12 +229,26 @@ export class BoardAnalyticsViewComponent {
     return `${hours.toFixed(1)}h`;
   }
 
-  private load(boardId: string, days: number): void {
+  protected formatEfficiency(percent: number | null | undefined): string {
+    if (percent === null || percent === undefined) {
+      return '--';
+    }
+    return `${percent.toFixed(1)}%`;
+  }
+
+  protected clearFilters(): void {
+    this.projectBoardFilter.set(null);
+    this.workItemTypeFilter.set(null);
+    this.assigneeFilter.set(null);
+    this.labelFilter.set(null);
+  }
+
+  private load(boardId: string, daysOrQuery: number | BoardAnalyticsQuery): void {
     this.activeSub?.unsubscribe();
     this.loading.set(true);
     this.errorMessage.set(null);
 
-    this.activeSub = this.analyticsService.getBoardAnalytics(boardId, days).subscribe({
+    this.activeSub = this.analyticsService.getBoardAnalytics(boardId, daysOrQuery).subscribe({
       next: (dto) => {
         this.analytics.set(dto);
         this.loading.set(false);

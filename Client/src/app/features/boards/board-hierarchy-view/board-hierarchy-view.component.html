@@ -60,14 +60,41 @@
       mat-table
       [dataSource]="tableRows()"
       [trackBy]="trackByRowId"
+      cdkDropList
+      [cdkDropListData]="tableRows()"
+      [cdkDropListDisabled]="!canEdit()"
+      (cdkDropListDropped)="onTreeRowDrop($event)"
       class="hierarchy-table"
       aria-label="Work item hierarchy tree"
     >
+      <ng-container matColumnDef="select">
+        <th mat-header-cell *matHeaderCellDef class="col-select" aria-label="Select items"></th>
+        <td mat-cell *matCellDef="let row" class="col-select">
+          <mat-checkbox
+            [checked]="selectedCardIds().has(row.card.id)"
+            (click)="onRowCheckboxClick(row.card.id, $event)"
+            [attr.aria-label]="'Select ' + row.card.cardKey"
+            [attr.data-testid]="'tree-select-' + row.card.cardKey"
+          ></mat-checkbox>
+        </td>
+      </ng-container>
+
       <ng-container matColumnDef="workItem">
         <th mat-header-cell *matHeaderCellDef class="col-work-item">Work Item</th>
         <td mat-cell *matCellDef="let row" class="col-work-item">
           <div class="tree-item-cell">
             @if (canEdit()) {
+              <button
+                mat-icon-button
+                type="button"
+                class="compact-icon-btn tree-drag-handle"
+                cdkDragHandle
+                aria-label="Drag to reorder item"
+                matTooltip="Drag to reorder"
+                data-testid="tree-drag-handle"
+              >
+                <mat-icon>drag_indicator</mat-icon>
+              </button>
               <button
                 mat-icon-button
                 type="button"
@@ -186,23 +213,37 @@
         <th mat-header-cell *matHeaderCellDef class="col-column">Status</th>
         <td mat-cell *matCellDef="let row" class="col-column">
           @if (canEdit()) {
-            <mat-form-field
-              appearance="outline"
-              class="inline-mat-field select-field compact-mat-field"
-              subscriptSizing="dynamic"
-            >
-              <mat-select
-                #treeColSelect
-                [value]="row.card.columnId"
-                (selectionChange)="onColumnSelect(row.card, $event.value, treeColSelect)"
+            @if (isEditingCell(row.card.id, 'column')) {
+              <mat-form-field
+                appearance="outline"
+                class="inline-mat-field select-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-select
+                  #activeInlineSelect
+                  [value]="row.card.columnId"
+                  (selectionChange)="onColumnSelect(row.card, $event.value, activeInlineSelect)"
+                  (closed)="closeInlineSelect()"
+                  [attr.aria-label]="'Status for ' + row.card.cardKey"
+                  data-testid="tree-col-select"
+                >
+                  @for (col of allowedColumnsForCard(row.card); track col.id) {
+                    <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else {
+              <button
+                type="button"
+                class="inline-select-trigger"
+                (click)="activateInlineSelect(row.card.id, 'column')"
                 [attr.aria-label]="'Status for ' + row.card.cardKey"
                 data-testid="tree-col-select"
               >
-                @for (col of allowedColumnsForCard(row.card); track col.id) {
-                  <mat-option [value]="col.id">{{ col.title }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+                <span class="inline-select-label">{{ columnTitle(row.card.columnId) }}</span>
+                <mat-icon aria-hidden="true">arrow_drop_down</mat-icon>
+              </button>
+            }
           } @else {
             <span class="tree-status-pill" data-testid="tree-status-pill">
               {{ columnTitle(row.card.columnId) }}
@@ -215,22 +256,37 @@
         <th mat-header-cell *matHeaderCellDef class="col-priority">Priority</th>
         <td mat-cell *matCellDef="let row" class="col-priority">
           @if (canEdit()) {
-            <mat-form-field
-              appearance="outline"
-              class="inline-mat-field select-field compact-mat-field"
-              subscriptSizing="dynamic"
-            >
-              <mat-select
-                [value]="row.card.priority"
-                (selectionChange)="onPrioritySelect(row.card, $event.value)"
+            @if (isEditingCell(row.card.id, 'priority')) {
+              <mat-form-field
+                appearance="outline"
+                class="inline-mat-field select-field compact-mat-field"
+                subscriptSizing="dynamic"
+              >
+                <mat-select
+                  #activeInlineSelect
+                  [value]="row.card.priority"
+                  (selectionChange)="onPrioritySelect(row.card, $event.value)"
+                  (closed)="closeInlineSelect()"
+                  [attr.aria-label]="'Priority for ' + row.card.cardKey"
+                  data-testid="tree-priority-select"
+                >
+                  @for (opt of priorityOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            } @else {
+              <button
+                type="button"
+                class="inline-select-trigger"
+                (click)="activateInlineSelect(row.card.id, 'priority')"
                 [attr.aria-label]="'Priority for ' + row.card.cardKey"
                 data-testid="tree-priority-select"
               >
-                @for (opt of priorityOptions; track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+                <span class="inline-select-label">{{ priorityLabel(row.card.priority) }}</span>
+                <mat-icon aria-hidden="true">arrow_drop_down</mat-icon>
+              </button>
+            }
           } @else {
             <span class="tree-priority-badge" [style.color]="priorityColor(row.card.priority)">
               <mat-icon aria-hidden="true">{{ priorityIcon(row.card.priority) }}</mat-icon>
@@ -275,6 +331,23 @@
               </span>
             }
           </div>
+        </td>
+      </ng-container>
+
+      <ng-container matColumnDef="dueDate">
+        <th mat-header-cell *matHeaderCellDef class="col-due-date">Due</th>
+        <td mat-cell *matCellDef="let row" class="col-due-date">
+          @if (row.card.dueDate) {
+            <span
+              class="tree-due-chip"
+              [class.is-overdue]="isCardOverdue(row.card)"
+              data-testid="tree-due-cell"
+            >
+              {{ row.card.dueDate | date: 'MMM d' }}
+            </span>
+          } @else {
+            <span class="muted">—</span>
+          }
         </td>
       </ng-container>
 
@@ -347,6 +420,36 @@
                   <span>Move to top level</span>
                 </button>
               }
+              <button
+                mat-menu-item
+                type="button"
+                [matMenuTriggerFor]="changeParentMenu"
+                data-testid="tree-change-parent-trigger"
+              >
+                <mat-icon>drive_file_move</mat-icon>
+                <span>Change Parent...</span>
+              </button>
+              <mat-menu #changeParentMenu="matMenu">
+                @if (row.card.parentCardId) {
+                  <button
+                    mat-menu-item
+                    type="button"
+                    (click)="reparentCard.emit({ card: row.card, parentCardId: null })"
+                  >
+                    <span>None (top level)</span>
+                  </button>
+                }
+                @for (candidate of changeParentCandidates(row.card); track candidate.id) {
+                  <button
+                    mat-menu-item
+                    type="button"
+                    [disabled]="candidate.id === row.card.parentCardId"
+                    (click)="reparentCard.emit({ card: row.card, parentCardId: candidate.id })"
+                  >
+                    <span>{{ candidate.cardKey }} · {{ candidate.title }}</span>
+                  </button>
+                }
+              </mat-menu>
               <button mat-menu-item type="button" (click)="openCard.emit(row.card.cardKey)">
                 <mat-icon>open_in_new</mat-icon>
                 <span>Open details</span>
@@ -468,6 +571,9 @@
       <tr
         mat-row
         *matRowDef="let row; columns: displayedColumns(); when: isCardRow"
+        cdkDrag
+        [cdkDragData]="row"
+        [cdkDragDisabled]="!canEdit()"
         [class.is-context-ancestor]="row.isContextAncestor"
         [class.is-epic-row]="(row.card.workItemTypeHierarchyLevel ?? 0) >= 1"
         data-testid="tree-view-row"

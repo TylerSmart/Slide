@@ -1,37 +1,162 @@
 <section class="analytics-container" data-testid="board-analytics-view">
   <header class="analytics-controls">
-    <div class="controls-title">
-      <h2>Flow Analytics</h2>
-      <p>Lead time, cycle time, throughput, and cumulative flow across recent work.</p>
+    <div class="controls-top-row">
+      <div class="controls-title">
+        <h2>Flow Analytics</h2>
+        <p>Lead time, active cycle time, efficiency, aging WIP, and cumulative flow.</p>
+      </div>
+
+      <div class="controls-actions">
+        <mat-form-field
+          appearance="outline"
+          subscriptSizing="dynamic"
+          class="compact-mat-field window-select"
+        >
+          <mat-label>Window</mat-label>
+          <mat-select
+            [value]="windowDays()"
+            (selectionChange)="windowDays.set($event.value)"
+            data-testid="analytics-window-select"
+          >
+            <mat-option [value]="7">Last 7 days</mat-option>
+            <mat-option [value]="30">Last 30 days</mat-option>
+            <mat-option [value]="90">Last 90 days</mat-option>
+          </mat-select>
+        </mat-form-field>
+
+        <mat-button-toggle-group
+          [value]="weightMode()"
+          (change)="weightMode.set($event.value)"
+          aria-label="Analytics metric weight"
+          data-testid="analytics-weight-toggle"
+        >
+          <mat-button-toggle value="cards">Card Count</mat-button-toggle>
+          <mat-button-toggle value="points">Story Points</mat-button-toggle>
+        </mat-button-toggle-group>
+      </div>
     </div>
 
-    <div class="controls-actions">
-      <mat-form-field
-        appearance="outline"
-        subscriptSizing="dynamic"
-        class="compact-mat-field window-select"
-      >
-        <mat-label>Window</mat-label>
-        <mat-select
-          [value]="windowDays()"
-          (selectionChange)="windowDays.set($event.value)"
-          data-testid="analytics-window-select"
-        >
-          <mat-option [value]="7">Last 7 days</mat-option>
-          <mat-option [value]="30">Last 30 days</mat-option>
-          <mat-option [value]="90">Last 90 days</mat-option>
-        </mat-select>
-      </mat-form-field>
+    <div class="controls-filters-row">
+      @if (board(); as b) {
+        @if ((b.projectBoards?.length ?? 0) > 1) {
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field filter-select"
+          >
+            <mat-label>Sub-board</mat-label>
+            <mat-select
+              [value]="projectBoardFilter()"
+              (selectionChange)="projectBoardFilter.set($event.value)"
+              data-testid="analytics-subboard-filter"
+            >
+              <mat-option [value]="null">All Views</mat-option>
+              @for (pb of b.projectBoards ?? []; track pb.id) {
+                <mat-option [value]="pb.id">{{ pb.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
 
-      <mat-button-toggle-group
-        [value]="weightMode()"
-        (change)="weightMode.set($event.value)"
-        aria-label="Analytics metric weight"
-        data-testid="analytics-weight-toggle"
+        @if ((b.workItemTypes?.length ?? 0) > 0) {
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field filter-select"
+          >
+            <mat-label>Type</mat-label>
+            <mat-select
+              [value]="workItemTypeFilter()"
+              (selectionChange)="workItemTypeFilter.set($event.value)"
+              data-testid="analytics-type-filter"
+            >
+              <mat-option [value]="null">All Types</mat-option>
+              @for (wit of b.workItemTypes ?? []; track wit.id) {
+                <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+
+        @if (b.members.length > 0) {
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field filter-select"
+          >
+            <mat-label>Assignee</mat-label>
+            <mat-select
+              [value]="assigneeFilter()"
+              (selectionChange)="assigneeFilter.set($event.value)"
+              data-testid="analytics-assignee-filter"
+            >
+              <mat-option [value]="null">Anyone</mat-option>
+              @for (m of b.members; track m.userId) {
+                <mat-option [value]="m.userId">{{ m.username }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+
+        @if (b.labels.length > 0) {
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field filter-select"
+          >
+            <mat-label>Label</mat-label>
+            <mat-select
+              [value]="labelFilter()"
+              (selectionChange)="labelFilter.set($event.value)"
+              data-testid="analytics-label-filter"
+            >
+              <mat-option [value]="null">All Labels</mat-option>
+              @for (lbl of b.labels; track lbl.id) {
+                <mat-option [value]="lbl.id">{{ lbl.name }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+      }
+
+      <button
+        mat-stroked-button
+        type="button"
+        class="analytics-toggle-btn"
+        [class.is-active]="excludeWeekends()"
+        [attr.aria-pressed]="excludeWeekends()"
+        matTooltip="Exclude Saturday and Sunday hours from cycle, lead, and aging times"
+        (click)="excludeWeekends.update((v) => !v)"
+        data-testid="analytics-exclude-weekends"
       >
-        <mat-button-toggle value="cards">Card Count</mat-button-toggle>
-        <mat-button-toggle value="points">Story Points</mat-button-toggle>
-      </mat-button-toggle-group>
+        <mat-icon aria-hidden="true">weekend</mat-icon>
+        <span>Exclude weekends</span>
+      </button>
+
+      <button
+        mat-stroked-button
+        type="button"
+        class="analytics-toggle-btn"
+        [class.is-active]="windowRelativeCfd()"
+        [attr.aria-pressed]="windowRelativeCfd()"
+        matTooltip="Subtract historical Done items completed before the window start"
+        (click)="windowRelativeCfd.update((v) => !v)"
+        data-testid="analytics-window-relative-cfd"
+      >
+        <mat-icon aria-hidden="true">stacked_line_chart</mat-icon>
+        <span>Window-only Done</span>
+      </button>
+
+      @if (hasActiveFilters()) {
+        <button
+          mat-button
+          type="button"
+          (click)="clearFilters()"
+          data-testid="analytics-clear-filters"
+        >
+          Clear filters
+        </button>
+      }
     </div>
   </header>
 
@@ -54,6 +179,17 @@
         <span class="kpi-label">Avg Lead Time</span>
         <strong class="kpi-value">{{ formatHours(data.averageLeadTimeHours) }}</strong>
         <span class="kpi-sub">Median: {{ formatHours(data.medianLeadTimeHours) }}</span>
+      </article>
+
+      <article class="kpi-card" data-testid="analytics-efficiency-kpi">
+        <span class="kpi-label">Flow Efficiency</span>
+        <strong class="kpi-value">{{ formatEfficiency(data.flowEfficiencyPercent) }}</strong>
+        <span class="kpi-sub">
+          85th SLE: {{ formatHours(data.cycleTimeSle85Hours) }}
+          @if ((data.excludedNonDeliveryCount ?? 0) > 0) {
+            · {{ data.excludedNonDeliveryCount }} non-delivery excl.
+          }
+        </span>
       </article>
 
       <article class="kpi-card">
@@ -91,6 +227,9 @@
           <h3>Cumulative Flow Diagram</h3>
           <span class="chart-sub">
             {{ weightMode() === 'points' ? 'Story Points' : 'Cards' }}
+            @if (data.windowRelativeCfd) {
+              · Window Done
+            }
           </span>
         </div>
 
@@ -136,39 +275,119 @@
       </section>
     </div>
 
-    <section class="chart-card" data-testid="analytics-column-distribution">
-      <div class="chart-card-header">
-        <h3>Current Column Distribution</h3>
-      </div>
+    <div class="charts-grid">
+      <section class="chart-card" data-testid="analytics-column-distribution">
+        <div class="chart-card-header">
+          <h3>Current Column Distribution</h3>
+        </div>
 
-      <div class="dist-list">
-        @for (col of data.columnDistribution; track col.columnId) {
-          <div class="dist-row" [class.over-wip]="col.isOverWip">
-            <div class="dist-meta">
-              <span class="dist-name">{{ col.title }}</span>
-              <span class="dist-value">
-                @if (weightMode() === 'points') {
-                  {{ col.storyPoints }} pts
-                } @else {
-                  {{ col.cardCount }} card(s)
-                }
-                @if (col.wipLimit !== null) {
-                  · WIP {{ col.cardCount }}/{{ col.wipLimit }}
-                }
-              </span>
+        <div class="dist-list">
+          @for (col of data.columnDistribution; track col.columnId) {
+            <div class="dist-row" [class.over-wip]="col.isOverWip">
+              <div class="dist-meta">
+                <span class="dist-name">{{ col.title }}</span>
+                <span class="dist-value">
+                  @if (weightMode() === 'points') {
+                    {{ col.storyPoints }} pts
+                  } @else {
+                    {{ col.cardCount }} card(s)
+                  }
+                  @if (col.wipLimit !== null) {
+                    · WIP {{ col.cardCount }}/{{ col.wipLimit }}
+                  }
+                </span>
+              </div>
+              <div class="dist-track">
+                <div
+                  class="dist-fill"
+                  [style.width.%]="columnPercentage(col.cardCount, col.storyPoints)"
+                  [style.background-color]="
+                    col.isOverWip ? 'var(--mat-sys-error)' : col.color || 'var(--app-chart-1)'
+                  "
+                ></div>
+              </div>
             </div>
-            <div class="dist-track">
-              <div
-                class="dist-fill"
-                [style.width.%]="columnPercentage(col.cardCount, col.storyPoints)"
-                [style.background-color]="
-                  col.isOverWip ? 'var(--mat-sys-error)' : col.color || 'var(--app-chart-1)'
-                "
-              ></div>
-            </div>
+          }
+        </div>
+      </section>
+
+      @if ((data.agingWip?.length ?? 0) > 0) {
+        <section class="chart-card" data-testid="analytics-aging-wip">
+          <div class="chart-card-header">
+            <h3>Aging Work in Progress</h3>
+            <span class="chart-sub">
+              Click any item to inspect
+              @if (data.cycleTimeSle85Hours !== null && data.cycleTimeSle85Hours !== undefined) {
+                · 85th SLE {{ formatHours(data.cycleTimeSle85Hours) }}
+              }
+            </span>
           </div>
-        }
-      </div>
-    </section>
+
+          <div class="aging-wip-list">
+            @for (item of data.agingWip ?? []; track item.cardId) {
+              <button
+                type="button"
+                class="aging-wip-row"
+                [class.over-sle]="item.exceedsSle"
+                (click)="openCard.emit(item.cardKey)"
+                [attr.data-testid]="'aging-wip-' + item.cardKey"
+              >
+                <div class="aging-wip-main">
+                  <span class="item-key">{{ item.cardKey }}</span>
+                  <span class="item-title">{{ item.title }}</span>
+                </div>
+                <div class="aging-wip-meta">
+                  <span class="col-pill">{{ item.columnTitle }}</span>
+                  @if (item.isBlocked) {
+                    <span class="risk-pill is-blocked">Blocked</span>
+                  }
+                  @if (item.exceedsSle) {
+                    <span class="risk-pill is-over-sle">Over SLE</span>
+                  }
+                  <strong class="age-value">{{ formatHours(item.ageInActiveHours) }}</strong>
+                </div>
+              </button>
+            }
+          </div>
+        </section>
+      }
+    </div>
+
+    @if ((data.epicBurnup?.length ?? 0) > 0) {
+      <section class="chart-card" data-testid="analytics-epic-burnup">
+        <div class="chart-card-header">
+          <h3>Epic Burnup Progress</h3>
+          <span class="chart-sub">Scope &amp; completed work across active parent epics</span>
+        </div>
+
+        <div class="burnup-list">
+          @for (epic of data.epicBurnup ?? []; track epic.epicCardId) {
+            <button
+              type="button"
+              class="burnup-row"
+              (click)="openCard.emit(epic.cardKey)"
+              [attr.data-testid]="'epic-burnup-' + epic.cardKey"
+            >
+              <div class="burnup-top">
+                <div class="burnup-name-wrap">
+                  <span class="item-key">{{ epic.cardKey }}</span>
+                  <span class="item-title">{{ epic.title }}</span>
+                </div>
+                <span class="burnup-stats">
+                  {{ epic.completedChildCards }}/{{ epic.totalChildCards }} items
+                  @if (epic.totalStoryPoints > 0) {
+                    · {{ epic.completedStoryPoints }}/{{ epic.totalStoryPoints }} pts
+                  }
+                  · <strong>{{ epic.completionPercent }}%</strong>
+                </span>
+              </div>
+              <div class="dist-track">
+                <div class="dist-fill is-burnup" [style.width.%]="epic.completionPercent"></div>
+              </div>
+            </button>
+          }
+        </div>
+      </section>
+    }
   }
 </section>

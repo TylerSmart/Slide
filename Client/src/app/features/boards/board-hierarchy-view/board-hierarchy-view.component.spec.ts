@@ -497,4 +497,104 @@ describe('BoardHierarchyViewComponent', () => {
       ),
     ).toBe(false);
   });
+
+  it('sorts siblings by positional ordinal and renders due dates, selection checkboxes, and parent menu', async () => {
+    const secondChild = makeCard(4, {
+      id: 'story-4',
+      title: 'Earlier Sibling',
+      workItemTypeId: 'wit-task',
+      workItemTypeName: 'Task',
+      workItemTypeHierarchyLevel: 0,
+      parentCardId: 'epic-1',
+      position: 'A0',
+      dueDate: '2020-01-10T12:00:00.000Z',
+    });
+    const laterHigherLevelSibling = makeCard(5, {
+      id: 'epic-child',
+      title: 'Later Sibling',
+      workItemTypeId: 'wit-epic',
+      workItemTypeName: 'Epic',
+      workItemTypeHierarchyLevel: 1,
+      parentCardId: 'epic-1',
+      position: 'A1',
+      dueDate: '2099-05-01T12:00:00.000Z',
+    });
+
+    const customHierarchy = [epic1, laterHigherLevelSibling, secondChild];
+    fixture.componentRef.setInput('cards', customHierarchy);
+    fixture.componentRef.setInput('allCards', customHierarchy);
+    fixture.componentRef.setInput('selectionMode', true);
+    fixture.componentRef.setInput('selectedCardIds', new Set(['epic-1']));
+    fixture.detectChanges();
+
+    const rows = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="tree-view-row"]'),
+    ) as HTMLElement[];
+    expect(rows.map((r) => r.getAttribute('data-card-key'))).toEqual([
+      'CORE-1',
+      'CORE-4',
+      'CORE-5',
+    ]);
+
+    const dueCells = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="tree-due-cell"]'),
+    ) as HTMLElement[];
+    expect(dueCells.length).toBe(2);
+    expect(dueCells[0].classList.contains('is-overdue')).toBe(true);
+    expect(dueCells[1].classList.contains('is-overdue')).toBe(false);
+
+    const emittedSelections: { cardId: string; shiftKey: boolean }[] = [];
+    fixture.componentInstance.toggleCardSelection.subscribe((e) => emittedSelections.push(e));
+    const checkboxInput = fixture.nativeElement.querySelector(
+      '[data-testid="tree-select-CORE-4"] input',
+    ) as HTMLInputElement;
+    expect(checkboxInput).toBeTruthy();
+    checkboxInput.click();
+    fixture.detectChanges();
+    expect(emittedSelections).toEqual([{ cardId: 'story-4', shiftKey: false }]);
+    expect(
+      fixture.componentInstance['changeParentCandidates'](epic1).some(
+        (c) => c.id === 'story-4' || c.id === 'epic-1',
+      ),
+    ).toBe(false);
+  });
+
+  it('emits reorderCard on tree row drag drop and prevents descendant parent cycles', () => {
+    const task3 = makeCard(3, {
+      id: 'task-3',
+      title: 'Second Task',
+      parentCardId: 'epic-1',
+      position: 'V0003',
+    });
+    const task4 = makeCard(4, {
+      id: 'task-4',
+      title: 'Third Task',
+      parentCardId: 'epic-1',
+      position: 'V0004',
+    });
+    const dragCards = [epic1, story2, task3, task4];
+    fixture.componentRef.setInput('cards', dragCards);
+    fixture.componentRef.setInput('allCards', dragCards);
+    fixture.detectChanges();
+
+    const reordered: {
+      card: CardSummaryDto;
+      beforeCardId: string | null;
+      afterCardId: string | null;
+      parentCardId: string | null;
+    }[] = [];
+    fixture.componentInstance.reorderCard.subscribe((e) => reordered.push(e));
+
+    // Drop task4 (index 3) between story2 (index 1) and task3 (index 2)
+    fixture.componentInstance['onTreeRowDrop']({
+      previousIndex: 3,
+      currentIndex: 2,
+    } as never);
+
+    expect(reordered.length).toBe(1);
+    expect(reordered[0].card.id).toBe('task-4');
+    expect(reordered[0].parentCardId).toBe('epic-1');
+    expect(reordered[0].afterCardId).toBe('story-2');
+    expect(reordered[0].beforeCardId).toBe('task-3');
+  });
 });

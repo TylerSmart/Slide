@@ -65,6 +65,7 @@ describe('BoardPortabilityDialogComponent', () => {
   };
 
   const mockPortabilityService = {
+    exportBoardZip: vi.fn(() => of(new Blob(['zip']))),
     exportBoardJson: vi.fn(() => of(new Blob(['{}']))),
     exportBoardCsv: vi.fn(() => of(new Blob(['Title']))),
     exportBoardMarkdown: vi.fn(() => of(new Blob(['# MD']))),

@@ -1,4 +1,4 @@
-<h2 mat-dialog-title>Import Board from Slide JSON</h2>
+<h2 mat-dialog-title>Import Board from Slide Backup</h2>
 
 <mat-dialog-content class="json-import-content">
   @if (errorMessage(); as error) {
@@ -9,7 +9,7 @@
     <input
       #jsonFileInput
       type="file"
-      accept=".json,application/json"
+      accept=".json,.zip,.slide.zip,application/json,application/zip"
       class="sr-file-input"
       (change)="onFileSelected($event)"
       data-testid="json-file-input"
@@ -21,7 +21,7 @@
       data-testid="json-file-picker-btn"
     >
       <mat-icon>upload_file</mat-icon>
-      <span>{{ selectedFileName() || 'Choose .slide.json file' }}</span>
+      <span>{{ selectedFileName() || 'Choose .slide.zip or .slide.json' }}</span>
     </button>
     <span class="upload-hint">or paste backup JSON below</span>
   </div>
@@ -32,8 +32,8 @@
       matInput
       rows="6"
       [value]="jsonText()"
-      (input)="jsonText.set($any($event.target).value)"
-      placeholder='{"schemaVersion":"1.0","title":"..."}'
+      (input)="onJsonTextInput($any($event.target).value)"
+      placeholder='{"schemaVersion":"2.0","title":"..."}'
       data-testid="json-import-textarea"
     ></textarea>
   </mat-form-field>
@@ -79,7 +79,7 @@
     mat-flat-button
     color="primary"
     type="button"
-    [disabled]="submitting() || !jsonText().trim()"
+    [disabled]="!canSubmit()"
     (click)="submit()"
     data-testid="json-import-submit-btn"
   >

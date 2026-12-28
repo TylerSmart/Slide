@@ -9,11 +9,23 @@
     <mat-tab label="Export Board">
       <div class="tab-body" data-testid="tab-export">
         <p class="port-hint">
-          Download a complete Slide JSON backup (columns, labels, custom fields, cards, checklists,
-          comments, links, rules &amp; templates), spreadsheet CSV, or Markdown summary.
+          Download a lossless Slide Archive (.slide.zip) including all attachments, a JSON backup
+          (.slide.json), spreadsheet CSV, or Markdown summary.
         </p>
 
         <div class="export-actions">
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            [disabled]="busy()"
+            (click)="exportFile('zip')"
+            data-testid="export-zip-btn"
+          >
+            <mat-icon>folder_zip</mat-icon>
+            <span>Download Slide Archive (.slide.zip)</span>
+          </button>
+
           <button
             mat-stroked-button
             color="primary"

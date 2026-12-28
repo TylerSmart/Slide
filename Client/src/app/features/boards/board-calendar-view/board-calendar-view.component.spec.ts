@@ -255,4 +255,107 @@ describe('BoardCalendarViewComponent', () => {
       fixture.nativeElement.querySelector('[data-testid="unscheduled-card-CAL-4"]'),
     ).toBeNull();
   });
+
+  it('computes multi-day drag delta from the dragged day cell and emits clear dates on unscheduled drop', () => {
+    const emitted: {
+      card: CardSummaryDto;
+      startDate: string | null;
+      dueDate: string | null;
+    }[] = [];
+    fixture.componentInstance.rescheduleCard.subscribe((e) => emitted.push(e));
+
+    const multiDayCard: CardSummaryDto = {
+      ...scheduledCard,
+      id: 'card-multi',
+      cardKey: 'CAL-9',
+      startDate: '2026-12-10T12:00:00.000Z',
+      dueDate: '2026-12-15T12:00:00.000Z',
+    };
+
+    // Dragging the start day cell (Dec 10) one day forward to Dec 11 shifts +1 day, NOT backward to Dec 6
+    fixture.componentInstance['onDropOnDay']({
+      item: { data: multiDayCard },
+      previousContainer: { data: '2026-12-10' },
+      container: { data: '2026-12-11' },
+    } as never);
+
+    expect(emitted.length).toBe(1);
+    expect(emitted[0].startDate).toBe('2026-12-11T12:00:00.000Z');
+    expect(emitted[0].dueDate).toBe('2026-12-16T12:00:00.000Z');
+
+    // Dropping a scheduled card onto Unscheduled emits null dates
+    fixture.componentInstance['onDropToUnscheduled']({
+      item: { data: multiDayCard },
+      previousContainer: { data: '2026-12-10' },
+      container: { data: '' },
+    } as never);
+
+    expect(emitted.length).toBe(2);
+    expect(emitted[1].startDate).toBeNull();
+    expect(emitted[1].dueDate).toBeNull();
+  });
+
+  it('renders continuous multi-day week-row span bars across week boundaries and supports span drag', () => {
+    const crossWeekCard: CardSummaryDto = {
+      ...scheduledCard,
+      id: 'card-span',
+      cardNumber: 20,
+      cardKey: 'CAL-20',
+      title: 'Cross Week Sprint',
+      startDate: '2026-12-10T12:00:00.000Z', // Thursday Dec 10 (week 2)
+      dueDate: '2026-12-15T12:00:00.000Z', // Tuesday Dec 15 (week 3)
+    };
+    fixture.componentRef.setInput('dateIso', '2026-12-10');
+    fixture.componentRef.setInput('cards', [crossWeekCard]);
+    fixture.detectChanges();
+
+    const spanBars = Array.from(
+      fixture.nativeElement.querySelectorAll('[data-testid="calendar-card-CAL-20"]'),
+    ) as HTMLElement[];
+    expect(spanBars.length).toBe(2);
+    expect(spanBars[0].classList.contains('is-span-start')).toBe(true);
+    expect(spanBars[0].classList.contains('is-span-end')).toBe(false);
+    expect(spanBars[1].classList.contains('is-span-start')).toBe(false);
+    expect(spanBars[1].classList.contains('is-span-end')).toBe(true);
+
+    const emitted: {
+      card: CardSummaryDto;
+      startDate: string | null;
+      dueDate: string | null;
+    }[] = [];
+    fixture.componentInstance.rescheduleCard.subscribe((e) => emitted.push(e));
+    fixture.componentInstance['onDropOnDay']({
+      item: { data: { card: crossWeekCard, originIso: '2026-12-13' } },
+      previousContainer: { data: 'span-row' },
+      container: { data: '2026-12-14' },
+    } as never);
+    expect(emitted[0].startDate).toBe('2026-12-11T12:00:00.000Z');
+    expect(emitted[0].dueDate).toBe('2026-12-16T12:00:00.000Z');
+  });
+
+  it('emits createCardForDate from hover add button and persists collapsed Unscheduled panel', () => {
+    localStorage.removeItem('slide.calendar.unscheduledCollapsed');
+    const createdDates: string[] = [];
+    fixture.componentInstance.createCardForDate.subscribe((d) => createdDates.push(d));
+
+    const firstAddBtn = fixture.nativeElement.querySelector(
+      '[data-testid="calendar-day-add-btn"]',
+    ) as HTMLButtonElement;
+    expect(firstAddBtn).toBeTruthy();
+    firstAddBtn.click();
+    expect(createdDates.length).toBe(1);
+
+    const unscheduledToggle = fixture.nativeElement.querySelector(
+      '[data-testid="calendar-toggle-unscheduled"]',
+    ) as HTMLButtonElement;
+    expect(fixture.nativeElement.querySelector('.unscheduled-strip')).toBeTruthy();
+    unscheduledToggle.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.unscheduled-strip')).toBeNull();
+    expect(localStorage.getItem('slide.calendar.unscheduledCollapsed')).toBe('1');
+    unscheduledToggle.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('slide.calendar.unscheduledCollapsed')).toBe('0');
+  });
 });

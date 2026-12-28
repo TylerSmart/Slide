@@ -50,6 +50,7 @@ export class BoardJsonImportDialogComponent {
 
   protected readonly folders = this.data?.folders ?? [];
   protected readonly selectedFileName = signal<string | null>(null);
+  protected readonly selectedZipFile = signal<File | null>(null);
   protected readonly jsonText = signal('');
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
@@ -68,13 +69,61 @@ export class BoardJsonImportDialogComponent {
     }
 
     this.selectedFileName.set(file.name);
+    this.errorMessage.set(null);
+    if (file.name.toLowerCase().endsWith('.zip')) {
+      this.selectedZipFile.set(file);
+      this.jsonText.set('');
+      return;
+    }
+
+    this.selectedZipFile.set(null);
     void file.text().then((text) => {
       this.jsonText.set(text);
     });
   }
 
+  protected onJsonTextInput(value: string): void {
+    if (value.trim()) {
+      this.selectedZipFile.set(null);
+    }
+    this.jsonText.set(value);
+  }
+
+  protected canSubmit(): boolean {
+    return (
+      !this.submitting() && (this.selectedZipFile() !== null || this.jsonText().trim().length > 0)
+    );
+  }
+
   protected submit(): void {
-    if (this.submitting() || !this.jsonText().trim()) {
+    if (!this.canSubmit()) {
+      return;
+    }
+
+    const raw = this.form.getRawValue();
+    const zipFile = this.selectedZipFile();
+    if (zipFile) {
+      this.submitting.set(true);
+      this.errorMessage.set(null);
+      this.portabilityService
+        .importBoardZip(zipFile, {
+          titleOverride: raw.titleOverride.trim() || null,
+          keyPrefixOverride: raw.keyPrefixOverride.trim() || null,
+          folderId: raw.folderId || null,
+        })
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (created) => {
+            this.submitting.set(false);
+            this.dialogRef.close(created);
+          },
+          error: (err) => {
+            this.errorMessage.set(
+              apiErrorMessage(err, 'Unable to import Slide archive (.slide.zip).'),
+            );
+            this.submitting.set(false);
+          },
+        });
       return;
     }
 
@@ -94,7 +143,6 @@ export class BoardJsonImportDialogComponent {
     this.submitting.set(true);
     this.errorMessage.set(null);
 
-    const raw = this.form.getRawValue();
     this.portabilityService
       .importBoardJson({
         backup: parsed,

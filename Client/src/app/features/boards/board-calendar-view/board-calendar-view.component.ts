@@ -1,5 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
-import { Component, computed, input, model, output } from '@angular/core';
+import { Component, computed, input, model, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -20,6 +20,58 @@ export interface CalendarDayCell {
   readonly inCurrentMonth: boolean;
   readonly isToday: boolean;
   readonly cards: readonly CardSummaryDto[];
+}
+
+export interface CalendarWeekSpanBar {
+  readonly card: CardSummaryDto;
+  readonly colStart: number;
+  readonly colSpan: number;
+  readonly lane: number;
+  readonly startsInWeek: boolean;
+  readonly endsInWeek: boolean;
+  readonly anchorDayIso: string;
+}
+
+export interface CalendarWeekRow {
+  readonly weekStartIso: string;
+  readonly days: readonly CalendarDayCell[];
+  readonly spans: readonly CalendarWeekSpanBar[];
+  readonly laneCount: number;
+}
+
+interface CalendarDragPayload {
+  readonly card: CardSummaryDto;
+  readonly originIso?: string;
+}
+
+function unwrapCalendarDrag(raw: CardSummaryDto | CalendarDragPayload): CalendarDragPayload {
+  if ('card' in raw && typeof raw.card === 'object' && raw.card !== null) {
+    return raw;
+  }
+  return { card: raw as CardSummaryDto };
+}
+
+const UNSCHEDULED_COLLAPSED_STORAGE_KEY = 'slide.calendar.unscheduledCollapsed';
+
+function readStoredUnscheduledCollapsed(): boolean {
+  try {
+    return (
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(UNSCHEDULED_COLLAPSED_STORAGE_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredUnscheduledCollapsed(collapsed: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(UNSCHEDULED_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage access errors in restricted browser contexts.
+  }
 }
 
 const WEEKDAY_HEADERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
@@ -103,15 +155,18 @@ export class BoardCalendarViewComponent {
   readonly canEdit = input<boolean>(false);
 
   readonly openCard = output<string>();
+  readonly createCardForDate = output<string>();
   readonly rescheduleCard = output<{
     card: CardSummaryDto;
     startDate: string | null;
-    dueDate: string;
+    dueDate: string | null;
   }>();
 
   readonly mode = model<CalendarMode>('month');
   readonly dateIso = model<string>('');
   readonly showCompleted = model<boolean>(false);
+
+  protected readonly unscheduledCollapsed = signal<boolean>(readStoredUnscheduledCollapsed());
   protected readonly cursorDate = computed<Date>(
     () => parseLocalIsoDate(this.dateIso()) ?? new Date(),
   );
@@ -205,7 +260,10 @@ export class BoardCalendarViewComponent {
           const spanEnd = (card.dueDate ?? card.startDate)!.slice(0, 10);
           const lower = spanStart <= spanEnd ? spanStart : spanEnd;
           const upper = spanStart <= spanEnd ? spanEnd : spanStart;
-          return iso >= lower && iso <= upper;
+          if (lower < upper) {
+            return false;
+          }
+          return iso === lower;
         })
         .sort((a, b) => compareCalendarCards(a, b, doneIds));
 
@@ -220,6 +278,80 @@ export class BoardCalendarViewComponent {
     }
 
     return cells;
+  });
+
+  protected readonly weeks = computed<CalendarWeekRow[]>(() => {
+    const allDays = this.days();
+    const doneIds = this.doneColumnIds();
+    const multiDayCards = this.visibleCards()
+      .filter((card) => {
+        if (!card.startDate && !card.dueDate) {
+          return false;
+        }
+        const rawStart = (card.startDate ?? card.dueDate)!.slice(0, 10);
+        const rawEnd = (card.dueDate ?? card.startDate)!.slice(0, 10);
+        const lower = rawStart <= rawEnd ? rawStart : rawEnd;
+        const upper = rawStart <= rawEnd ? rawEnd : rawStart;
+        return lower < upper;
+      })
+      .sort((a, b) => compareCalendarCards(a, b, doneIds));
+
+    const result: CalendarWeekRow[] = [];
+    for (let i = 0; i < allDays.length; i += 7) {
+      const weekDays = allDays.slice(i, i + 7);
+      if (weekDays.length === 0) {
+        continue;
+      }
+      const weekStartIso = weekDays[0].isoDate;
+      const weekEndIso = weekDays[weekDays.length - 1].isoDate;
+
+      const overlapping = multiDayCards
+        .map((card) => {
+          const rawStart = (card.startDate ?? card.dueDate)!.slice(0, 10);
+          const rawEnd = (card.dueDate ?? card.startDate)!.slice(0, 10);
+          const lower = rawStart <= rawEnd ? rawStart : rawEnd;
+          const upper = rawStart <= rawEnd ? rawEnd : rawStart;
+          if (upper < weekStartIso || lower > weekEndIso) {
+            return null;
+          }
+          const clampedStart = lower < weekStartIso ? weekStartIso : lower;
+          const clampedEnd = upper > weekEndIso ? weekEndIso : upper;
+          const colStart = diffIsoDays(weekStartIso, clampedStart) + 1;
+          const colSpan = diffIsoDays(clampedStart, clampedEnd) + 1;
+          return {
+            card,
+            colStart,
+            colSpan,
+            startsInWeek: lower >= weekStartIso,
+            endsInWeek: upper <= weekEndIso,
+            anchorDayIso: clampedStart,
+          };
+        })
+        .filter((s): s is Omit<CalendarWeekSpanBar, 'lane'> => s !== null)
+        .sort((a, b) => a.colStart - b.colStart || b.colSpan - a.colSpan);
+
+      const laneEnds: number[] = [];
+      const spans: CalendarWeekSpanBar[] = [];
+      for (const item of overlapping) {
+        const endCol = item.colStart + item.colSpan - 1;
+        let laneIndex = laneEnds.findIndex((occupiedEnd) => occupiedEnd < item.colStart);
+        if (laneIndex === -1) {
+          laneIndex = laneEnds.length;
+          laneEnds.push(endCol);
+        } else {
+          laneEnds[laneIndex] = endCol;
+        }
+        spans.push({ ...item, lane: laneIndex });
+      }
+
+      result.push({
+        weekStartIso,
+        days: weekDays,
+        spans,
+        laneCount: Math.max(1, laneEnds.length),
+      });
+    }
+    return result;
   });
 
   protected readonly unscheduledCards = computed(() => {
@@ -255,12 +387,28 @@ export class BoardCalendarViewComponent {
     this.dateIso.set('');
   }
 
+  protected toggleUnscheduled(): void {
+    const next = !this.unscheduledCollapsed();
+    this.unscheduledCollapsed.set(next);
+    writeStoredUnscheduledCollapsed(next);
+  }
+
+  protected onCreateForDay(isoDate: string, event: Event): void {
+    event.stopPropagation();
+    if (!this.canEdit()) {
+      return;
+    }
+    this.createCardForDate.emit(isoDate);
+  }
+
   protected onDropOnDay(event: CdkDragDrop<string>): void {
     if (!this.canEdit()) {
       return;
     }
 
-    const card = event.item.data as CardSummaryDto;
+    const payload = unwrapCalendarDrag(event.item.data as CardSummaryDto | CalendarDragPayload);
+    const card = payload.card;
+    const payloadOrigin = payload.originIso ?? '';
     const targetIso = event.container.data;
     if (!targetIso) {
       return;
@@ -275,21 +423,45 @@ export class BoardCalendarViewComponent {
       return;
     }
 
-    const anchorIso = (card.dueDate ?? card.startDate)!.slice(0, 10);
-    const deltaDays = diffIsoDays(anchorIso, targetIso);
+    const sourceIso = (event.previousContainer.data ?? '').trim();
+    const dragOriginIso = /^\d{4}-\d{2}-\d{2}$/.test(sourceIso)
+      ? sourceIso
+      : /^\d{4}-\d{2}-\d{2}$/.test(payloadOrigin)
+        ? payloadOrigin
+        : (card.startDate ?? card.dueDate)!.slice(0, 10);
+    const deltaDays = diffIsoDays(dragOriginIso, targetIso);
     if (deltaDays === 0) {
       return;
     }
 
-    const nextDueIso = addDaysToIso(anchorIso, deltaDays);
     const nextStartIso = card.startDate
       ? `${addDaysToIso(card.startDate.slice(0, 10), deltaDays)}T12:00:00.000Z`
+      : null;
+    const nextDueIso = card.dueDate
+      ? `${addDaysToIso(card.dueDate.slice(0, 10), deltaDays)}T12:00:00.000Z`
       : null;
 
     this.rescheduleCard.emit({
       card,
       startDate: nextStartIso,
-      dueDate: `${nextDueIso}T12:00:00.000Z`,
+      dueDate: nextDueIso,
+    });
+  }
+
+  protected onDropToUnscheduled(event: CdkDragDrop<string>): void {
+    if (!this.canEdit()) {
+      return;
+    }
+
+    const { card } = unwrapCalendarDrag(event.item.data as CardSummaryDto | CalendarDragPayload);
+    if (!card.dueDate && !card.startDate) {
+      return;
+    }
+
+    this.rescheduleCard.emit({
+      card,
+      startDate: null,
+      dueDate: null,
     });
   }
 

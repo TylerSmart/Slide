@@ -364,8 +364,11 @@
                     <div class="item-info">
                       <div class="item-title">{{ rule.name }}</div>
                       <div class="item-sub">
-                        IF {{ describeTrigger(rule) }} -> THEN {{ describeAction(rule) }} · Ran
-                        {{ rule.executionCount }}x
+                        WHEN {{ describeTrigger(rule) }}
+                        @if (describeConditions(rule); as condText) {
+                          · IF {{ condText }}
+                        }
+                        -> THEN {{ describeAction(rule) }} · Ran {{ rule.executionCount }}x
                       </div>
                     </div>
                     @if (isOwner) {
@@ -397,7 +400,7 @@
                 class="create-form"
                 (ngSubmit)="createAutomationRule()"
               >
-                <h4>New IF-Trigger -&gt; THEN-Action Rule</h4>
+                <h4>New WHEN-Trigger -&gt; IF-Condition -&gt; THEN-Action Rule</h4>
                 <div class="form-grid">
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Rule Name</mat-label>
@@ -420,6 +423,16 @@
                       <mat-option [value]="triggers.DueDateApproaching"
                         >Due Date Approaching</mat-option
                       >
+                      <mat-option [value]="triggers.AllChildCardsCompleted"
+                        >All Sub-cards Completed</mat-option
+                      >
+                      <mat-option [value]="triggers.CardStaleInColumn"
+                        >Card Stale in Column</mat-option
+                      >
+                      <mat-option [value]="triggers.CardUnblocked">Card Unblocked</mat-option>
+                      <mat-option [value]="triggers.LabelAdded">Label Added</mat-option>
+                      <mat-option [value]="triggers.CardFlagged">Card Flagged</mat-option>
+                      <mat-option [value]="triggers.CardOverdue">Card Became Overdue</mat-option>
                     </mat-select>
                   </mat-form-field>
 
@@ -443,6 +456,80 @@
                       </mat-select>
                     </mat-form-field>
                   }
+                  @if (automationForm.controls.triggerType.value === triggers.CardStaleInColumn) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Stale After (hours)</mat-label>
+                      <input
+                        matInput
+                        type="number"
+                        min="1"
+                        max="8760"
+                        formControlName="triggerStaleHours"
+                        data-testid="auto-stale-hours-input"
+                      />
+                    </mat-form-field>
+                  }
+                  @if (automationForm.controls.triggerType.value === triggers.LabelAdded) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Trigger Label (optional)</mat-label>
+                      <mat-select formControlName="triggerLabelId">
+                        <mat-option [value]="null">Any label</mat-option>
+                        @for (label of board.labels; track label.id) {
+                          <mat-option [value]="label.id">{{ label.name }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>IF Condition Field (optional)</mat-label>
+                    <mat-select
+                      formControlName="conditionField"
+                      data-testid="auto-condition-field-select"
+                    >
+                      <mat-option value="">None (always run)</mat-option>
+                      <mat-option value="priority">Priority</mat-option>
+                      <mat-option value="isFlagged">Is Flagged</mat-option>
+                      <mat-option value="isBlocked">Is Blocked</mat-option>
+                      <mat-option value="stage">Column Stage</mat-option>
+                      <mat-option value="title">Card Title</mat-option>
+                      <mat-option value="labelId">Has Label</mat-option>
+                      <mat-option value="assigneeId">Has Assignee</mat-option>
+                      <mat-option value="workItemTypeId">Work Item Type ID</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+
+                  @if (automationForm.controls.conditionField.value) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Condition Operator</mat-label>
+                      <mat-select
+                        formControlName="conditionOperator"
+                        data-testid="auto-condition-operator-select"
+                      >
+                        <mat-option value="eq">Equals</mat-option>
+                        <mat-option value="neq">Does Not Equal</mat-option>
+                        <mat-option value="contains">Contains</mat-option>
+                        <mat-option value="exists">Exists</mat-option>
+                        <mat-option value="notexists">Not Exists</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+
+                    @if (
+                      automationForm.controls.conditionOperator.value !== 'exists' &&
+                      automationForm.controls.conditionOperator.value !== 'notexists'
+                    ) {
+                      <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                        <mat-label>Condition Value</mat-label>
+                        <input
+                          matInput
+                          formControlName="conditionValue"
+                          maxlength="200"
+                          placeholder="e.g. Urgent, true, release"
+                          data-testid="auto-condition-value-input"
+                        />
+                      </mat-form-field>
+                    }
+                  }
 
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Then Action</mat-label>
@@ -450,10 +537,17 @@
                       <mat-option [value]="actions.SetPriority">Set Priority</mat-option>
                       <mat-option [value]="actions.MoveToColumn">Move to Column</mat-option>
                       <mat-option [value]="actions.AddLabel">Add Label</mat-option>
+                      <mat-option [value]="actions.RemoveLabel">Remove Label</mat-option>
                       <mat-option [value]="actions.AssignMember">Assign Member</mat-option>
                       <mat-option [value]="actions.AssignActorIfUnassigned">
                         Assign Actor (if unassigned)
                       </mat-option>
+                      <mat-option [value]="actions.SetDueDateOffset"
+                        >Set Due Date Offset</mat-option
+                      >
+                      <mat-option [value]="actions.AddComment">Add Comment</mat-option>
+                      <mat-option [value]="actions.SetFlag">Flag / Unflag Card</mat-option>
+                      <mat-option [value]="actions.SetCustomField">Set Custom Field</mat-option>
                       <mat-option [value]="actions.StopActiveTimers">Stop Active Timers</mat-option>
                       <mat-option [value]="actions.ArchiveCard">Archive Card</mat-option>
                       <mat-option [value]="actions.SendNotification">Send Notification</mat-option>
@@ -470,7 +564,10 @@
                       </mat-select>
                     </mat-form-field>
                   }
-                  @if (automationForm.controls.actionType.value === actions.AddLabel) {
+                  @if (
+                    automationForm.controls.actionType.value === actions.AddLabel ||
+                    automationForm.controls.actionType.value === actions.RemoveLabel
+                  ) {
                     <mat-form-field appearance="outline" subscriptSizing="dynamic">
                       <mat-label>Label</mat-label>
                       <mat-select formControlName="actionLabelId">
@@ -504,13 +601,54 @@
                       </mat-select>
                     </mat-form-field>
                   }
-                  @if (automationForm.controls.actionType.value === actions.SendNotification) {
+                  @if (automationForm.controls.actionType.value === actions.SetDueDateOffset) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Due In (days from trigger)</mat-label>
+                      <input
+                        matInput
+                        type="number"
+                        formControlName="actionDueDateOffsetDays"
+                        data-testid="auto-due-offset-input"
+                      />
+                    </mat-form-field>
+                  }
+                  @if (automationForm.controls.actionType.value === actions.SetFlag) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Flag State</mat-label>
+                      <mat-select formControlName="actionFlagValue">
+                        <mat-option [value]="true">Set Flagged</mat-option>
+                        <mat-option [value]="false">Clear Flag</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                  @if (automationForm.controls.actionType.value === actions.SetCustomField) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Custom Field</mat-label>
+                      <mat-select formControlName="actionCustomFieldId">
+                        @for (cf of board.customFields; track cf.id) {
+                          <mat-option [value]="cf.id">{{ cf.name }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Custom Field Value</mat-label>
+                      <input matInput formControlName="actionCustomFieldValue" maxlength="1000" />
+                    </mat-form-field>
+                  }
+                  @if (
+                    automationForm.controls.actionType.value === actions.SendNotification ||
+                    automationForm.controls.actionType.value === actions.AddComment
+                  ) {
                     <mat-form-field
                       appearance="outline"
                       class="span-full"
                       subscriptSizing="dynamic"
                     >
-                      <mat-label>Notification Message</mat-label>
+                      <mat-label>{{
+                        automationForm.controls.actionType.value === actions.AddComment
+                          ? 'Comment Markdown'
+                          : 'Notification Message'
+                      }}</mat-label>
                       <input matInput formControlName="actionMessage" maxlength="500" />
                     </mat-form-field>
                   }
@@ -527,6 +665,35 @@
                   </button>
                 </div>
               </form>
+
+              <div class="sub-section" data-testid="automation-executions-list">
+                <h4>Recent Execution Log</h4>
+                @if (automationExecutions().length === 0) {
+                  <p class="empty-note">No automation executions recorded yet.</p>
+                } @else {
+                  <div class="item-list">
+                    @for (exec of automationExecutions(); track exec.id) {
+                      <div class="item-row" data-testid="automation-execution-row">
+                        <div class="item-info">
+                          <div class="item-title">
+                            {{ exec.ruleName }}
+                            @if (exec.cardKey) {
+                              · <code>{{ exec.cardKey }}</code>
+                            }
+                          </div>
+                          <div class="item-sub">
+                            {{ exec.succeeded ? 'Succeeded' : 'Failed' }} · {{ exec.summary }}
+                            @if (exec.errorMessage) {
+                              · Error: {{ exec.errorMessage }}
+                            }
+                            · {{ exec.executedAt | date: 'short' }}
+                          </div>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
             }
           </div>
         </mat-tab>
@@ -543,8 +710,7 @@
                       <div class="item-info">
                         <div class="item-title">{{ hook.name }}</div>
                         <div class="item-sub">
-                          {{ hook.url }} ·
-                          {{ hook.format === webhookFormats.Discord ? 'Discord' : 'JSON' }} ·
+                          {{ hook.url }} · {{ describeWebhookFormat(hook.format) }} ·
                           {{ hook.hasSecret ? 'HMAC Signed' : 'Unsigned' }}
                           @if (hook.lastDeliveredAt) {
                             · Last {{ hook.lastStatusCode }} on
@@ -583,7 +749,7 @@
               }
 
               <form [formGroup]="webhookForm" class="create-form" (ngSubmit)="createWebhook()">
-                <h4>New Webhook</h4>
+                <h4>New Outbound Webhook</h4>
                 <div class="form-grid">
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
                     <mat-label>Webhook Name</mat-label>
@@ -601,6 +767,10 @@
                         >Generic JSON + HMAC</mat-option
                       >
                       <mat-option [value]="webhookFormats.Discord">Discord Embed</mat-option>
+                      <mat-option [value]="webhookFormats.Slack">Slack Blocks</mat-option>
+                      <mat-option [value]="webhookFormats.Mattermost">Mattermost</mat-option>
+                      <mat-option [value]="webhookFormats.Ntfy">ntfy</mat-option>
+                      <mat-option [value]="webhookFormats.Gotify">Gotify</mat-option>
                     </mat-select>
                   </mat-form-field>
                   <mat-form-field appearance="outline" class="span-full" subscriptSizing="dynamic">
@@ -613,7 +783,7 @@
                     />
                   </mat-form-field>
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>HMAC Secret (optional)</mat-label>
+                    <mat-label>Secret / Token (optional)</mat-label>
                     <input matInput type="password" formControlName="secret" maxlength="256" />
                   </mat-form-field>
                   <mat-form-field appearance="outline" subscriptSizing="dynamic">
@@ -633,6 +803,163 @@
                   </button>
                 </div>
               </form>
+
+              <div class="sub-section" data-testid="webhook-deliveries-list">
+                <h4>Delivery History &amp; Outbox</h4>
+                @if (webhookDeliveries().length === 0) {
+                  <p class="empty-note">No queued or completed webhook deliveries yet.</p>
+                } @else {
+                  <div class="item-list">
+                    @for (delivery of webhookDeliveries(); track delivery.id) {
+                      <div class="item-row" data-testid="webhook-delivery-row">
+                        <div class="item-info">
+                          <div class="item-title">
+                            {{ delivery.webhookName }} · <code>{{ delivery.eventType }}</code>
+                          </div>
+                          <div class="item-sub">
+                            {{ describeDeliveryStatus(delivery.status) }} · Attempts:
+                            {{ delivery.attemptCount }}/3
+                            @if (delivery.lastStatusCode) {
+                              · HTTP {{ delivery.lastStatusCode }}
+                            }
+                            @if (delivery.lastError) {
+                              · {{ delivery.lastError }}
+                            }
+                          </div>
+                        </div>
+                        @if (
+                          delivery.status === deliveryStatuses.Failed ||
+                          delivery.status === deliveryStatuses.DeadLettered
+                        ) {
+                          <div class="item-actions">
+                            <button
+                              mat-stroked-button
+                              type="button"
+                              [disabled]="busy()"
+                              (click)="replayDelivery(delivery)"
+                              data-testid="webhook-replay-btn"
+                            >
+                              Replay
+                            </button>
+                          </div>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+
+              <div class="sub-section" data-testid="inbound-webhooks-section">
+                <h4>Inbound Webhooks (External -&gt; Card)</h4>
+                @if (newlyCreatedInbound(); as revealed) {
+                  <div class="inbound-reveal" data-testid="inbound-url-reveal">
+                    <div>
+                      <strong>Copy Endpoint URL now (shown once):</strong>
+                      <code>{{ revealed.endpointPath }}</code>
+                    </div>
+                    <button
+                      mat-stroked-button
+                      type="button"
+                      (click)="copyInboundUrl(revealed.endpointPath)"
+                    >
+                      Copy URL
+                    </button>
+                  </div>
+                }
+
+                @if (inboundWebhooks().length === 0) {
+                  <p class="empty-note">No inbound webhooks configured yet.</p>
+                } @else {
+                  <div class="item-list">
+                    @for (hook of inboundWebhooks(); track hook.id) {
+                      <div class="item-row" data-testid="inbound-webhook-row">
+                        <div class="item-info">
+                          <div class="item-title">{{ hook.name }}</div>
+                          <div class="item-sub">
+                            {{ describeInboundProvider(hook.provider) }} -> Column
+                            {{ hook.targetColumnTitle }} ·
+                            {{ hook.hasSecret ? 'Secret Protected' : 'Open Endpoint' }}
+                            @if (hook.lastReceivedAt) {
+                              · Last received {{ hook.lastReceivedAt | date: 'short' }}
+                            }
+                          </div>
+                        </div>
+                        <div class="item-actions">
+                          <button
+                            mat-icon-button
+                            type="button"
+                            aria-label="Delete inbound webhook"
+                            [disabled]="busy()"
+                            (click)="deleteInboundWebhook(hook)"
+                          >
+                            <mat-icon>delete</mat-icon>
+                          </button>
+                        </div>
+                      </div>
+                    }
+                  </div>
+                }
+
+                <form
+                  [formGroup]="inboundForm"
+                  class="create-form"
+                  (ngSubmit)="createInboundWebhook()"
+                >
+                  <h4>New Inbound Webhook</h4>
+                  <div class="form-grid">
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Endpoint Name</mat-label>
+                      <input
+                        matInput
+                        formControlName="name"
+                        maxlength="120"
+                        data-testid="inbound-name-input"
+                      />
+                    </mat-form-field>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Payload Provider</mat-label>
+                      <mat-select formControlName="provider" data-testid="inbound-provider-select">
+                        <mat-option [value]="inboundProviders.Generic">Generic JSON</mat-option>
+                        <mat-option [value]="inboundProviders.GitHub">GitHub</mat-option>
+                        <mat-option [value]="inboundProviders.GitLab">GitLab</mat-option>
+                        <mat-option [value]="inboundProviders.UptimeKuma">Uptime Kuma</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Target Column</mat-label>
+                      <mat-select
+                        formControlName="targetColumnId"
+                        data-testid="inbound-column-select"
+                      >
+                        @for (col of board.columns; track col.id) {
+                          <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Verification Secret (optional)</mat-label>
+                      <input
+                        matInput
+                        type="password"
+                        formControlName="secret"
+                        maxlength="256"
+                        data-testid="inbound-secret-input"
+                      />
+                    </mat-form-field>
+                  </div>
+                  <div class="form-submit-row">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="submit"
+                      [disabled]="busy() || inboundForm.invalid"
+                      data-testid="create-inbound-webhook-submit"
+                    >
+                      Create Inbound Endpoint
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
           </mat-tab>
         }

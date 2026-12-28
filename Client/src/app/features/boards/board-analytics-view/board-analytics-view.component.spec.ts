@@ -104,4 +104,83 @@ describe('BoardAnalyticsViewComponent', () => {
     ]);
     expect(component['throughputDatasets']()[0].data).toEqual([8]);
   });
+
+  it('displays flow efficiency, 85th SLE, Aging WIP drill-down, Epic Burnup, and reloads on filter/toggle', () => {
+    const richDto: BoardFlowAnalyticsDto = {
+      ...sampleDto,
+      cycleTimeSle85Hours: 24.0,
+      flowEfficiencyPercent: 62.5,
+      excludedNonDeliveryCount: 1,
+      excludeWeekends: true,
+      windowRelativeCfd: true,
+      agingWip: [
+        {
+          cardId: 'card-aging',
+          cardKey: 'FLO-9',
+          title: 'Stuck Migration',
+          columnId: 'col-1',
+          columnTitle: 'In Progress',
+          ageInActiveHours: 52.0,
+          ageInCurrentColumnHours: 36.0,
+          sle85Hours: 24.0,
+          exceedsSle: true,
+          isBlocked: true,
+          isFlagged: false,
+        },
+      ],
+      epicBurnup: [
+        {
+          epicCardId: 'card-epic',
+          cardKey: 'FLO-1',
+          title: 'Platform Scale',
+          totalChildCards: 4,
+          completedChildCards: 3,
+          totalStoryPoints: 13,
+          completedStoryPoints: 8,
+          completionPercent: 75,
+        },
+      ],
+    };
+    mockAnalyticsService.getBoardAnalytics.mockReturnValue(of(richDto));
+
+    const openedKeys: string[] = [];
+    component.openCard.subscribe((k) => openedKeys.push(k));
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="analytics-exclude-weekends"]',
+      ) as HTMLElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(mockAnalyticsService.getBoardAnalytics).toHaveBeenLastCalledWith(
+      'b-1',
+      expect.objectContaining({
+        windowDays: 30,
+        excludeWeekends: true,
+        windowRelativeCfd: false,
+      }),
+    );
+
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="analytics-efficiency-kpi"]')?.textContent,
+    ).toContain('62.5%');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="analytics-efficiency-kpi"]')?.textContent,
+    ).toContain('1 non-delivery excl.');
+
+    const agingBtn = fixture.nativeElement.querySelector(
+      '[data-testid="aging-wip-FLO-9"]',
+    ) as HTMLButtonElement;
+    expect(agingBtn.classList.contains('over-sle')).toBe(true);
+    agingBtn.click();
+
+    const epicBtn = fixture.nativeElement.querySelector(
+      '[data-testid="epic-burnup-FLO-1"]',
+    ) as HTMLButtonElement;
+    expect(epicBtn.textContent).toContain('75%');
+    epicBtn.click();
+
+    expect(openedKeys).toEqual(['FLO-9', 'FLO-1']);
+  });
 });

@@ -10,11 +10,13 @@ describe('BoardJsonImportDialogComponent', () => {
   const mockDialogRef = { close: vi.fn() };
   const mockPortabilityService = {
     importBoardJson: vi.fn(() => of({ id: 'b-imported', title: 'Restored' })),
+    importBoardZip: vi.fn(() => of({ id: 'b-zip', title: 'Restored Zip' })),
   };
 
   beforeEach(async () => {
     mockDialogRef.close.mockClear();
     mockPortabilityService.importBoardJson.mockClear();
+    mockPortabilityService.importBoardZip.mockClear();
 
     await TestBed.configureTestingModule({
       imports: [BoardJsonImportDialogComponent],
@@ -44,5 +46,18 @@ describe('BoardJsonImportDialogComponent', () => {
       expect.objectContaining({ titleOverride: 'Restored' }),
     );
     expect(mockDialogRef.close).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-imported' }));
+  });
+
+  it('submits selected .slide.zip archives via importBoardZip', () => {
+    const file = new File(['zip'], 'archive.slide.zip', { type: 'application/zip' });
+    component['selectedZipFile'].set(file);
+    component.form.controls.keyPrefixOverride.setValue('ARC');
+    component['submit']();
+
+    expect(mockPortabilityService.importBoardZip).toHaveBeenCalledWith(
+      file,
+      expect.objectContaining({ keyPrefixOverride: 'ARC' }),
+    );
+    expect(mockDialogRef.close).toHaveBeenCalledWith(expect.objectContaining({ id: 'b-zip' }));
   });
 });

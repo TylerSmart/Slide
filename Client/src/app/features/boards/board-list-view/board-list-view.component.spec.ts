@@ -148,7 +148,7 @@ describe('BoardListViewComponent', () => {
     const headers = fixture.nativeElement.querySelectorAll('th.mat-mdc-header-cell');
     const row = fixture.nativeElement.querySelector('[data-testid="list-view-row"]') as HTMLElement;
     const cells = row.querySelectorAll('td.mat-mdc-cell');
-    expect(headers.length).toBe(11);
+    expect(headers.length).toBe(9);
     expect(cells.length).toBe(headers.length);
 
     const titleTd = row.querySelector('td.col-title') as HTMLElement;
@@ -339,6 +339,7 @@ describe('BoardListViewComponent', () => {
       ...makeCard(2),
       columnEnteredAt: new Date(now - 9 * 86_400_000).toISOString(),
     };
+    fixture.componentRef.setInput('visibleColumns', ['cardKey', 'title', 'inColumn']);
     fixture.componentRef.setInput('cards', [newerCard, olderCard]);
     fixture.detectChanges();
 

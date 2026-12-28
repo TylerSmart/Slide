@@ -68,10 +68,16 @@
   grid-template-columns: 1fr 240px;
   gap: 1rem;
   align-items: start;
+  min-width: 0;
+
+  &.unscheduled-collapsed {
+    grid-template-columns: 1fr;
+  }
 }
 
 .calendar-grid-scroll {
   width: 100%;
+  min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 0.85rem;
@@ -79,10 +85,83 @@
 }
 
 .calendar-weekday-row,
-.calendar-grid {
+.calendar-week-cells,
+.calendar-week-spans {
   display: grid;
-  grid-template-columns: repeat(7, minmax(112px, 1fr));
-  min-width: 784px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendar-grid {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.calendar-week-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.calendar-week-spans {
+  gap: 0.25rem;
+  padding: 0.3rem 0.25rem;
+  background: color-mix(in srgb, var(--mat-sys-surface-container-low) 75%, var(--mat-sys-surface));
+  border-bottom: 1px dashed var(--mat-sys-outline-variant);
+}
+
+.calendar-span-bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0.24rem 0.45rem;
+  border-radius: 0.2rem;
+  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 42%, var(--mat-sys-outline-variant));
+  border-left: 3px solid var(--mat-sys-primary);
+  background: color-mix(in srgb, var(--mat-sys-primary-container) 55%, var(--mat-sys-surface));
+  color: var(--mat-sys-on-surface);
+  font-size: 0.74rem;
+
+  &.cdk-drag:not(.cdk-drag-disabled) {
+    cursor: grab;
+  }
+
+  &.is-span-start {
+    border-top-left-radius: 999px;
+    border-bottom-left-radius: 999px;
+  }
+
+  &.is-span-end {
+    border-top-right-radius: 999px;
+    border-bottom-right-radius: 999px;
+  }
+
+  &.is-overdue {
+    border-left-color: var(--mat-sys-error);
+    background: color-mix(in srgb, var(--mat-sys-error-container) 45%, var(--mat-sys-surface));
+  }
+
+  &.is-high:not(.is-overdue):not(.is-completed) {
+    border-left-color: #ea580c;
+  }
+
+  &.is-completed {
+    border-style: dashed;
+    border-left: 3px solid var(--app-success);
+    background: color-mix(in srgb, var(--app-success-container) 48%, var(--mat-sys-surface));
+    color: var(--mat-sys-on-surface-variant);
+
+    .chip-title {
+      text-decoration: line-through;
+    }
+  }
+}
+
+.span-cont-arrow {
+  font-size: 0.85rem;
+  font-weight: 700;
+  opacity: 0.75;
+  flex-shrink: 0;
 }
 
 .weekday-header {
@@ -137,6 +216,45 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem;
+}
+
+.day-add-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 999px;
+  background: var(--mat-sys-surface-container);
+  color: var(--mat-sys-primary);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease;
+
+  mat-icon {
+    font-size: 15px;
+    width: 15px;
+    height: 15px;
+    line-height: 1;
+  }
+
+  &:hover {
+    background: var(--mat-sys-primary-container);
+  }
+}
+
+.calendar-day-cell:hover .day-add-btn,
+.day-add-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .day-add-btn {
+    opacity: 1;
+  }
 }
 
 .today-label {
@@ -292,8 +410,15 @@
   color: var(--mat-sys-on-surface-variant);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1360px) {
   .calendar-body {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .calendar-weekday-row,
+  .calendar-grid {
+    min-width: 560px;
   }
 }

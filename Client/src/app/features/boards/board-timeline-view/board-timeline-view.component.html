@@ -1,0 +1,246 @@
+<div class="timeline-shell" data-testid="timeline-view">
+  <header class="timeline-toolbar">
+    <div class="timeline-toolbar-left">
+      <mat-button-toggle-group
+        [value]="zoom()"
+        (change)="setZoom($event.value)"
+        aria-label="Timeline zoom scale"
+        data-testid="timeline-zoom-toggle"
+      >
+        <mat-button-toggle value="week">Week</mat-button-toggle>
+        <mat-button-toggle value="month">Month</mat-button-toggle>
+        <mat-button-toggle value="quarter">Quarter</mat-button-toggle>
+      </mat-button-toggle-group>
+
+      <button
+        mat-stroked-button
+        type="button"
+        (click)="scrollToToday()"
+        data-testid="timeline-today-btn"
+      >
+        <mat-icon>today</mat-icon>
+        <span>Today</span>
+      </button>
+    </div>
+
+    <div class="timeline-toolbar-right">
+      @if (conflictCount() > 0) {
+        <span
+          class="timeline-conflict-pill"
+          matTooltip="One or more blocking cards end after their dependent starts"
+          data-testid="timeline-conflict-count"
+        >
+          <mat-icon aria-hidden="true">warning_amber</mat-icon>
+          <span>{{ conflictCount() }} schedule conflict{{ conflictCount() === 1 ? '' : 's' }}</span>
+        </span>
+      }
+      <span class="timeline-count-meta">
+        {{ scheduledRows().length }} scheduled · {{ unscheduledCards().length }} unscheduled
+      </span>
+    </div>
+  </header>
+
+  @if (scheduledRows().length === 0) {
+    <div class="timeline-empty" data-testid="timeline-empty-state">
+      <mat-icon aria-hidden="true">view_timeline</mat-icon>
+      <p>No scheduled work items yet. Schedule items below to visualize dates and dependencies.</p>
+    </div>
+  } @else {
+    <div class="timeline-split">
+      <div class="timeline-labels-col">
+        <div class="timeline-labels-header">Work Item</div>
+        @for (row of scheduledRows(); track row.card.id) {
+          <div
+            class="timeline-label-row"
+            [style.height.px]="rowHeight"
+            [style.padding-left.px]="12 + row.depth * 18"
+            [attr.data-card-key]="row.card.cardKey"
+          >
+            @if (row.hasChildren) {
+              <button
+                mat-icon-button
+                type="button"
+                class="compact-icon-btn timeline-expand-btn"
+                (click)="toggleExpand(row.card.id, $event)"
+                [attr.aria-label]="row.isExpanded ? 'Collapse children' : 'Expand children'"
+              >
+                <mat-icon>{{ row.isExpanded ? 'expand_more' : 'chevron_right' }}</mat-icon>
+              </button>
+            } @else {
+              <span class="timeline-expand-spacer"></span>
+            }
+
+            <button
+              type="button"
+              class="timeline-row-title-btn"
+              (click)="openCard.emit(row.card.cardKey)"
+            >
+              <span class="timeline-row-key">{{ row.card.cardKey }}</span>
+              <span class="timeline-row-title">{{ row.card.title }}</span>
+            </button>
+
+            @if ((row.card.childCardCount ?? 0) > 0) {
+              <span class="timeline-child-rollup">
+                {{ row.card.completedChildCardCount }}/{{ row.card.childCardCount }}
+              </span>
+            }
+          </div>
+        }
+      </div>
+
+      <div class="timeline-grid-scroll" #timelineScrollHost>
+        <div class="timeline-canvas-wrap" [style.width.px]="timelineWidthPx()">
+          <div class="timeline-dates-header">
+            @for (col of dayColumns(); track col.dayMs) {
+              <div
+                class="timeline-day-head"
+                [style.width.px]="dayWidthPx()"
+                [class.is-today]="col.isToday"
+                [class.is-weekend]="col.isWeekend"
+              >
+                @if (col.groupLabel) {
+                  <span class="timeline-month-tag">{{ col.groupLabel }}</span>
+                }
+                <span class="timeline-day-num">{{ col.label }}</span>
+              </div>
+            }
+          </div>
+
+          <div class="timeline-bars-body" [style.height.px]="bodyHeightPx()">
+            <div
+              class="timeline-today-line"
+              [style.left.px]="todayLineLeftPx()"
+              data-testid="timeline-today-line"
+              aria-hidden="true"
+            ></div>
+
+            @for (col of dayColumns(); track col.dayMs; let i = $index) {
+              @if (col.isWeekend) {
+                <div
+                  class="timeline-weekend-band"
+                  [style.left.px]="i * dayWidthPx()"
+                  [style.width.px]="dayWidthPx()"
+                  aria-hidden="true"
+                ></div>
+              }
+            }
+
+            @if (dependencyArrows().length > 0) {
+              <svg
+                class="timeline-deps-svg"
+                [attr.width]="timelineWidthPx()"
+                [attr.height]="bodyHeightPx()"
+                [attr.viewBox]="'0 0 ' + timelineWidthPx() + ' ' + bodyHeightPx()"
+              >
+                <defs>
+                  <marker
+                    id="timeline-arrow"
+                    markerWidth="7"
+                    markerHeight="7"
+                    refX="6"
+                    refY="3.5"
+                    orient="auto"
+                  >
+                    <path d="M 0 0 L 7 3.5 L 0 7 z" class="dep-marker-normal" />
+                  </marker>
+                  <marker
+                    id="timeline-arrow-conflict"
+                    markerWidth="7"
+                    markerHeight="7"
+                    refX="6"
+                    refY="3.5"
+                    orient="auto"
+                  >
+                    <path d="M 0 0 L 7 3.5 L 0 7 z" class="dep-marker-conflict" />
+                  </marker>
+                </defs>
+                @for (arrow of dependencyArrows(); track arrow.linkId) {
+                  <path
+                    [attr.d]="arrow.pathData"
+                    [class.is-conflict]="arrow.isConflict"
+                    [attr.marker-end]="
+                      arrow.isConflict ? 'url(#timeline-arrow-conflict)' : 'url(#timeline-arrow)'
+                    "
+                    [attr.data-testid]="
+                      arrow.isConflict ? 'timeline-conflict-edge' : 'timeline-dep-edge'
+                    "
+                  >
+                    <title>{{ arrow.tooltip }}</title>
+                  </path>
+                }
+              </svg>
+            }
+
+            @for (row of scheduledRows(); track row.card.id; let rIdx = $index) {
+              <div
+                class="timeline-grid-row"
+                [style.top.px]="rIdx * rowHeight"
+                [style.height.px]="rowHeight"
+              >
+                <div
+                  class="timeline-bar"
+                  [class.is-rollup]="row.isRolledUp"
+                  [class.is-editable]="canEdit() && !row.isRolledUp"
+                  [style.left.px]="row.leftPx"
+                  [style.width.px]="row.widthPx"
+                  [style.--bar-color]="row.color"
+                  [matTooltip]="row.tooltip"
+                  (pointerdown)="onBarPointerDown($event, row, 'move')"
+                  [attr.data-testid]="'timeline-bar-' + row.card.cardKey"
+                >
+                  @if (canEdit() && !row.isRolledUp) {
+                    <span
+                      class="bar-resize-handle start"
+                      (pointerdown)="onBarPointerDown($event, row, 'resize-start')"
+                      title="Drag to change start date"
+                      data-testid="timeline-resize-start"
+                    ></span>
+                  }
+                  <span class="bar-label">{{ row.card.cardKey }} · {{ row.card.title }}</span>
+                  @if (canEdit() && !row.isRolledUp) {
+                    <span
+                      class="bar-resize-handle end"
+                      (pointerdown)="onBarPointerDown($event, row, 'resize-end')"
+                      title="Drag to change due date"
+                      data-testid="timeline-resize-end"
+                    ></span>
+                  }
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (unscheduledCards().length > 0) {
+    <section class="timeline-unscheduled" data-testid="timeline-unscheduled-tray">
+      <h3>Unscheduled ({{ unscheduledCards().length }})</h3>
+      <div class="unscheduled-chips">
+        @for (card of unscheduledCards(); track card.id) {
+          <div class="unscheduled-chip" [attr.data-card-key]="card.cardKey">
+            <button
+              type="button"
+              class="unscheduled-open-btn"
+              (click)="openCard.emit(card.cardKey)"
+            >
+              <span class="card-key">{{ card.cardKey }}</span>
+              <span>{{ card.title }}</span>
+            </button>
+            @if (canEdit()) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="scheduleCardToday(card)"
+                data-testid="timeline-schedule-today-btn"
+              >
+                Schedule today
+              </button>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  }
+</div>

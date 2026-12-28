@@ -5,7 +5,9 @@ import { of } from 'rxjs';
 import {
   AutomationActionTypes,
   AutomationTriggerTypes,
+  InboundWebhookProviders,
   RecurrenceFrequencies,
+  WebhookDeliveryStatuses,
 } from '../../../core/models/automation.models';
 import {
   BoardBackgroundTypes,
@@ -103,8 +105,47 @@ describe('BoardAutomationDialogComponent', () => {
     createRecurringRule: vi.fn(() => of({ id: 'r-1' })),
     runRecurringRuleNow: vi.fn(() => of({ id: 'c-2', cardKey: 'RDM-2', title: 'Rec' })),
     listAutomationRules: vi.fn(() => of([])),
+    listAutomationExecutions: vi.fn(() => of([])),
     createAutomationRule: vi.fn(() => of({ id: 'a-1' })),
     listWebhooks: vi.fn(() => of([])),
+    listWebhookDeliveries: vi.fn(() => of([])),
+    replayWebhookDelivery: vi.fn((_boardId: string, deliveryId: string) =>
+      of({
+        id: deliveryId,
+        boardId: 'b-1',
+        webhookId: 'w-1',
+        webhookName: 'Slack Alerts',
+        eventType: 'CardCreated',
+        status: WebhookDeliveryStatuses.Succeeded,
+        attemptCount: 2,
+        nextAttemptAt: '2026-12-28T00:00:00Z',
+        lastStatusCode: 200,
+        lastError: null,
+        createdAt: '2026-12-28T00:00:00Z',
+        completedAt: '2026-12-28T00:01:00Z',
+      }),
+    ),
+    listInboundWebhooks: vi.fn(() => of([])),
+    createInboundWebhook: vi.fn(() =>
+      of({
+        webhook: {
+          id: 'in-1',
+          boardId: 'b-1',
+          name: 'GitHub Issues',
+          provider: InboundWebhookProviders.GitHub,
+          targetColumnId: 'col-1',
+          targetColumnTitle: 'To Do',
+          defaultWorkItemTypeId: null,
+          hasSecret: true,
+          isEnabled: true,
+          lastReceivedAt: null,
+          createdAt: '2026-12-28T00:00:00Z',
+        },
+        plaintextToken: 'slide_in_token',
+        endpointPath: '/api/webhooks/inbound/slide_in_token',
+      }),
+    ),
+    deleteInboundWebhook: vi.fn(() => of(undefined)),
   };
 
   beforeEach(async () => {
@@ -298,5 +339,76 @@ describe('BoardAutomationDialogComponent', () => {
         modifiedAt: '2026-12-17T00:00:00Z',
       }),
     ).toBe('Every weekday (Mon - Fri)');
+  });
+
+  it('creates v2 automation rules with conditions & offset actions, replays deliveries, and creates inbound endpoints', () => {
+    mockAutomationService.createAutomationRule.mockClear();
+    component.automationForm.patchValue({
+      name: 'Escalate stale urgent cards',
+      triggerType: AutomationTriggerTypes.CardStaleInColumn,
+      triggerStaleHours: 72,
+      conditionField: 'priority',
+      conditionOperator: 'eq',
+      conditionValue: 'Urgent',
+      actionType: AutomationActionTypes.SetDueDateOffset,
+      actionDueDateOffsetDays: 5,
+    });
+    component['createAutomationRule']();
+
+    expect(mockAutomationService.createAutomationRule).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        name: 'Escalate stale urgent cards',
+        triggerType: AutomationTriggerTypes.CardStaleInColumn,
+        triggerStaleHours: 72,
+        conditions: [{ field: 'priority', operator: 'eq', value: 'Urgent' }],
+        actions: [
+          expect.objectContaining({
+            actionType: AutomationActionTypes.SetDueDateOffset,
+            actionDueDateOffsetDays: 5,
+          }),
+        ],
+      }),
+    );
+
+    component['webhookDeliveries'].set([
+      {
+        id: 'd-1',
+        boardId: 'b-1',
+        webhookId: 'w-1',
+        webhookName: 'Slack Alerts',
+        eventType: 'CardCreated',
+        status: WebhookDeliveryStatuses.DeadLettered,
+        attemptCount: 3,
+        nextAttemptAt: '2026-12-28T00:00:00Z',
+        lastStatusCode: 500,
+        lastError: 'HTTP 500',
+        createdAt: '2026-12-28T00:00:00Z',
+        completedAt: '2026-12-28T00:00:00Z',
+      },
+    ]);
+    component['replayDelivery'](component['webhookDeliveries']()[0]);
+    expect(mockAutomationService.replayWebhookDelivery).toHaveBeenCalledWith('b-1', 'd-1');
+    expect(component['webhookDeliveries']()[0].status).toBe(WebhookDeliveryStatuses.Succeeded);
+
+    component.inboundForm.patchValue({
+      name: 'GitHub Issues',
+      provider: InboundWebhookProviders.GitHub,
+      targetColumnId: 'col-1',
+      secret: 'gh-secret',
+    });
+    component['createInboundWebhook']();
+    expect(mockAutomationService.createInboundWebhook).toHaveBeenCalledWith(
+      'b-1',
+      expect.objectContaining({
+        name: 'GitHub Issues',
+        provider: InboundWebhookProviders.GitHub,
+        targetColumnId: 'col-1',
+      }),
+    );
+    expect(component['inboundWebhooks']()).toHaveLength(1);
+    expect(component['newlyCreatedInbound']()?.endpointPath).toBe(
+      '/api/webhooks/inbound/slide_in_token',
+    );
   });
 });

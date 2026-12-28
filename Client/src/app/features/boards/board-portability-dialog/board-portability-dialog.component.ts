@@ -122,7 +122,7 @@ export class BoardPortabilityDialogComponent {
     createMissingLabels: [true],
   });
 
-  protected exportFile(kind: 'json' | 'csv' | 'markdown'): void {
+  protected exportFile(kind: 'json' | 'zip' | 'csv' | 'markdown'): void {
     if (this.busy()) {
       return;
     }
@@ -131,13 +131,16 @@ export class BoardPortabilityDialogComponent {
     this.errorMessage.set(null);
 
     const request$ =
-      kind === 'json'
-        ? this.portabilityService.exportBoardJson(this.board.id)
-        : kind === 'csv'
-          ? this.portabilityService.exportBoardCsv(this.board.id)
-          : this.portabilityService.exportBoardMarkdown(this.board.id);
+      kind === 'zip'
+        ? this.portabilityService.exportBoardZip(this.board.id)
+        : kind === 'json'
+          ? this.portabilityService.exportBoardJson(this.board.id)
+          : kind === 'csv'
+            ? this.portabilityService.exportBoardCsv(this.board.id)
+            : this.portabilityService.exportBoardMarkdown(this.board.id);
 
-    const ext = kind === 'json' ? 'slide.json' : kind === 'csv' ? 'csv' : 'md';
+    const ext =
+      kind === 'zip' ? 'slide.zip' : kind === 'json' ? 'slide.json' : kind === 'csv' ? 'csv' : 'md';
     const fileName = `${this.board.keyPrefix.toLowerCase()}-board.${ext}`;
 
     request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

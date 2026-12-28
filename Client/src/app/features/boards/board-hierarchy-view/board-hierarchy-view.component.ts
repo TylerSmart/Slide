@@ -1,4 +1,7 @@
+import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList } from '@angular/cdk/drag-drop';
+import { DatePipe } from '@angular/common';
 import {
+  ChangeDetectorRef,
   Component,
   DestroyRef,
   ElementRef,
@@ -12,6 +15,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -20,6 +24,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { isIsoDateOverdue } from '../../../core/api/iso-date';
 import {
   BoardColumnDto,
   BoardDetailDto,
@@ -42,6 +47,13 @@ export interface TreeCreateItemEvent {
 
 export interface TreeReparentEvent {
   readonly card: CardSummaryDto;
+  readonly parentCardId: string | null;
+}
+
+export interface TreeReorderEvent {
+  readonly card: CardSummaryDto;
+  readonly beforeCardId: string | null;
+  readonly afterCardId: string | null;
   readonly parentCardId: string | null;
 }
 
@@ -102,7 +114,12 @@ const MAX_HIERARCHY_DEPTH = 64;
 @Component({
   selector: 'app-board-hierarchy-view',
   imports: [
+    DatePipe,
+    CdkDropList,
+    CdkDrag,
+    CdkDragHandle,
     MatButtonModule,
+    MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
@@ -117,6 +134,7 @@ const MAX_HIERARCHY_DEPTH = 64;
 })
 export class BoardHierarchyViewComponent {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly cdr = inject(ChangeDetectorRef);
 
   readonly board = input.required<BoardDetailDto>();
   readonly cards = input.required<readonly CardSummaryDto[]>();
@@ -124,6 +142,8 @@ export class BoardHierarchyViewComponent {
   readonly isFiltered = input<boolean>(false);
   readonly canEdit = input<boolean>(false);
   readonly creating = input<boolean>(false);
+  readonly selectionMode = input<boolean>(false);
+  readonly selectedCardIds = input<ReadonlySet<string>>(new Set());
 
   readonly openCard = output<string>();
   readonly createItem = output<TreeCreateItemEvent>();
@@ -133,17 +153,23 @@ export class BoardHierarchyViewComponent {
     patch: { priority?: CardPriority; storyPoints?: number | null };
   }>();
   readonly reparentCard = output<TreeReparentEvent>();
+  readonly reorderCard = output<TreeReorderEvent>();
+  readonly toggleCardSelection = output<{ cardId: string; shiftKey: boolean }>();
   readonly archiveCard = output<CardSummaryDto>();
 
   private readonly composerTitleInput =
     viewChild<ElementRef<HTMLInputElement>>('composerTitleInput');
   private readonly hierarchyScroll = viewChild<ElementRef<HTMLElement>>('hierarchyScroll');
+  private readonly activeInlineSelect = viewChild<MatSelect>('activeInlineSelect');
 
   protected readonly collapsedIds = signal<ReadonlySet<string>>(new Set());
   protected readonly composerParentId = signal<string | null>(null);
   protected readonly composerTitle = signal('');
   protected readonly composerTypeId = signal<string | null>(null);
   protected readonly composerColumnId = signal('');
+  protected readonly editingCell = signal<{ cardId: string; field: 'column' | 'priority' } | null>(
+    null,
+  );
 
   private lastBoardId: string | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -195,11 +221,17 @@ export class BoardHierarchyViewComponent {
     this.orderedWorkItemTypes().some((t) => t.hierarchyLevel >= 1),
   );
 
-  protected readonly displayedColumns = computed<string[]>(() =>
-    this.canEdit()
-      ? ['workItem', 'rollup', 'column', 'priority', 'storyPoints', 'assignees', 'actions']
-      : ['workItem', 'rollup', 'column', 'priority', 'storyPoints', 'assignees'],
-  );
+  protected readonly displayedColumns = computed<string[]>(() => {
+    const cols: string[] = [];
+    if (this.selectionMode() || this.canEdit()) {
+      cols.push('select');
+    }
+    cols.push('workItem', 'rollup', 'column', 'priority', 'dueDate', 'storyPoints', 'assignees');
+    if (this.canEdit()) {
+      cols.push('actions');
+    }
+    return cols;
+  });
 
   protected readonly composerAllowedColumns = computed<readonly BoardColumnDto[]>(() =>
     this.composerAllowedColumnsForType(this.composerTypeId()),
@@ -307,9 +339,9 @@ export class BoardHierarchyViewComponent {
     }
 
     const sortSiblings = (a: CardSummaryDto, b: CardSummaryDto): number => {
-      const levelDiff = (b.workItemTypeHierarchyLevel ?? 0) - (a.workItemTypeHierarchyLevel ?? 0);
-      if (levelDiff !== 0) {
-        return levelDiff;
+      const posDiff = compareOrdinal(a.position, b.position);
+      if (posDiff !== 0) {
+        return posDiff;
       }
       return a.cardNumber - b.cardNumber;
     };
@@ -603,12 +635,164 @@ export class BoardHierarchyViewComponent {
     return PRIORITY_META[priority]?.label ?? 'None';
   }
 
+  protected isCardOverdue(card: CardSummaryDto): boolean {
+    if (!card.dueDate || this.doneColumnIds().has(card.columnId)) {
+      return false;
+    }
+    return isIsoDateOverdue(card.dueDate);
+  }
+
+  protected changeParentCandidates(card: CardSummaryDto): readonly CardSummaryDto[] {
+    const active = (this.allCards() ?? this.cards()).filter((c) => !c.isArchived);
+    const childrenMap = new Map<string, CardSummaryDto[]>();
+    for (const c of active) {
+      if (c.parentCardId) {
+        const list = childrenMap.get(c.parentCardId) ?? [];
+        list.push(c);
+        childrenMap.set(c.parentCardId, list);
+      }
+    }
+
+    const excluded = new Set<string>([card.id]);
+    const queue = [card.id];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const ch of childrenMap.get(cur) ?? []) {
+        if (excluded.add(ch.id)) {
+          queue.push(ch.id);
+        }
+      }
+    }
+
+    return active
+      .filter((c) => !excluded.has(c.id))
+      .sort((a, b) => compareOrdinal(a.position, b.position) || a.cardNumber - b.cardNumber);
+  }
+
+  protected onRowCheckboxClick(cardId: string, event: MouseEvent): void {
+    event.stopPropagation();
+    this.toggleCardSelection.emit({ cardId, shiftKey: event.shiftKey });
+  }
+
+  protected onTreeRowDrop(event: CdkDragDrop<readonly TreeTableRow[]>): void {
+    if (!this.canEdit() || event.previousIndex === event.currentIndex) {
+      return;
+    }
+
+    const rows = this.tableRows();
+    const dragged = rows[event.previousIndex];
+    if (!dragged || dragged.kind !== 'card') {
+      return;
+    }
+
+    const withoutDragged = rows.filter((_, i) => i !== event.previousIndex);
+    const insertAt = Math.max(0, Math.min(event.currentIndex, withoutDragged.length));
+    const prevRow = insertAt > 0 ? withoutDragged[insertAt - 1] : null;
+    const nextRow = insertAt < withoutDragged.length ? withoutDragged[insertAt] : null;
+
+    let targetParentId: string | null;
+    if (nextRow?.kind === 'card' && nextRow.depth > 0) {
+      targetParentId = nextRow.card.parentCardId ?? null;
+    } else if (prevRow?.kind === 'card') {
+      if (
+        prevRow.hasChildren &&
+        prevRow.isExpanded &&
+        (dragged.card.workItemTypeHierarchyLevel ?? 0) <=
+          (prevRow.card.workItemTypeHierarchyLevel ?? 0)
+      ) {
+        targetParentId = prevRow.card.id;
+      } else {
+        targetParentId = prevRow.card.parentCardId ?? null;
+      }
+    } else {
+      targetParentId = null;
+    }
+
+    // Never allow dragging under own descendant
+    if (targetParentId) {
+      const descendants = new Set<string>([dragged.card.id]);
+      const byParent = new Map<string, CardSummaryDto[]>();
+      for (const r of rows) {
+        if (r.kind === 'card' && r.card.parentCardId) {
+          const list = byParent.get(r.card.parentCardId) ?? [];
+          list.push(r.card);
+          byParent.set(r.card.parentCardId, list);
+        }
+      }
+      const q = [dragged.card.id];
+      while (q.length > 0) {
+        const cur = q.shift()!;
+        for (const ch of byParent.get(cur) ?? []) {
+          if (descendants.add(ch.id)) {
+            q.push(ch.id);
+          }
+        }
+      }
+      if (descendants.has(targetParentId)) {
+        targetParentId = dragged.card.parentCardId ?? null;
+      }
+    }
+
+    let afterCardId: string | null = null;
+    for (let i = insertAt - 1; i >= 0; i--) {
+      const candidate = withoutDragged[i];
+      if (
+        candidate.kind === 'card' &&
+        (candidate.card.parentCardId ?? null) === targetParentId &&
+        candidate.card.columnId === dragged.card.columnId &&
+        candidate.card.swimlaneId === dragged.card.swimlaneId
+      ) {
+        afterCardId = candidate.card.id;
+        break;
+      }
+    }
+
+    let beforeCardId: string | null = null;
+    for (let i = insertAt; i < withoutDragged.length; i++) {
+      const candidate = withoutDragged[i];
+      if (
+        candidate.kind === 'card' &&
+        (candidate.card.parentCardId ?? null) === targetParentId &&
+        candidate.card.columnId === dragged.card.columnId &&
+        candidate.card.swimlaneId === dragged.card.swimlaneId
+      ) {
+        beforeCardId = candidate.card.id;
+        break;
+      }
+    }
+
+    this.reorderCard.emit({
+      card: dragged.card,
+      beforeCardId,
+      afterCardId,
+      parentCardId: targetParentId,
+    });
+  }
+
   protected rollupTooltip(row: TreeCardRow): string {
     const base = `${row.doneDescendants} of ${row.totalDescendants} nested item(s) done (${row.completionPercent}%)`;
     if (row.rolledUpStoryPoints > 0) {
       return `${base} · ${row.rolledUpStoryPoints} total pts`;
     }
     return base;
+  }
+
+  protected isEditingCell(cardId: string, field: 'column' | 'priority'): boolean {
+    const active = this.editingCell();
+    return active !== null && active.cardId === cardId && active.field === field;
+  }
+
+  protected activateInlineSelect(cardId: string, field: 'column' | 'priority'): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    this.editingCell.set({ cardId, field });
+    this.cdr.detectChanges();
+    this.activeInlineSelect()?.open();
+  }
+
+  protected closeInlineSelect(): void {
+    this.editingCell.set(null);
   }
 
   protected onColumnSelect(card: CardSummaryDto, columnId: string, selectRef?: MatSelect): void {
@@ -623,13 +807,16 @@ export class BoardHierarchyViewComponent {
         selectRef.value = card.columnId;
       }
     }
+    this.editingCell.set(null);
     this.inlineMoveColumn.emit({ card, columnId });
   }
 
   protected onPrioritySelect(card: CardSummaryDto, nextPriority: CardPriority): void {
     if (!this.canEdit() || nextPriority === card.priority) {
+      this.editingCell.set(null);
       return;
     }
+    this.editingCell.set(null);
     this.inlineUpdateCard.emit({ card, patch: { priority: nextPriority } });
   }
 

@@ -21,15 +21,25 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { catchError, forkJoin, of, startWith } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
+  AutomationActionSpecDto,
   AutomationActionType,
   AutomationActionTypes,
+  AutomationConditionDto,
   AutomationTriggerType,
   AutomationTriggerTypes,
+  BoardAutomationExecutionDto,
   BoardAutomationRuleDto,
+  BoardInboundWebhookDto,
+  BoardWebhookDeliveryDto,
   BoardWebhookDto,
+  CreatedBoardInboundWebhookDto,
+  InboundWebhookProvider,
+  InboundWebhookProviders,
   RecurrenceFrequencies,
   RecurrenceFrequency,
   RecurringCardRuleDto,
+  WebhookDeliveryStatus,
+  WebhookDeliveryStatuses,
   WebhookFormat,
   WebhookFormats,
 } from '../../../core/models/automation.models';
@@ -108,6 +118,8 @@ export class BoardAutomationDialogComponent implements OnInit {
   protected readonly triggers = AutomationTriggerTypes;
   protected readonly actions = AutomationActionTypes;
   protected readonly webhookFormats = WebhookFormats;
+  protected readonly deliveryStatuses = WebhookDeliveryStatuses;
+  protected readonly inboundProviders = InboundWebhookProviders;
   protected readonly tokenHint = '{{date}}, {{weekday}}';
   protected readonly standupPlaceholder = 'Standup {{date}}';
   protected readonly weeklyPlaceholder = 'Weekly Audit {{date}}';
@@ -120,7 +132,11 @@ export class BoardAutomationDialogComponent implements OnInit {
   protected readonly cardTemplates = signal<CardTemplateDto[]>([]);
   protected readonly recurringRules = signal<RecurringCardRuleDto[]>([]);
   protected readonly automationRules = signal<BoardAutomationRuleDto[]>([]);
+  protected readonly automationExecutions = signal<BoardAutomationExecutionDto[]>([]);
   protected readonly webhooks = signal<BoardWebhookDto[]>([]);
+  protected readonly webhookDeliveries = signal<BoardWebhookDeliveryDto[]>([]);
+  protected readonly inboundWebhooks = signal<BoardInboundWebhookDto[]>([]);
+  protected readonly newlyCreatedInbound = signal<CreatedBoardInboundWebhookDto | null>(null);
   protected readonly instantiateColumnId = signal<string>(this.board.columns[0]?.id ?? '');
 
   readonly cardTemplateForm = this.fb.nonNullable.group({
@@ -176,12 +192,21 @@ export class BoardAutomationDialogComponent implements OnInit {
     triggerType: [AutomationTriggerTypes.CardCreated as AutomationTriggerType],
     triggerColumnId: [this.board.columns[0]?.id ?? null],
     triggerStage: [ColumnStages.Done as ColumnStage | null],
+    triggerStaleHours: [48 as number | null, [Validators.min(1), Validators.max(8760)]],
+    triggerLabelId: [this.board.labels[0]?.id ?? null],
+    conditionField: [''],
+    conditionOperator: ['eq'],
+    conditionValue: [''],
     actionType: [AutomationActionTypes.SetPriority as AutomationActionType],
     actionColumnId: [this.board.columns[0]?.id ?? null],
     actionLabelId: [this.board.labels[0]?.id ?? null],
     actionUserId: [this.board.members[0]?.userId ?? null],
     actionPriority: [CardPriorities.Urgent as CardPriority | null],
     actionMessage: [''],
+    actionDueDateOffsetDays: [3 as number | null],
+    actionFlagValue: [true as boolean | null],
+    actionCustomFieldId: [this.board.customFields[0]?.id ?? null],
+    actionCustomFieldValue: [''],
   });
 
   readonly webhookForm = this.fb.nonNullable.group({
@@ -190,6 +215,14 @@ export class BoardAutomationDialogComponent implements OnInit {
     format: [WebhookFormats.GenericJson as WebhookFormat],
     secret: [''],
     eventsText: ['*'],
+  });
+
+  readonly inboundForm = this.fb.nonNullable.group({
+    name: ['', [Validators.required, Validators.maxLength(120)]],
+    provider: [InboundWebhookProviders.Generic as InboundWebhookProvider],
+    targetColumnId: [this.board.columns[0]?.id ?? '', [Validators.required]],
+    defaultWorkItemTypeId: [null as string | null],
+    secret: [''],
   });
 
   ngOnInit(): void {
@@ -210,11 +243,26 @@ export class BoardAutomationDialogComponent implements OnInit {
       automationRules: this.automationService
         .listAutomationRules(this.board.id)
         .pipe(catchError(() => of([] as BoardAutomationRuleDto[]))),
+      automationExecutions: this.isOwner
+        ? this.automationService
+            .listAutomationExecutions(this.board.id, 30)
+            .pipe(catchError(() => of([] as BoardAutomationExecutionDto[])))
+        : of([] as BoardAutomationExecutionDto[]),
       webhooks: this.isOwner
         ? this.automationService
             .listWebhooks(this.board.id)
             .pipe(catchError(() => of([] as BoardWebhookDto[])))
         : of([] as BoardWebhookDto[]),
+      webhookDeliveries: this.isOwner
+        ? this.automationService
+            .listWebhookDeliveries(this.board.id, 30)
+            .pipe(catchError(() => of([] as BoardWebhookDeliveryDto[])))
+        : of([] as BoardWebhookDeliveryDto[]),
+      inboundWebhooks: this.isOwner
+        ? this.automationService
+            .listInboundWebhooks(this.board.id)
+            .pipe(catchError(() => of([] as BoardInboundWebhookDto[])))
+        : of([] as BoardInboundWebhookDto[]),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -222,7 +270,10 @@ export class BoardAutomationDialogComponent implements OnInit {
           this.cardTemplates.set(result.cardTemplates);
           this.recurringRules.set(result.recurringRules);
           this.automationRules.set(result.automationRules);
+          this.automationExecutions.set(result.automationExecutions);
           this.webhooks.set(result.webhooks);
+          this.webhookDeliveries.set(result.webhookDeliveries);
+          this.inboundWebhooks.set(result.inboundWebhooks);
           this.loading.set(false);
         },
         error: (err) => {
@@ -510,6 +561,61 @@ export class BoardAutomationDialogComponent implements OnInit {
     this.busy.set(true);
     this.errorMessage.set(null);
 
+    const conditions: AutomationConditionDto[] | null = raw.conditionField
+      ? [
+          {
+            field: raw.conditionField,
+            operator: raw.conditionOperator,
+            value:
+              raw.conditionOperator === 'exists' || raw.conditionOperator === 'notexists'
+                ? null
+                : raw.conditionValue.trim() || null,
+          },
+        ]
+      : null;
+
+    const needsActionSpec =
+      raw.actionType === AutomationActionTypes.RemoveLabel ||
+      raw.actionType === AutomationActionTypes.SetDueDateOffset ||
+      raw.actionType === AutomationActionTypes.AddComment ||
+      raw.actionType === AutomationActionTypes.SetFlag ||
+      raw.actionType === AutomationActionTypes.SetCustomField;
+
+    const actions: AutomationActionSpecDto[] | null = needsActionSpec
+      ? [
+          {
+            actionType: raw.actionType,
+            actionLabelId:
+              raw.actionType === AutomationActionTypes.RemoveLabel ? raw.actionLabelId : null,
+            actionMessage:
+              raw.actionType === AutomationActionTypes.AddComment ? raw.actionMessage.trim() : null,
+            actionDueDateOffsetDays:
+              raw.actionType === AutomationActionTypes.SetDueDateOffset
+                ? Number(raw.actionDueDateOffsetDays ?? 0)
+                : null,
+            actionFlagValue:
+              raw.actionType === AutomationActionTypes.SetFlag
+                ? (raw.actionFlagValue ?? true)
+                : null,
+            actionCustomFieldId:
+              raw.actionType === AutomationActionTypes.SetCustomField
+                ? raw.actionCustomFieldId
+                : null,
+            actionCustomFieldValue:
+              raw.actionType === AutomationActionTypes.SetCustomField
+                ? raw.actionCustomFieldValue.trim()
+                : null,
+          },
+        ]
+      : null;
+
+    const triggerStaleHours =
+      raw.triggerType === AutomationTriggerTypes.CardStaleInColumn
+        ? Math.max(1, Number(raw.triggerStaleHours ?? 48))
+        : null;
+    const triggerLabelId =
+      raw.triggerType === AutomationTriggerTypes.LabelAdded ? raw.triggerLabelId : null;
+
     this.automationService
       .createAutomationRule(this.board.id, {
         name: raw.name.trim(),
@@ -519,16 +625,25 @@ export class BoardAutomationDialogComponent implements OnInit {
           raw.triggerType === AutomationTriggerTypes.CardMovedToColumn ? raw.triggerColumnId : null,
         triggerStage:
           raw.triggerType === AutomationTriggerTypes.CardMovedToStage ? raw.triggerStage : null,
+        ...(triggerStaleHours !== null ? { triggerStaleHours } : {}),
+        ...(triggerLabelId !== null ? { triggerLabelId } : {}),
+        ...(conditions ? { conditions } : {}),
+        ...(actions ? { actions } : {}),
         actionType: raw.actionType,
         actionColumnId:
           raw.actionType === AutomationActionTypes.MoveToColumn ? raw.actionColumnId : null,
-        actionLabelId: raw.actionType === AutomationActionTypes.AddLabel ? raw.actionLabelId : null,
+        actionLabelId:
+          raw.actionType === AutomationActionTypes.AddLabel ||
+          raw.actionType === AutomationActionTypes.RemoveLabel
+            ? raw.actionLabelId
+            : null,
         actionUserId:
           raw.actionType === AutomationActionTypes.AssignMember ? raw.actionUserId : null,
         actionPriority:
           raw.actionType === AutomationActionTypes.SetPriority ? raw.actionPriority : null,
         actionMessage:
-          raw.actionType === AutomationActionTypes.SendNotification
+          raw.actionType === AutomationActionTypes.SendNotification ||
+          raw.actionType === AutomationActionTypes.AddComment
             ? raw.actionMessage.trim()
             : null,
       })
@@ -536,7 +651,13 @@ export class BoardAutomationDialogComponent implements OnInit {
       .subscribe({
         next: (created) => {
           this.automationRules.update((list) => [...list, created]);
-          this.automationForm.patchValue({ name: '', actionMessage: '' });
+          this.automationForm.patchValue({
+            name: '',
+            actionMessage: '',
+            conditionField: '',
+            conditionValue: '',
+            actionCustomFieldValue: '',
+          });
           this.busy.set(false);
           this.snackBar.open('Automation rule created.', 'Close', { duration: 2500 });
         },
@@ -559,6 +680,10 @@ export class BoardAutomationDialogComponent implements OnInit {
         triggerType: rule.triggerType,
         triggerColumnId: rule.triggerColumnId,
         triggerStage: rule.triggerStage,
+        triggerStaleHours: rule.triggerStaleHours ?? null,
+        triggerLabelId: rule.triggerLabelId ?? null,
+        conditions: rule.conditions ?? null,
+        actions: rule.actions ?? null,
         actionType: rule.actionType,
         actionColumnId: rule.actionColumnId,
         actionLabelId: rule.actionLabelId,
@@ -687,6 +812,97 @@ export class BoardAutomationDialogComponent implements OnInit {
       });
   }
 
+  protected replayDelivery(delivery: BoardWebhookDeliveryDto): void {
+    if (this.busy() || !this.isOwner) {
+      return;
+    }
+
+    this.busy.set(true);
+    this.automationService
+      .replayWebhookDelivery(this.board.id, delivery.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (updated) => {
+          this.webhookDeliveries.update((list) =>
+            list.map((item) => (item.id === updated.id ? updated : item)),
+          );
+          this.busy.set(false);
+          this.snackBar.open(
+            updated.status === WebhookDeliveryStatuses.Succeeded
+              ? 'Webhook delivery replayed successfully.'
+              : `Replay status: HTTP ${updated.lastStatusCode ?? 0}`,
+            'Close',
+            { duration: 3000 },
+          );
+        },
+        error: (err) => {
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to replay webhook delivery.'));
+          this.busy.set(false);
+        },
+      });
+  }
+
+  protected createInboundWebhook(): void {
+    if (this.inboundForm.invalid || this.busy() || !this.isOwner) {
+      return;
+    }
+
+    const raw = this.inboundForm.getRawValue();
+    this.busy.set(true);
+    this.errorMessage.set(null);
+
+    this.automationService
+      .createInboundWebhook(this.board.id, {
+        name: raw.name.trim(),
+        provider: raw.provider,
+        targetColumnId: raw.targetColumnId,
+        defaultWorkItemTypeId: raw.defaultWorkItemTypeId || null,
+        secret: raw.secret.trim() || null,
+        isEnabled: true,
+      })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (created) => {
+          this.inboundWebhooks.update((list) => [...list, created.webhook]);
+          this.newlyCreatedInbound.set(created);
+          this.inboundForm.patchValue({ name: '', secret: '' });
+          this.busy.set(false);
+          this.snackBar.open('Inbound webhook endpoint created.', 'Close', { duration: 2500 });
+        },
+        error: (err) => {
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to create inbound webhook.'));
+          this.busy.set(false);
+        },
+      });
+  }
+
+  protected deleteInboundWebhook(hook: BoardInboundWebhookDto): void {
+    if (!this.isOwner) {
+      return;
+    }
+
+    this.automationService
+      .deleteInboundWebhook(this.board.id, hook.id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: () => {
+          this.inboundWebhooks.update((list) => list.filter((item) => item.id !== hook.id));
+        },
+        error: (err) => {
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to delete inbound webhook.'));
+        },
+      });
+  }
+
+  protected copyInboundUrl(endpointPath: string): void {
+    const fullUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}${endpointPath}` : endpointPath;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(fullUrl);
+    }
+    this.snackBar.open('Inbound webhook URL copied.', 'Close', { duration: 2000 });
+  }
+
   protected onRecurrencePickerChange(next: RecurrenceRuleValue): void {
     this.recurringForm.patchValue({
       frequency: this.mapCardFreqToRuleFreq(next.frequency),
@@ -802,37 +1018,135 @@ export class BoardAutomationDialogComponent implements OnInit {
         return 'Checklist Completed';
       case AutomationTriggerTypes.DueDateApproaching:
         return 'Due Date Within 24h';
+      case AutomationTriggerTypes.AllChildCardsCompleted:
+        return 'All Sub-cards Completed';
+      case AutomationTriggerTypes.CardStaleInColumn:
+        return `Stale in Column (${rule.triggerStaleHours ?? 48}h)`;
+      case AutomationTriggerTypes.CardUnblocked:
+        return 'Card Unblocked';
+      case AutomationTriggerTypes.LabelAdded: {
+        const lbl = this.board.labels.find((l) => l.id === rule.triggerLabelId);
+        return lbl ? `Label Added (${lbl.name})` : 'Any Label Added';
+      }
+      case AutomationTriggerTypes.CardFlagged:
+        return 'Card Flagged';
+      case AutomationTriggerTypes.CardOverdue:
+        return 'Card Became Overdue';
       default:
         return 'Trigger';
     }
   }
 
+  protected describeConditions(rule: BoardAutomationRuleDto): string {
+    if (!rule.conditions || rule.conditions.length === 0) {
+      return '';
+    }
+    return rule.conditions
+      .map((c) => `${c.field} ${c.operator}${c.value ? ' ' + c.value : ''}`)
+      .join(' AND ');
+  }
+
   protected describeAction(rule: BoardAutomationRuleDto): string {
-    switch (rule.actionType) {
+    const specs: readonly AutomationActionSpecDto[] =
+      rule.actions && rule.actions.length > 0
+        ? rule.actions
+        : [
+            {
+              actionType: rule.actionType,
+              actionColumnId: rule.actionColumnId,
+              actionLabelId: rule.actionLabelId,
+              actionUserId: rule.actionUserId,
+              actionPriority: rule.actionPriority,
+              actionMessage: rule.actionMessage,
+            },
+          ];
+
+    return specs.map((spec) => this.describeSingleAction(spec)).join(' + ');
+  }
+
+  private describeSingleAction(spec: AutomationActionSpecDto): string {
+    switch (spec.actionType) {
       case AutomationActionTypes.MoveToColumn: {
-        const col = this.board.columns.find((c) => c.id === rule.actionColumnId);
+        const col = this.board.columns.find((c) => c.id === spec.actionColumnId);
         return `Move to ${col?.title ?? 'Column'}`;
       }
       case AutomationActionTypes.AddLabel: {
-        const label = this.board.labels.find((l) => l.id === rule.actionLabelId);
+        const label = this.board.labels.find((l) => l.id === spec.actionLabelId);
         return `Add Label ${label?.name ?? ''}`;
       }
+      case AutomationActionTypes.RemoveLabel: {
+        const label = this.board.labels.find((l) => l.id === spec.actionLabelId);
+        return `Remove Label ${label?.name ?? ''}`;
+      }
       case AutomationActionTypes.AssignMember: {
-        const member = this.board.members.find((m) => m.userId === rule.actionUserId);
+        const member = this.board.members.find((m) => m.userId === spec.actionUserId);
         return `Assign ${member?.username ?? 'Member'}`;
       }
       case AutomationActionTypes.AssignActorIfUnassigned:
         return 'Assign Actor (if unassigned)';
       case AutomationActionTypes.SetPriority:
-        return `Set Priority ${this.priorityLabel(rule.actionPriority ?? CardPriorities.None)}`;
+        return `Set Priority ${this.priorityLabel(spec.actionPriority ?? CardPriorities.None)}`;
       case AutomationActionTypes.StopActiveTimers:
         return 'Stop Active Timers';
       case AutomationActionTypes.ArchiveCard:
         return 'Archive Card';
       case AutomationActionTypes.SendNotification:
-        return `Notify "${rule.actionMessage ?? ''}"`;
+        return `Notify "${spec.actionMessage ?? ''}"`;
+      case AutomationActionTypes.SetDueDateOffset:
+        return `Set Due +${spec.actionDueDateOffsetDays ?? 0}d`;
+      case AutomationActionTypes.AddComment:
+        return `Comment "${spec.actionMessage ?? ''}"`;
+      case AutomationActionTypes.SetFlag:
+        return spec.actionFlagValue === false ? 'Unflag Card' : 'Flag Card';
+      case AutomationActionTypes.SetCustomField: {
+        const cf = this.board.customFields.find((f) => f.id === spec.actionCustomFieldId);
+        return `Set ${cf?.name ?? 'Custom Field'}`;
+      }
       default:
         return 'Action';
+    }
+  }
+
+  protected describeWebhookFormat(format: WebhookFormat): string {
+    switch (format) {
+      case WebhookFormats.Discord:
+        return 'Discord';
+      case WebhookFormats.Slack:
+        return 'Slack';
+      case WebhookFormats.Ntfy:
+        return 'ntfy';
+      case WebhookFormats.Gotify:
+        return 'Gotify';
+      case WebhookFormats.Mattermost:
+        return 'Mattermost';
+      default:
+        return 'JSON';
+    }
+  }
+
+  protected describeDeliveryStatus(status: WebhookDeliveryStatus): string {
+    switch (status) {
+      case WebhookDeliveryStatuses.Succeeded:
+        return 'Succeeded';
+      case WebhookDeliveryStatuses.Failed:
+        return 'Retrying';
+      case WebhookDeliveryStatuses.DeadLettered:
+        return 'Dead-lettered';
+      default:
+        return 'Pending';
+    }
+  }
+
+  protected describeInboundProvider(provider: InboundWebhookProvider): string {
+    switch (provider) {
+      case InboundWebhookProviders.GitHub:
+        return 'GitHub';
+      case InboundWebhookProviders.GitLab:
+        return 'GitLab';
+      case InboundWebhookProviders.UptimeKuma:
+        return 'Uptime Kuma';
+      default:
+        return 'Generic JSON';
     }
   }
 

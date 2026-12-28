@@ -34,6 +34,20 @@
       <button
         mat-stroked-button
         type="button"
+        class="cal-unscheduled-btn"
+        [attr.aria-expanded]="!unscheduledCollapsed()"
+        (click)="toggleUnscheduled()"
+        data-testid="calendar-toggle-unscheduled"
+      >
+        <mat-icon aria-hidden="true">{{
+          unscheduledCollapsed() ? 'left_panel_open' : 'left_panel_close'
+        }}</mat-icon>
+        <span>Unscheduled ({{ unscheduledCards().length }})</span>
+      </button>
+
+      <button
+        mat-stroked-button
+        type="button"
         class="cal-completed-btn"
         [class.active-completed]="showCompleted()"
         [attr.aria-pressed]="showCompleted()"
@@ -70,7 +84,11 @@
     </div>
   </header>
 
-  <div class="calendar-body" cdkDropListGroup>
+  <div
+    class="calendar-body"
+    [class.unscheduled-collapsed]="unscheduledCollapsed()"
+    cdkDropListGroup
+  >
     <div class="calendar-grid-scroll">
       <div class="calendar-weekday-row">
         @for (wd of weekdays; track wd) {
@@ -79,55 +97,120 @@
       </div>
 
       <div class="calendar-grid" [class.week-mode]="mode() === 'week'">
-        @for (day of days(); track day.isoDate) {
-          <div
-            class="calendar-day-cell"
-            [class.outside-month]="!day.inCurrentMonth && mode() === 'month'"
-            [class.is-today]="day.isToday"
-            cdkDropList
-            [cdkDropListData]="day.isoDate"
-            (cdkDropListDropped)="onDropOnDay($event)"
-            [attr.data-testid]="'calendar-day-' + day.isoDate"
-            [attr.data-date]="day.isoDate"
-          >
-            <div class="day-header">
-              @if (day.isToday) {
-                <span class="today-label" data-testid="calendar-today-badge">Today</span>
-              }
-              <span class="day-number">{{ day.dayNumber }}</span>
-            </div>
-
-            <div class="day-cards">
-              @for (card of day.cards; track card.id) {
-                <div
-                  class="calendar-card-chip"
-                  [class.is-overdue]="isOverdue(card)"
-                  [class.is-high]="isUrgentOrHigh(card.priority)"
-                  [class.is-completed]="isCompleted(card)"
-                  cdkDrag
-                  [cdkDragData]="card"
-                  [cdkDragDisabled]="!canEdit()"
-                  [attr.data-testid]="'calendar-card-' + card.cardKey"
-                >
-                  <button
-                    type="button"
-                    class="calendar-card-btn"
-                    [attr.aria-label]="cardChipAriaLabel(card)"
-                    [matTooltip]="cardChipTooltip(card)"
-                    (click)="openCard.emit(card.cardKey)"
+        @for (week of weeks(); track week.weekStartIso) {
+          <div class="calendar-week-row">
+            @if (week.spans.length > 0) {
+              <div class="calendar-week-spans" cdkDropList cdkDropListData="span-row">
+                @for (span of week.spans; track span.card.id) {
+                  <div
+                    class="calendar-span-bar"
+                    [class.is-overdue]="isOverdue(span.card)"
+                    [class.is-high]="isUrgentOrHigh(span.card.priority)"
+                    [class.is-completed]="isCompleted(span.card)"
+                    [class.is-span-start]="span.startsInWeek"
+                    [class.is-span-end]="span.endsInWeek"
+                    [style.grid-column]="span.colStart + ' / span ' + span.colSpan"
+                    [style.grid-row]="span.lane + 1"
+                    cdkDrag
+                    [cdkDragData]="{ card: span.card, originIso: span.anchorDayIso }"
+                    [cdkDragDisabled]="!canEdit()"
+                    [attr.data-testid]="'calendar-card-' + span.card.cardKey"
                   >
-                    @if (isCompleted(card)) {
-                      <mat-icon
-                        aria-hidden="true"
-                        class="chip-completed-icon"
-                        data-testid="calendar-card-completed-icon"
-                      >
-                        check_circle
-                      </mat-icon>
+                    <button
+                      type="button"
+                      class="calendar-card-btn"
+                      [attr.aria-label]="cardChipAriaLabel(span.card)"
+                      [matTooltip]="cardChipTooltip(span.card)"
+                      (click)="openCard.emit(span.card.cardKey)"
+                    >
+                      @if (!span.startsInWeek) {
+                        <span class="span-cont-arrow" aria-hidden="true">‹</span>
+                      }
+                      @if (isCompleted(span.card)) {
+                        <mat-icon
+                          aria-hidden="true"
+                          class="chip-completed-icon"
+                          data-testid="calendar-card-completed-icon"
+                        >
+                          check_circle
+                        </mat-icon>
+                      }
+                      <span class="chip-key">{{ span.card.cardKey }}</span>
+                      <span class="chip-title">{{ span.card.title }}</span>
+                      @if (!span.endsInWeek) {
+                        <span class="span-cont-arrow" aria-hidden="true">›</span>
+                      }
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+
+            <div class="calendar-week-cells">
+              @for (day of week.days; track day.isoDate) {
+                <div
+                  class="calendar-day-cell"
+                  [class.outside-month]="!day.inCurrentMonth && mode() === 'month'"
+                  [class.is-today]="day.isToday"
+                  cdkDropList
+                  [cdkDropListData]="day.isoDate"
+                  (cdkDropListDropped)="onDropOnDay($event)"
+                  [attr.data-testid]="'calendar-day-' + day.isoDate"
+                  [attr.data-date]="day.isoDate"
+                >
+                  <div class="day-header">
+                    @if (day.isToday) {
+                      <span class="today-label" data-testid="calendar-today-badge">Today</span>
                     }
-                    <span class="chip-key">{{ card.cardKey }}</span>
-                    <span class="chip-title">{{ card.title }}</span>
-                  </button>
+                    @if (canEdit()) {
+                      <button
+                        type="button"
+                        class="day-add-btn"
+                        [attr.aria-label]="'Create card for ' + day.isoDate"
+                        [matTooltip]="'Create card for ' + day.isoDate"
+                        (click)="onCreateForDay(day.isoDate, $event)"
+                        data-testid="calendar-day-add-btn"
+                      >
+                        <mat-icon aria-hidden="true">add</mat-icon>
+                      </button>
+                    }
+                    <span class="day-number">{{ day.dayNumber }}</span>
+                  </div>
+
+                  <div class="day-cards">
+                    @for (card of day.cards; track card.id) {
+                      <div
+                        class="calendar-card-chip"
+                        [class.is-overdue]="isOverdue(card)"
+                        [class.is-high]="isUrgentOrHigh(card.priority)"
+                        [class.is-completed]="isCompleted(card)"
+                        cdkDrag
+                        [cdkDragData]="card"
+                        [cdkDragDisabled]="!canEdit()"
+                        [attr.data-testid]="'calendar-card-' + card.cardKey"
+                      >
+                        <button
+                          type="button"
+                          class="calendar-card-btn"
+                          [attr.aria-label]="cardChipAriaLabel(card)"
+                          [matTooltip]="cardChipTooltip(card)"
+                          (click)="openCard.emit(card.cardKey)"
+                        >
+                          @if (isCompleted(card)) {
+                            <mat-icon
+                              aria-hidden="true"
+                              class="chip-completed-icon"
+                              data-testid="calendar-card-completed-icon"
+                            >
+                              check_circle
+                            </mat-icon>
+                          }
+                          <span class="chip-key">{{ card.cardKey }}</span>
+                          <span class="chip-title">{{ card.title }}</span>
+                        </button>
+                      </div>
+                    }
+                  </div>
                 </div>
               }
             </div>
@@ -136,54 +219,62 @@
       </div>
     </div>
 
-    <aside class="unscheduled-strip" aria-label="Unscheduled cards">
-      <h3>Unscheduled ({{ unscheduledCards().length }})</h3>
-      <div class="unscheduled-list" cdkDropList cdkDropListData="">
-        @if (unscheduledCards().length === 0) {
-          <p class="empty-unscheduled" data-testid="unscheduled-empty-state">
-            @if (hiddenCompletedUnscheduledCount() > 0) {
-              No open unscheduled cards ({{ hiddenCompletedUnscheduledCount() }} completed hidden).
-            } @else {
-              All filtered cards have due or start dates.
-            }
-          </p>
-        } @else {
-          @for (card of unscheduledCards(); track card.id) {
-            <div
-              class="unscheduled-chip"
-              [class.is-completed]="isCompleted(card)"
-              [class.is-high]="isUrgentOrHigh(card.priority)"
-              cdkDrag
-              [cdkDragData]="card"
-              [cdkDragDisabled]="!canEdit()"
-              [attr.data-testid]="'unscheduled-card-' + card.cardKey"
-            >
-              <button
-                type="button"
-                class="calendar-card-btn"
-                [attr.aria-label]="cardChipAriaLabel(card)"
-                [matTooltip]="cardChipTooltip(card)"
-                (click)="openCard.emit(card.cardKey)"
-              >
-                @if (isCompleted(card)) {
-                  <mat-icon
-                    aria-hidden="true"
-                    class="chip-completed-icon"
-                    data-testid="calendar-card-completed-icon"
-                  >
-                    check_circle
-                  </mat-icon>
-                }
-                <span class="chip-key">{{ card.cardKey }}</span>
-                <span class="chip-title">{{ card.title }}</span>
-              </button>
-              @if (canEdit()) {
-                <mat-icon aria-hidden="true" class="drag-hint">drag_indicator</mat-icon>
+    @if (!unscheduledCollapsed()) {
+      <aside class="unscheduled-strip" aria-label="Unscheduled cards">
+        <h3>Unscheduled ({{ unscheduledCards().length }})</h3>
+        <div
+          class="unscheduled-list"
+          cdkDropList
+          cdkDropListData=""
+          (cdkDropListDropped)="onDropToUnscheduled($event)"
+        >
+          @if (unscheduledCards().length === 0) {
+            <p class="empty-unscheduled" data-testid="unscheduled-empty-state">
+              @if (hiddenCompletedUnscheduledCount() > 0) {
+                No open unscheduled cards ({{ hiddenCompletedUnscheduledCount() }} completed
+                hidden).
+              } @else {
+                All filtered cards have due or start dates.
               }
-            </div>
+            </p>
+          } @else {
+            @for (card of unscheduledCards(); track card.id) {
+              <div
+                class="unscheduled-chip"
+                [class.is-completed]="isCompleted(card)"
+                [class.is-high]="isUrgentOrHigh(card.priority)"
+                cdkDrag
+                [cdkDragData]="card"
+                [cdkDragDisabled]="!canEdit()"
+                [attr.data-testid]="'unscheduled-card-' + card.cardKey"
+              >
+                <button
+                  type="button"
+                  class="calendar-card-btn"
+                  [attr.aria-label]="cardChipAriaLabel(card)"
+                  [matTooltip]="cardChipTooltip(card)"
+                  (click)="openCard.emit(card.cardKey)"
+                >
+                  @if (isCompleted(card)) {
+                    <mat-icon
+                      aria-hidden="true"
+                      class="chip-completed-icon"
+                      data-testid="calendar-card-completed-icon"
+                    >
+                      check_circle
+                    </mat-icon>
+                  }
+                  <span class="chip-key">{{ card.cardKey }}</span>
+                  <span class="chip-title">{{ card.title }}</span>
+                </button>
+                @if (canEdit()) {
+                  <mat-icon aria-hidden="true" class="drag-hint">drag_indicator</mat-icon>
+                }
+              </div>
+            }
           }
-        }
-      </div>
-    </aside>
+        </div>
+      </aside>
+    }
   </div>
 </div>

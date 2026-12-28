@@ -1,9 +1,11 @@
 import { DatePipe } from '@angular/common';
 import {
+  ChangeDetectorRef,
   Component,
   ElementRef,
   computed,
   effect,
+  inject,
   input,
   model,
   output,
@@ -39,7 +41,11 @@ import {
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardSummaryDto } from '../../../core/models/card.models';
-import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  TimeTrackingService,
+  formatDurationSeconds,
+} from '../../../core/services/time-tracking/time-tracking.service';
+import { getAvatarColors, getAvatarInitials } from '../../../core/utils/avatar';
 import {
   formatRecurrenceCadence,
   formatRequeueCountdown,
@@ -122,6 +128,9 @@ function compareNullableTime(
   styleUrl: './board-list-view.component.scss',
 })
 export class BoardListViewComponent {
+  private readonly timeTrackingService = inject(TimeTrackingService);
+  private readonly cdr = inject(ChangeDetectorRef);
+
   readonly board = input.required<BoardDetailDto>();
   readonly cards = input.required<readonly CardSummaryDto[]>();
   readonly canEdit = input<boolean>(false);
@@ -143,10 +152,17 @@ export class BoardListViewComponent {
   readonly sortAscending = model<boolean>(true);
   readonly visibleColumns = model<readonly string[] | null>(null);
 
+  protected readonly activeTimer = this.timeTrackingService.activeTimer;
+  protected readonly avatarInitials = getAvatarInitials;
+  protected readonly avatarColors = getAvatarColors;
   protected readonly visibleLimit = signal<number>(20);
+  protected readonly editingCell = signal<{ cardId: string; field: 'column' | 'priority' } | null>(
+    null,
+  );
 
   private readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('listScrollContainer');
   private readonly loadMoreSentinel = viewChild<ElementRef<HTMLElement>>('loadMoreSentinel');
+  private readonly activeInlineSelect = viewChild<MatSelect>('activeInlineSelect');
   private lastResetKey = '';
   private selectionAnchorCardId: string | null = null;
   private anchorSelected = true;
@@ -733,6 +749,24 @@ export class BoardListViewComponent {
     return resolutionTone(resolution);
   }
 
+  protected isEditingCell(cardId: string, field: 'column' | 'priority'): boolean {
+    const active = this.editingCell();
+    return active !== null && active.cardId === cardId && active.field === field;
+  }
+
+  protected activateInlineSelect(cardId: string, field: 'column' | 'priority'): void {
+    if (!this.canEdit()) {
+      return;
+    }
+    this.editingCell.set({ cardId, field });
+    this.cdr.detectChanges();
+    this.activeInlineSelect()?.open();
+  }
+
+  protected closeInlineSelect(): void {
+    this.editingCell.set(null);
+  }
+
   protected onColumnSelect(card: CardSummaryDto, columnId: string, selectRef?: MatSelect): void {
     if (!this.canEdit() || columnId === card.columnId) {
       return;
@@ -745,6 +779,7 @@ export class BoardListViewComponent {
         selectRef.value = card.columnId;
       }
     }
+    this.editingCell.set(null);
     this.inlineMoveColumn.emit({ card, columnId });
   }
 
@@ -752,6 +787,7 @@ export class BoardListViewComponent {
     if (!this.canEdit()) {
       return;
     }
+    this.editingCell.set(null);
     if (nextPriority !== card.priority) {
       this.inlineUpdateCard.emit({ card, patch: { priority: nextPriority } });
     }
