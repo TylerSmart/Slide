@@ -101,6 +101,7 @@
                 [class.active]="activeSubBoard()?.id === sb.id && viewMode() === 'board'"
                 (click)="selectSubBoard(sb)"
                 [matTooltip]="sb.name"
+                matTooltipPosition="right"
                 data-testid="sub-board-nav-item"
               >
                 <mat-icon>{{ sb.icon }}</mat-icon>
@@ -143,6 +144,7 @@
             [class.active]="viewMode() === 'board'"
             (click)="selectViewMode('board')"
             matTooltip="Board View"
+            matTooltipPosition="right"
             data-testid="view-mode-board"
           >
             <mat-icon>view_kanban</mat-icon>
@@ -157,6 +159,7 @@
             [class.active]="viewMode() === 'list'"
             (click)="selectViewMode('list')"
             matTooltip="List View"
+            matTooltipPosition="right"
             data-testid="view-mode-list"
           >
             <mat-icon>table_rows</mat-icon>
@@ -172,6 +175,7 @@
               [class.active]="viewMode() === 'tree'"
               (click)="selectViewMode('tree')"
               matTooltip="Backlog / Tree View"
+              matTooltipPosition="right"
               data-testid="view-mode-tree"
             >
               <mat-icon>account_tree</mat-icon>
@@ -188,6 +192,7 @@
               [class.active]="viewMode() === 'calendar'"
               (click)="selectViewMode('calendar')"
               matTooltip="Calendar View"
+              matTooltipPosition="right"
               data-testid="view-mode-calendar"
             >
               <mat-icon>calendar_month</mat-icon>
@@ -204,6 +209,7 @@
               [class.active]="viewMode() === 'analytics'"
               (click)="selectViewMode('analytics')"
               matTooltip="Flow Analytics"
+              matTooltipPosition="right"
               data-testid="view-mode-analytics"
             >
               <mat-icon>insights</mat-icon>
@@ -227,6 +233,7 @@
               class="sidebar-nav-btn"
               (click)="openWorkItemTypesDialog()"
               matTooltip="Work Types & Workflows"
+              matTooltipPosition="right"
               data-testid="manage-work-types-btn"
             >
               <mat-icon>category</mat-icon>
@@ -242,6 +249,7 @@
               class="sidebar-nav-btn"
               (click)="openCustomFieldManager()"
               matTooltip="Custom Fields"
+              matTooltipPosition="right"
               data-testid="manage-custom-fields-btn"
             >
               <mat-icon>tune</mat-icon>
@@ -257,6 +265,7 @@
               class="sidebar-nav-btn"
               (click)="openLabelManager()"
               matTooltip="Labels"
+              matTooltipPosition="right"
               data-testid="labels-btn"
             >
               <mat-icon>label</mat-icon>
@@ -271,6 +280,7 @@
             class="sidebar-nav-btn"
             (click)="openAutomations()"
             matTooltip="Automations & Templates"
+            matTooltipPosition="right"
             data-testid="board-automations-btn"
           >
             <mat-icon>bolt</mat-icon>
@@ -284,6 +294,7 @@
             class="sidebar-nav-btn"
             (click)="openPortability()"
             matTooltip="Import & Export"
+            matTooltipPosition="right"
             data-testid="board-portability-btn"
           >
             <mat-icon>import_export</mat-icon>
@@ -298,6 +309,7 @@
               class="sidebar-nav-btn"
               (click)="openBoardSettings()"
               matTooltip="Project Settings"
+              matTooltipPosition="right"
               data-testid="board-settings-btn"
             >
               <mat-icon>settings</mat-icon>

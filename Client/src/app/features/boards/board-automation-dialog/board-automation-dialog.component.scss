@@ -30,6 +30,10 @@
 .instantiate-column-bar {
   display: flex;
   justify-content: flex-start;
+
+  mat-form-field {
+    width: min(280px, 100%);
+  }
 }
 
 .empty-note {

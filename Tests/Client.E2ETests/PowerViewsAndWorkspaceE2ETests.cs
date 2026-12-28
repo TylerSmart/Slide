@@ -1063,7 +1063,9 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         var todayIso = today.ToString("yyyy-MM-dd");
         var todayInput = $"{today.Month:D2}/{today.Day:D2}/{today.Year:D4}";
 
-        foreach (var title in new[] { "Open Launch Task", "Finished Release Prep" })
+        foreach (
+            var (title, cardNum) in new[] { ("Open Launch Task", 1), ("Finished Release Prep", 2) }
+        )
         {
             await firstCol
                 .GetByTestId("kanban-card")
@@ -1078,8 +1080,8 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
             await dueInput.BlurAsync();
             await drawer.GetByTestId("save-card-btn").ClickAsync();
             await Expect(
-                    Page.Locator("mat-snack-bar-container, .mdc-snackbar")
-                        .Filter(new() { HasText = "Saved CCAL-" })
+                    Page.Locator("mat-snack-bar-container:not([mat-exit])")
+                        .Filter(new() { HasText = $"Saved CCAL-{cardNum}" })
                 )
                 .ToBeVisibleAsync();
             await drawer.GetByTestId("close-drawer-btn").ClickAsync();

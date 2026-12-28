@@ -87,8 +87,13 @@
 
   .sidebar-nav-btn {
     flex: 0 0 auto;
-    width: 40px;
+    width: 36px;
     height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+    gap: 0;
     padding: 0;
     justify-content: center;
   }
@@ -1407,10 +1412,13 @@
     height: 36px !important;
     min-height: 36px !important;
     padding: 0 !important;
+    gap: 0 !important;
+    aspect-ratio: 1 / 1;
     border-radius: 50% !important;
     flex-shrink: 0;
 
-    .create-btn-label {
+    .create-btn-label,
+    ::ng-deep .mdc-button__label {
       display: none !important;
     }
 

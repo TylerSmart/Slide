@@ -6,6 +6,7 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
@@ -99,6 +100,7 @@ export class AccountSettingsDialogComponent implements OnInit {
   private readonly dialogData = inject<AccountSettingsDialogData | null>(MAT_DIALOG_DATA, {
     optional: true,
   });
+  private readonly passwordFormDir = viewChild<FormGroupDirective>('passwordFormDir');
 
   protected readonly confirmPasswordErrorMatcher = new ConfirmPasswordErrorStateMatcher();
 
@@ -298,11 +300,17 @@ export class AccountSettingsDialogComponent implements OnInit {
           this.authService.setSession(response);
           this.account.update((prev) => (prev ? { ...prev, hasPassword: true } : prev));
           this.syncEmailControlDisabledState(true);
-          this.passwordForm.reset({
+          const emptyPasswordForm = {
             currentPassword: '',
             newPassword: '',
             confirmPassword: '',
-          });
+          };
+          const formDir = this.passwordFormDir();
+          if (formDir) {
+            formDir.resetForm(emptyPasswordForm);
+          } else {
+            this.passwordForm.reset(emptyPasswordForm);
+          }
           this.snackBar.open(
             hadPassword ? 'Password updated successfully' : 'Password set successfully',
             'Close',
