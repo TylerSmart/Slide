@@ -209,6 +209,7 @@ export function resolveBoardFeatures(
       s.treeView ?? true,
       s.calendarView ?? true,
       s.analyticsView ?? true,
+      s.timelineView ?? true,
     ),
     includeUnassignedInFocus: s.includeUnassignedInFocus ?? false,
     autoStopTimersOnDone: s.autoStopTimersOnDone ?? true,
@@ -223,7 +224,8 @@ export function normalizeDefaultViewMode(
   treeView = true,
   calendarView = true,
   analyticsView = true,
-): 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null {
+  timelineView = true,
+): 'board' | 'list' | 'tree' | 'calendar' | 'timeline' | 'analytics' | null {
   if (!mode) {
     return null;
   }
@@ -234,6 +236,8 @@ export function normalizeDefaultViewMode(
       return treeView ? 'tree' : null;
     case 'calendar':
       return calendarView ? 'calendar' : null;
+    case 'timeline':
+      return timelineView ? 'timeline' : null;
     case 'analytics':
       return analyticsView ? 'analytics' : null;
     default:

@@ -1132,6 +1132,76 @@ public sealed class BoardFeaturesAndCardRecurrenceIntegrationTests
         );
     }
 
+    [TestMethod]
+    public async Task TimelineViewFeatureFlag_PersistsNormalizesDefaultView_AndSavedViewsAcceptTimeline()
+    {
+        await RegisterAndAuthorizeAsync(_ownerClient, "timeline-flag@example.com", "timelineflag");
+
+        var createResp = await _ownerClient.PostAsJsonAsync(
+            "/api/boards",
+            new CreateBoardRequest(
+                "No Timeline Board",
+                KeyPrefix: "NTL",
+                FeatureSettings: BoardFeatureSettingsDto.FullDefault with
+                {
+                    TimelineView = false,
+                    DefaultViewMode = "timeline",
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.Created, createResp.StatusCode);
+        var created = await createResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(created);
+        Assert.IsNotNull(created.FeatureSettings);
+        Assert.IsFalse(created.FeatureSettings.TimelineView);
+        Assert.IsNull(created.FeatureSettings.DefaultViewMode);
+
+        var fetched = await _ownerClient.GetFromJsonAsync<BoardDetailDto>(
+            $"/api/boards/{created.Id}"
+        );
+        Assert.IsNotNull(fetched);
+        Assert.IsFalse(fetched.FeatureSettings!.TimelineView);
+        Assert.IsNull(fetched.FeatureSettings.DefaultViewMode);
+
+        var listed = await _ownerClient.GetFromJsonAsync<List<BoardSummaryDto>>("/api/boards");
+        Assert.IsNotNull(listed);
+        var summary = listed.Single(b => b.Id == created.Id);
+        Assert.IsFalse(summary.FeatureSettings!.TimelineView);
+
+        var enableResp = await _ownerClient.PutAsJsonAsync(
+            $"/api/boards/{created.Id}",
+            new UpdateBoardRequest(
+                Title: created.Title,
+                Description: created.Description,
+                KeyPrefix: created.KeyPrefix,
+                Icon: created.Icon,
+                AccentColor: created.AccentColor,
+                BackgroundType: created.BackgroundType,
+                BackgroundValue: created.BackgroundValue,
+                DefaultCardDensity: created.DefaultCardDensity,
+                FeatureSettings: created.FeatureSettings with
+                {
+                    TimelineView = true,
+                    DefaultViewMode = "timeline",
+                }
+            )
+        );
+        Assert.AreEqual(HttpStatusCode.OK, enableResp.StatusCode);
+        var updated = await enableResp.Content.ReadFromJsonAsync<BoardDetailDto>();
+        Assert.IsNotNull(updated);
+        Assert.IsTrue(updated.FeatureSettings!.TimelineView);
+        Assert.AreEqual("timeline", updated.FeatureSettings.DefaultViewMode);
+
+        var savedViewResp = await _ownerClient.PostAsJsonAsync(
+            $"/api/boards/{created.Id}/views",
+            new CreateSavedBoardViewRequest("Release Timeline", "timeline", "{}", IsShared: true)
+        );
+        Assert.AreEqual(HttpStatusCode.Created, savedViewResp.StatusCode);
+        var savedView = await savedViewResp.Content.ReadFromJsonAsync<SavedBoardViewDto>();
+        Assert.IsNotNull(savedView);
+        Assert.AreEqual("timeline", savedView.ViewMode);
+    }
+
     private static async Task<AuthResponse> RegisterAndAuthorizeAsync(
         HttpClient client,
         string email,

@@ -194,7 +194,8 @@ export interface BoardFeatureSettingsDto {
   readonly initialColumnCardLimit?: number | null;
   readonly defaultCardSortField?: BoardCardSortField | null;
   readonly defaultCardSortDirection?: BoardCardSortDirection | null;
-  readonly defaultViewMode?: 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null;
+  readonly defaultViewMode?:
+    'board' | 'list' | 'tree' | 'calendar' | 'timeline' | 'analytics' | null;
   readonly doneCardRetentionDays?: number | null;
   readonly includeUnassignedInFocus?: boolean;
   readonly autoStopTimersOnDone?: boolean;
@@ -375,7 +376,7 @@ export interface SavedBoardViewDto {
   readonly createdByUserId: string;
   readonly createdByUsername: string;
   readonly name: string;
-  readonly viewMode: 'board' | 'list' | 'calendar' | 'analytics' | 'tree' | string;
+  readonly viewMode: 'board' | 'list' | 'calendar' | 'timeline' | 'analytics' | 'tree' | string;
   readonly filterJson: string;
   readonly isShared: boolean;
   readonly createdAt: string;

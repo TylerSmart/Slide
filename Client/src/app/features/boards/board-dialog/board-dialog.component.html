@@ -210,7 +210,7 @@
         <div class="features-grid">
           @for (item of featureFieldsList; track item.key) {
             <mat-checkbox
-              [checked]="featureSettings()[item.key]"
+              [checked]="!!featureSettings()[item.key]"
               (change)="toggleFeature(item.key, $event.checked)"
               [attr.data-testid]="'feature-toggle-' + item.key"
             >

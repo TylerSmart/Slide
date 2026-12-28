@@ -1371,11 +1371,7 @@ export class BoardWorkspaceComponent implements OnInit {
           }
         }
         const activeMode = this.viewMode();
-        if (
-          (activeMode === 'tree' && !features.treeView) ||
-          (activeMode === 'calendar' && !features.calendarView) ||
-          (activeMode === 'analytics' && !features.analyticsView)
-        ) {
+        if (!this.isViewModeAllowed(activeMode, features)) {
           this.viewMode.set('board');
         }
         if (!silent && !this.hasExplicitDensityParam) {
@@ -1465,6 +1461,9 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected selectViewMode(mode: BoardViewMode): void {
+    if (!this.isViewModeAllowed(mode, this.features())) {
+      return;
+    }
     this.viewMode.set(mode);
     this.focusedCardId.set(null);
     this.mobileSidebarOpen.set(false);
@@ -2885,14 +2884,11 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected applySavedView(view: SavedBoardViewDto, skipReload = false): void {
-    if (
-      view.viewMode === 'list' ||
-      view.viewMode === 'calendar' ||
-      view.viewMode === 'analytics' ||
-      view.viewMode === 'tree' ||
-      view.viewMode === 'board'
-    ) {
+    const features = this.features();
+    if (this.isViewModeAllowed(view.viewMode, features)) {
       this.viewMode.set(view.viewMode);
+    } else {
+      this.viewMode.set('board');
     }
     try {
       const preset = JSON.parse(view.filterJson) as BoardFilterPreset;
@@ -4724,6 +4720,9 @@ export class BoardWorkspaceComponent implements OnInit {
     if (mode === 'calendar') {
       return features.calendarView;
     }
+    if (mode === 'timeline') {
+      return features.timelineView !== false;
+    }
     if (mode === 'analytics') {
       return features.analyticsView;
     }
@@ -4850,7 +4849,14 @@ export class BoardWorkspaceComponent implements OnInit {
         this.listVisibleColumns.set(readStoredListColumns(boardId));
       }
       const view = readEnumParam(qMap, 'view', VIEW_MODES, 'board');
-      this.viewMode.set(view);
+      const loadedBoard = this.board();
+      const effectiveView =
+        loadedBoard &&
+        loadedBoard.id === boardId &&
+        !this.isViewModeAllowed(view, resolveBoardFeatures(loadedBoard))
+          ? 'board'
+          : view;
+      this.viewMode.set(effectiveView);
       this.activeSubBoardId.set(qMap?.get('board') || null);
       if (qMap?.has('backlog')) {
         this.hasExplicitBacklogParam = true;

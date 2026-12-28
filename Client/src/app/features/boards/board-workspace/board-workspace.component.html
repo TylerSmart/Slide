@@ -1467,7 +1467,7 @@
             (rescheduleCard)="onCalendarReschedule($event)"
             (createCardForDate)="openCreateCardForDate($event)"
           ></app-board-calendar-view>
-        } @else if (viewMode() === 'timeline') {
+        } @else if (viewMode() === 'timeline' && features().timelineView) {
           <app-board-timeline-view
             [board]="b"
             [cards]="filteredCards()"

@@ -1255,6 +1255,137 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(Page).Not.ToHaveURLAsync(new Regex("[?&]calCompleted="));
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task ProjectSettings_DisableTimelineView_HidesNavRedirectsActiveViewAndPersists()
+    {
+        var consoleErrors = new List<string>();
+        var serverErrors = new List<string>();
+
+        Page.Console += (_, msg) =>
+        {
+            if (string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
+            {
+                consoleErrors.Add(msg.Text);
+            }
+        };
+        Page.Response += (_, resp) =>
+        {
+            if (resp.Status >= 500)
+            {
+                serverErrors.Add($"{resp.Status} {resp.Url}");
+            }
+        };
+
+        var screenshotDir = Environment.GetEnvironmentVariable("SLIDE_AUDIT_SCREENSHOT_DIR");
+        if (!string.IsNullOrWhiteSpace(screenshotDir))
+        {
+            Directory.CreateDirectory(screenshotDir);
+        }
+
+        async Task CaptureAsync(string name)
+        {
+            if (string.IsNullOrWhiteSpace(screenshotDir))
+            {
+                return;
+            }
+
+            await Page.ScreenshotAsync(
+                new PageScreenshotOptions
+                {
+                    Path = Path.Combine(screenshotDir, $"{name}.png"),
+                    FullPage = false,
+                }
+            );
+        }
+
+        await Page.SetViewportSizeAsync(1440, 900);
+        await RegisterAndLoginAsync();
+        await CreateBoardAsync("Timeline Toggle Board", "TTB");
+
+        var boardUrl = Page.Url.Split('?')[0];
+
+        // Timeline view is enabled by default
+        var timelineNav = Page.GetByTestId("view-mode-timeline");
+        await Expect(timelineNav).ToBeVisibleAsync();
+        await timelineNav.ClickAsync();
+        var timelineView = Page.GetByTestId("timeline-view");
+        await Expect(timelineView).ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex("[?&]view=timeline"));
+
+        // Open Project Settings in Light mode & check 1440px + 360px layout
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Light" }).ClickAsync();
+
+        await Page.GetByTestId("board-settings-btn").ClickAsync();
+        var settingsDialog = Page.Locator("app-board-dialog");
+        await Expect(settingsDialog).ToBeVisibleAsync();
+
+        var timelineCheckbox = settingsDialog
+            .GetByTestId("feature-toggle-timelineView")
+            .Locator("input");
+        await Expect(timelineCheckbox).ToBeVisibleAsync();
+        await Expect(timelineCheckbox).ToBeCheckedAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("settings-timeline-1440-light");
+
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(200);
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("settings-timeline-360-light");
+
+        // Disable Timeline view and save settings
+        await Page.SetViewportSizeAsync(1440, 900);
+        await timelineCheckbox.UncheckAsync();
+        await Expect(timelineCheckbox).Not.ToBeCheckedAsync();
+        await settingsDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(settingsDialog).Not.ToBeVisibleAsync();
+
+        // Nav button hides, active Timeline view redirects to Board view
+        await Expect(timelineNav).ToHaveCountAsync(0);
+        await Expect(timelineView).ToHaveCountAsync(0);
+        await Expect(Page.GetByTestId("kanban-column").First).ToBeVisibleAsync();
+
+        // Direct deep-link to ?view=timeline and reload stay redirected off Timeline
+        await Page.GotoAsync($"{boardUrl}?view=timeline");
+        await Expect(Page.GetByTestId("kanban-column").First).ToBeVisibleAsync();
+        await Expect(timelineNav).ToHaveCountAsync(0);
+        await Expect(timelineView).ToHaveCountAsync(0);
+
+        await Page.ReloadAsync();
+        await Expect(Page.GetByTestId("kanban-column").First).ToBeVisibleAsync();
+        await Expect(timelineNav).ToHaveCountAsync(0);
+        await Expect(timelineView).ToHaveCountAsync(0);
+
+        // Verify Dark mode Project Settings dialog & re-enable Timeline view
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Dark" }).ClickAsync();
+
+        await Page.GetByTestId("board-settings-btn").ClickAsync();
+        await Expect(settingsDialog).ToBeVisibleAsync();
+        await Expect(timelineCheckbox).Not.ToBeCheckedAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("settings-timeline-1440-dark");
+
+        await timelineCheckbox.CheckAsync();
+        await Expect(timelineCheckbox).ToBeCheckedAsync();
+        await settingsDialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(settingsDialog).Not.ToBeVisibleAsync();
+
+        await Expect(timelineNav).ToBeVisibleAsync();
+        await timelineNav.ClickAsync();
+        await Expect(timelineView).ToBeVisibleAsync();
+
+        Assert.IsEmpty(
+            consoleErrors,
+            $"Unexpected console errors: {string.Join("; ", consoleErrors)}"
+        );
+        Assert.IsEmpty(
+            serverErrors,
+            $"Unexpected 5xx responses: {string.Join("; ", serverErrors)}"
+        );
+    }
+
     private async Task DragWithStepsAsync(ILocator source, ILocator target)
     {
         var sourceBox = await source.BoundingBoxAsync();

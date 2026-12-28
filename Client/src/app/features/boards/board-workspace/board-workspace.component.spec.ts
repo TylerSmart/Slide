@@ -717,6 +717,7 @@ describe('BoardWorkspaceComponent', () => {
     // Hides disabled views & software fields, while keeping Labels enabled for chore rooms
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-tree"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-calendar"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="view-mode-timeline"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="view-mode-analytics"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="manage-work-types-btn"]')).toBeNull();
     expect(fixture.nativeElement.querySelector('[data-testid="labels-btn"]')).toBeTruthy();
@@ -1976,7 +1977,7 @@ describe('BoardWorkspaceComponent', () => {
     fixture.detectChanges();
     expect(component['focusedCardId']()).toBeNull();
 
-    // Feature-gated shortcuts 3/4/5 stay ignored when disabled on board
+    // Feature-gated shortcuts 3/4/5/6 stay ignored when disabled on board
     mockBoardService.getBoard.mockReturnValue(
       of({
         ...twoColBoard,
@@ -1985,6 +1986,7 @@ describe('BoardWorkspaceComponent', () => {
           calendarView: false,
           analyticsView: false,
           hierarchy: false,
+          timelineView: false,
         },
       }),
     );
@@ -1995,6 +1997,7 @@ describe('BoardWorkspaceComponent', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '4' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '6' }));
     expect(component['viewMode']()).toBe('board');
   });
 
@@ -2051,5 +2054,58 @@ describe('BoardWorkspaceComponent', () => {
     expect(badge.textContent).toContain('2/4');
     const fill = badge.querySelector('.epic-progress-fill') as HTMLElement;
     expect(fill.style.width).toBe('50%');
+  });
+
+  it('redirects active timeline view and ignores timeline selection/saved view when timelineView is disabled', () => {
+    component['selectViewMode']('timeline');
+    expect(component['viewMode']()).toBe('timeline');
+
+    const disabledBoard: BoardDetailDto = {
+      ...mockBoard,
+      featureSettings: {
+        ...DEFAULT_BOARD_FEATURES,
+        timelineView: false,
+        defaultViewMode: 'timeline',
+      },
+      savedViews: [],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(disabledBoard));
+    component['loadBoard']('b-1');
+    fixture.detectChanges();
+
+    expect(component['viewMode']()).toBe('board');
+    expect(fixture.nativeElement.querySelector('[data-testid="view-mode-timeline"]')).toBeNull();
+    expect(component['resolveEffectiveDefaultViewMode'](disabledBoard)).toBe('board');
+    expect(
+      component['resolveEffectiveDefaultViewMode']({
+        ...disabledBoard,
+        featureSettings: {
+          ...DEFAULT_BOARD_FEATURES,
+          timelineView: true,
+          defaultViewMode: 'timeline',
+        },
+      }),
+    ).toBe('timeline');
+
+    component['selectViewMode']('timeline');
+    expect(component['viewMode']()).toBe('board');
+
+    component['applySavedView'](
+      {
+        id: 'sv-tl',
+        boardId: 'b-1',
+        createdByUserId: 'u-1',
+        createdByUsername: 'alice',
+        name: 'Timeline Preset',
+        viewMode: 'timeline',
+        filterJson: '{}',
+        isShared: true,
+        isDefault: false,
+        createdAt: '',
+        modifiedAt: '',
+      },
+      true,
+    );
+    expect(component['viewMode']()).toBe('board');
   });
 });

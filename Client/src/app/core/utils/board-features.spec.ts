@@ -20,6 +20,7 @@ import {
   formatRecurrencePreviewDetails,
   formatRequeueCountdown,
   isDuplicateResolution,
+  normalizeDefaultViewMode,
   resolutionTone,
   resolveBoardFeatures,
   resolveDoneCardRetentionDays,
@@ -42,11 +43,13 @@ describe('board-features utilities', () => {
     expect(partial.recurrence).toBe(true);
     expect(partial.storyPoints).toBe(true);
     expect(partial.treeView).toBe(true);
+    expect(partial.timelineView).toBe(true);
     expect(partial.includeUnassignedInFocus).toBe(false);
   });
 
   it('provides expected presets for chores and simple tasks', () => {
     expect(DEFAULT_BOARD_FEATURES.promptForResolutionOnDone).toBe(true);
+    expect(DEFAULT_BOARD_FEATURES.timelineView).toBe(true);
     expect(DEFAULT_BOARD_FEATURES.includeUnassignedInFocus).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.recurrence).toBe(true);
     expect(MINIMAL_CHORES_FEATURES.dates).toBe(true);
@@ -57,14 +60,31 @@ describe('board-features utilities', () => {
     expect(MINIMAL_CHORES_FEATURES.priority).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.workItemTypes).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.treeView).toBe(false);
+    expect(MINIMAL_CHORES_FEATURES.timelineView).toBe(false);
     expect(MINIMAL_CHORES_FEATURES.includeUnassignedInFocus).toBe(true);
 
     expect(SIMPLE_TASKS_FEATURES.priority).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.recurrence).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.storyPoints).toBe(false);
     expect(SIMPLE_TASKS_FEATURES.calendarView).toBe(true);
+    expect(SIMPLE_TASKS_FEATURES.timelineView).toBe(true);
     expect(SIMPLE_TASKS_FEATURES.analyticsView).toBe(false);
     expect(SIMPLE_TASKS_FEATURES.includeUnassignedInFocus).toBe(false);
+  });
+
+  it('resolveBoardFeatures and normalizeDefaultViewMode respect timelineView flag', () => {
+    const resolvedDisabled = resolveBoardFeatures({
+      featureSettings: {
+        ...DEFAULT_BOARD_FEATURES,
+        timelineView: false,
+        defaultViewMode: 'timeline',
+      },
+    });
+    expect(resolvedDisabled.timelineView).toBe(false);
+    expect(resolvedDisabled.defaultViewMode).toBeNull();
+
+    expect(normalizeDefaultViewMode('timeline', true, true, true, true)).toBe('timeline');
+    expect(normalizeDefaultViewMode('timeline', true, true, true, false)).toBeNull();
   });
 
   it('formatRecurrenceCadence formats standard and custom intervals cleanly', () => {

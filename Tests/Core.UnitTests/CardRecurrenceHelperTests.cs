@@ -247,6 +247,33 @@ public sealed class CardRecurrenceHelperTests
 
         var legacyJson = BoardFeatureSettingsSerializer.Deserialize("{\"priority\":true}");
         Assert.IsFalse(legacyJson.IncludeUnassignedInFocus);
+        Assert.IsTrue(legacyJson.TimelineView);
+
+        var withTimelineDisabled = BoardFeatureSettingsDto.FullDefault with
+        {
+            TimelineView = false,
+            DefaultViewMode = "timeline",
+        };
+        var withTimelineDisabledJson = BoardFeatureSettingsSerializer.Serialize(
+            withTimelineDisabled
+        );
+        var roundTrippedDisabledTimeline = BoardFeatureSettingsSerializer.Deserialize(
+            withTimelineDisabledJson
+        );
+        Assert.IsFalse(roundTrippedDisabledTimeline.TimelineView);
+        Assert.IsNull(roundTrippedDisabledTimeline.DefaultViewMode);
+
+        var withTimelineDefault = BoardFeatureSettingsDto.FullDefault with
+        {
+            TimelineView = true,
+            DefaultViewMode = "timeline",
+        };
+        var withTimelineDefaultJson = BoardFeatureSettingsSerializer.Serialize(withTimelineDefault);
+        var roundTrippedTimelineDefault = BoardFeatureSettingsSerializer.Deserialize(
+            withTimelineDefaultJson
+        );
+        Assert.IsTrue(roundTrippedTimelineDefault.TimelineView);
+        Assert.AreEqual("timeline", roundTrippedTimelineDefault.DefaultViewMode);
 
         var withFocusSharing = BoardFeatureSettingsDto.FullDefault with
         {
@@ -677,6 +704,13 @@ public sealed class CardRecurrenceHelperTests
         Assert.IsNull(BoardFeatureSettingsDto.NormalizeDefaultViewMode("tree", false, true, true));
         Assert.IsNull(
             BoardFeatureSettingsDto.NormalizeDefaultViewMode("analytics", true, true, false)
+        );
+        Assert.AreEqual(
+            "timeline",
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("timeline", true, true, true, true)
+        );
+        Assert.IsNull(
+            BoardFeatureSettingsDto.NormalizeDefaultViewMode("timeline", true, true, true, false)
         );
     }
 

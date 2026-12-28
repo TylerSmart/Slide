@@ -425,4 +425,60 @@ describe('BoardDialogComponent', () => {
       }),
     );
   });
+
+  it('toggles timelineView via checkbox and presets and resets timeline default view when disabled', () => {
+    mockBoardService.createBoard.mockReturnValue(of({ id: 'b-no-tl' }));
+
+    const checkbox = () =>
+      fixture.nativeElement.querySelector(
+        '[data-testid="feature-toggle-timelineView"] input',
+      ) as HTMLInputElement;
+
+    expect(checkbox()).toBeTruthy();
+    expect(checkbox().checked).toBe(true);
+
+    component['setDefaultViewMode']('timeline');
+    fixture.detectChanges();
+    expect(component['currentDefaultViewMode']()).toBe('timeline');
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-chores"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(false);
+
+    (
+      fixture.nativeElement.querySelector('[data-testid="preset-full"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(true);
+
+    component['setDefaultViewMode']('timeline');
+    fixture.detectChanges();
+    expect(component['currentDefaultViewMode']()).toBe('timeline');
+
+    checkbox().click();
+    fixture.detectChanges();
+    expect(checkbox().checked).toBe(false);
+    expect(component['currentDefaultViewMode']()).toBe('board');
+
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'No Timeline Project';
+    titleInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('button[type="submit"]') as HTMLButtonElement).click();
+
+    expect(mockBoardService.createBoard).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'No Timeline Project',
+        featureSettings: expect.objectContaining({
+          timelineView: false,
+          defaultViewMode: null,
+        }),
+      }),
+    );
+  });
 });

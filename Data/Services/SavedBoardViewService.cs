@@ -18,6 +18,7 @@ public sealed class SavedBoardViewService(
         "list",
         "calendar",
         "tree",
+        "timeline",
         "analytics",
     };
 
@@ -284,7 +285,7 @@ public sealed class SavedBoardViewService(
         if (!AllowedViewModes.Contains(trimmed))
         {
             throw new DomainValidationException(
-                "View mode must be 'board', 'list', 'calendar', 'tree', or 'analytics'.",
+                "View mode must be 'board', 'list', 'calendar', 'tree', 'timeline', or 'analytics'.",
                 "Invalid view mode"
             );
         }

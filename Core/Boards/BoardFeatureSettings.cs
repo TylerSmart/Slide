@@ -44,7 +44,8 @@ public sealed record BoardFeatureSettingsDto(
         string? mode,
         bool treeView,
         bool calendarView,
-        bool analyticsView
+        bool analyticsView,
+        bool timelineView = true
     )
     {
         if (string.IsNullOrWhiteSpace(mode))
@@ -58,6 +59,7 @@ public sealed record BoardFeatureSettingsDto(
             "list" => "list",
             "tree" when treeView => "tree",
             "calendar" when calendarView => "calendar",
+            "timeline" when timelineView => "timeline",
             "analytics" when analyticsView => "analytics",
             _ => null,
         };
@@ -220,7 +222,8 @@ public static class BoardFeatureSettingsSerializer
                 settings.DefaultViewMode,
                 settings.TreeView,
                 settings.CalendarView,
-                settings.AnalyticsView
+                settings.AnalyticsView,
+                settings.TimelineView
             ),
         };
 
@@ -263,7 +266,8 @@ public static class BoardFeatureSettingsSerializer
                     parsed.DefaultViewMode,
                     parsed.TreeView,
                     parsed.CalendarView,
-                    parsed.AnalyticsView
+                    parsed.AnalyticsView,
+                    parsed.TimelineView
                 ),
             };
         }

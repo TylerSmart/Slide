@@ -61,6 +61,8 @@ type BooleanBoardFeatureKey = Exclude<
   | 'defaultViewMode'
 >;
 
+type DefaultViewModeOption = 'board' | 'list' | 'tree' | 'calendar' | 'timeline' | 'analytics';
+
 export interface BoardDialogData {
   readonly board?: BoardSummaryDto | BoardDetailDto | null;
   readonly folders?: readonly BoardFolderDto[];
@@ -165,6 +167,7 @@ export class BoardDialogComponent {
     { key: 'columnAge', label: 'Days in column badge' },
     { key: 'treeView', label: 'Backlog / Tree view' },
     { key: 'calendarView', label: 'Calendar view' },
+    { key: 'timelineView', label: 'Timeline view' },
     { key: 'analyticsView', label: 'Analytics view' },
   ];
 
@@ -213,10 +216,10 @@ export class BoardDialogComponent {
   });
 
   protected readonly defaultViewOptions = computed<
-    readonly { value: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'; label: string }[]
+    readonly { value: DefaultViewModeOption; label: string }[]
   >(() => {
     const s = this.featureSettings();
-    const opts: { value: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'; label: string }[] = [
+    const opts: { value: DefaultViewModeOption; label: string }[] = [
       { value: 'board', label: 'Board (Kanban)' },
       { value: 'list', label: 'List / Issues' },
     ];
@@ -225,6 +228,9 @@ export class BoardDialogComponent {
     }
     if (s.calendarView) {
       opts.push({ value: 'calendar', label: 'Calendar' });
+    }
+    if (s.timelineView) {
+      opts.push({ value: 'timeline', label: 'Timeline' });
     }
     if (s.analyticsView) {
       opts.push({ value: 'analytics', label: 'Analytics' });
@@ -243,6 +249,7 @@ export class BoardDialogComponent {
         if (
           (key === 'treeView' && next.defaultViewMode === 'tree') ||
           (key === 'calendarView' && next.defaultViewMode === 'calendar') ||
+          (key === 'timelineView' && next.defaultViewMode === 'timeline') ||
           (key === 'analyticsView' && next.defaultViewMode === 'analytics')
         ) {
           next = { ...next, defaultViewMode: null };
@@ -262,11 +269,11 @@ export class BoardDialogComponent {
     });
   }
 
-  protected currentDefaultViewMode(): 'board' | 'list' | 'tree' | 'calendar' | 'analytics' {
+  protected currentDefaultViewMode(): DefaultViewModeOption {
     return this.featureSettings().defaultViewMode ?? 'board';
   }
 
-  protected setDefaultViewMode(mode: 'board' | 'list' | 'tree' | 'calendar' | 'analytics'): void {
+  protected setDefaultViewMode(mode: DefaultViewModeOption): void {
     this.featureSettings.update((current) => ({
       ...current,
       defaultViewMode: mode === 'board' ? null : mode,
