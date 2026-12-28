@@ -118,9 +118,31 @@
           [minRows]="3"
           [compact]="true"
           [maxLength]="20000"
+          [mentionCandidates]="mentionCandidates"
+          [cardRefCandidates]="cardRefCandidates"
           inputTestId="create-card-description-input"
+          (imagePaste)="onDescriptionImagePaste($event)"
           (submitShortcut)="submit()"
         />
+        @if (pendingAttachments().length > 0) {
+          <div class="queued-attachments" data-testid="create-card-queued-attachments">
+            @for (file of pendingAttachments(); track $index; let idx = $index) {
+              <span class="queued-att-chip" data-testid="queued-attachment-chip">
+                <mat-icon aria-hidden="true">image</mat-icon>
+                <span>{{ file.name }}</span>
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="compact-icon-btn"
+                  (click)="removePendingAttachment(idx)"
+                  aria-label="Remove pasted image"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </span>
+            }
+          </div>
+        }
       </div>
 
       @if (

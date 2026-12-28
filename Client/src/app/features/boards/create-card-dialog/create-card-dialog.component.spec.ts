@@ -17,6 +17,7 @@ import {
   RecurrenceMonthlyPatterns,
 } from '../../../core/models/board.models';
 import { CardDetailDto } from '../../../core/models/card.models';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import {
   DEFAULT_BOARD_FEATURES,
@@ -29,6 +30,7 @@ describe('CreateCardDialogComponent', () => {
   const mockDialogRef = { close: vi.fn() };
   const mockSnackBar = { open: vi.fn() };
   const mockCardService = { createCard: vi.fn() };
+  const mockCollaborationService = { uploadAttachment: vi.fn() };
 
   const baseBoard: BoardDetailDto = {
     id: 'b-1',
@@ -180,11 +182,13 @@ describe('CreateCardDialogComponent', () => {
     mockDialogRef.close.mockClear();
     mockSnackBar.open.mockClear();
     mockCardService.createCard.mockReset();
+    mockCollaborationService.uploadAttachment.mockReset();
 
     await TestBed.configureTestingModule({
       imports: [CreateCardDialogComponent],
       providers: [
         { provide: CardService, useValue: mockCardService },
+        { provide: CardCollaborationService, useValue: mockCollaborationService },
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: MatSnackBar, useValue: mockSnackBar },
         { provide: MAT_DIALOG_DATA, useValue: data },
@@ -526,5 +530,34 @@ describe('CreateCardDialogComponent', () => {
         recurrenceDaysOfWeek: 62,
       }),
     );
+  });
+
+  it('queues pasted image files and uploads them right after card creation', async () => {
+    const { fixture, component } = await setup({
+      board: baseBoard,
+      initialColumnId: 'col-todo',
+    });
+
+    const pastedImg = new File([new Uint8Array([1, 2])], 'mockup.png', { type: 'image/png' });
+    component['onDescriptionImagePaste'](pastedImg);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="queued-attachment-chip"]').length,
+    ).toBe(1);
+
+    const created = sampleCreatedCard(25, 'Card with pasted image');
+    mockCardService.createCard.mockReturnValue(of(created));
+    mockCollaborationService.uploadAttachment.mockReturnValue(of({ id: 'att-99' }));
+
+    component['form'].patchValue({ title: 'Card with pasted image' });
+    component['submit']();
+
+    expect(mockCollaborationService.uploadAttachment).toHaveBeenCalledWith(
+      'b-1',
+      'card-25',
+      pastedImg,
+    );
+    expect(mockDialogRef.close).toHaveBeenCalledWith({ createdCards: [created] });
   });
 });

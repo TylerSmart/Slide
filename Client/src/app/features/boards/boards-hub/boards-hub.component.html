@@ -75,36 +75,6 @@
       <span>Loading workspace...</span>
     </div>
   } @else {
-    @if (recentBoards().length > 0 && activeHubTab() === 'work') {
-      <section class="hub-section recent-projects-strip" data-testid="recent-projects-strip">
-        <div class="section-header">
-          <h2 class="section-title">
-            <mat-icon aria-hidden="true">history</mat-icon>
-            <span>Recent Projects</span>
-          </h2>
-          <button
-            mat-button
-            type="button"
-            class="view-all-btn"
-            (click)="setHubTab('projects')"
-            data-testid="view-all-projects-btn"
-          >
-            <span>View all projects</span>
-            <mat-icon iconPositionEnd>arrow_forward</mat-icon>
-          </button>
-        </div>
-
-        <div class="recent-projects-grid">
-          @for (board of recentBoards(); track board.id) {
-            <ng-container
-              [ngTemplateOutlet]="projectCardTpl"
-              [ngTemplateOutletContext]="{ $implicit: board }"
-            />
-          }
-        </div>
-      </section>
-    }
-
     <nav
       mat-tab-nav-bar
       [tabPanel]="hubTabPanel"
@@ -144,6 +114,36 @@
     <mat-tab-nav-panel #hubTabPanel>
       @if (activeHubTab() === 'work') {
         <div class="work-workbench">
+          @if (recentBoards().length > 0) {
+            <section class="hub-section recent-projects-strip" data-testid="recent-projects-strip">
+              <div class="section-header">
+                <h2 class="section-title">
+                  <mat-icon aria-hidden="true">history</mat-icon>
+                  <span>Recent Projects</span>
+                </h2>
+                <button
+                  mat-button
+                  type="button"
+                  class="view-all-btn"
+                  (click)="setHubTab('projects')"
+                  data-testid="view-all-projects-btn"
+                >
+                  <span>View all projects</span>
+                  <mat-icon iconPositionEnd>arrow_forward</mat-icon>
+                </button>
+              </div>
+
+              <div class="recent-projects-grid">
+                @for (board of recentBoards(); track board.id) {
+                  <ng-container
+                    [ngTemplateOutlet]="projectCardTpl"
+                    [ngTemplateOutletContext]="{ $implicit: board }"
+                  />
+                }
+              </div>
+            </section>
+          }
+
           @if (assignedWorkRows().total > 0) {
             @if (assignedWorkRows().overdue.length > 0) {
               <section class="hub-section" aria-label="Overdue work items">
@@ -308,6 +308,17 @@
               </mat-chip-option>
               <mat-chip-option value="archived">Archived</mat-chip-option>
             </mat-chip-listbox>
+
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="openCreateFolder()"
+              data-testid="projects-new-folder-btn"
+            >
+              <mat-icon>create_new_folder</mat-icon>
+              <span>New Folder</span>
+            </button>
           </div>
 
           @if (starredBoards().length > 0) {

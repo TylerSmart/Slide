@@ -1,3 +1,4 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import { DatePipe } from '@angular/common';
 import { DestroyRef, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -59,6 +60,7 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
 @Component({
   selector: 'app-public-board',
   imports: [
+    A11yModule,
     DatePipe,
     RouterLink,
     MatButtonModule,
@@ -67,6 +69,9 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
     MatTabsModule,
     MatTooltipModule,
   ],
+  host: {
+    '(document:keydown.escape)': 'onEscapeKey($event)',
+  },
   templateUrl: './public-board.component.html',
   styleUrl: './public-board.component.scss',
 })
@@ -102,6 +107,7 @@ export class PublicBoardComponent {
   protected readonly selectedCard = signal<PublicCardSummaryDto | null>(null);
   protected readonly selectedCardKey = signal<string | null>(null);
   protected readonly mobileActiveColumnId = signal<string | null>(null);
+  protected readonly realtimeConnectionState = this.realtimeService.connectionState;
 
   protected readonly themeIcon = computed(() => {
     const mode = this.themeService.mode();
@@ -237,6 +243,12 @@ export class PublicBoardComponent {
         }
       });
 
+    this.realtimeService.reconnected$?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.activeToken && !this.revokedOrUnavailable()) {
+        this.loadPublicBoard(this.activeToken, false);
+      }
+    });
+
     this.realtimeService.shareRevoked$
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((revokedToken) => {
@@ -320,6 +332,13 @@ export class PublicBoardComponent {
   protected closeCard(): void {
     this.selectedCardKey.set(null);
     this.selectedCard.set(null);
+  }
+
+  protected onEscapeKey(event?: Event): void {
+    if (event?.defaultPrevented || !this.selectedCard()) {
+      return;
+    }
+    this.closeCard();
   }
 
   protected renderDescription(markdown: string | null): string {

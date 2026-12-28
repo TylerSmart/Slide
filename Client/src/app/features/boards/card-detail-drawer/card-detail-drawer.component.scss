@@ -1161,6 +1161,7 @@
 .view-status-pill {
   display: inline-flex;
   align-items: center;
+  gap: 0.2rem;
   padding: 0.24rem 0.65rem;
   border-radius: 999px;
   font-size: 0.78rem;
@@ -1168,6 +1169,75 @@
   background: var(--mat-sys-secondary-container);
   color: var(--mat-sys-on-secondary-container);
   flex-shrink: 0;
+  border: 1px solid transparent;
+
+  &.is-interactive {
+    cursor: pointer;
+    font-family: inherit;
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease;
+
+    &:hover:not(:disabled) {
+      border-color: var(--mat-sys-primary);
+      background: color-mix(
+        in srgb,
+        var(--mat-sys-secondary-container) 82%,
+        var(--mat-sys-primary)
+      );
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
+    mat-icon {
+      font-size: 16px;
+      width: 16px;
+      height: 16px;
+    }
+  }
+}
+
+.drawer-notice-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.65rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  background: var(--mat-sys-surface-container-low);
+  font-size: 0.84rem;
+
+  &.is-remote {
+    border-color: color-mix(in srgb, var(--mat-sys-primary) 45%, var(--mat-sys-outline-variant));
+    background: color-mix(in srgb, var(--mat-sys-primary-container) 45%, var(--mat-sys-surface));
+  }
+
+  &.is-draft {
+    border-color: color-mix(in srgb, var(--app-warning) 45%, var(--mat-sys-outline-variant));
+    background: color-mix(in srgb, var(--app-warning-container) 55%, var(--mat-sys-surface));
+  }
+
+  mat-icon {
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .notice-text {
+    flex: 1 1 180px;
+    font-weight: 500;
+  }
+
+  .notice-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
 }
 
 .drawer-column-age-pill {
@@ -1451,4 +1521,79 @@
   .metadata-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.time-estimate-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-bottom: 0.65rem;
+
+  &.is-overrun .time-estimate-labels strong {
+    color: var(--mat-sys-error);
+  }
+}
+
+.time-estimate-labels {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+
+.time-entry-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.time-entry-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.attachment-thumb-btn {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.checklist-item-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+
+.checklist-item-chip {
+  font-size: 0.72rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: var(--mat-sys-surface-container-highest);
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+}
+
+.checklist-item-edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.checklist-due-field {
+  width: 135px;
+}
+
+.checklist-assignee-field {
+  width: 150px;
 }

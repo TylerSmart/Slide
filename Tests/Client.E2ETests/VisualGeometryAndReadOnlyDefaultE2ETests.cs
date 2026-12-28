@@ -1,0 +1,227 @@
+using System.Text.RegularExpressions;
+using Microsoft.Playwright;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace App.Client.E2ETests;
+
+[TestClass]
+public sealed class VisualGeometryAndReadOnlyDefaultE2ETests : E2ETestBase
+{
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task VisualGeometry_ReadOnlyDrawerDefault_LightDarkAndMobile_WorkCleanly()
+    {
+        var consoleErrors = new List<string>();
+        var serverErrors = new List<string>();
+
+        Page.Console += (_, msg) =>
+        {
+            if (string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
+            {
+                consoleErrors.Add(msg.Text);
+            }
+        };
+        Page.Response += (_, resp) =>
+        {
+            if (resp.Status >= 500)
+            {
+                serverErrors.Add($"{resp.Status} {resp.Url}");
+            }
+        };
+
+        var screenshotDir = Environment.GetEnvironmentVariable("SLIDE_AUDIT_SCREENSHOT_DIR");
+        if (!string.IsNullOrWhiteSpace(screenshotDir))
+        {
+            Directory.CreateDirectory(screenshotDir);
+        }
+
+        async Task CaptureAsync(string name)
+        {
+            if (string.IsNullOrWhiteSpace(screenshotDir))
+            {
+                return;
+            }
+
+            await Page.ScreenshotAsync(
+                new PageScreenshotOptions
+                {
+                    Path = Path.Combine(screenshotDir, $"{name}.png"),
+                    FullPage = false,
+                }
+            );
+        }
+
+        await Page.SetViewportSizeAsync(1280, 800);
+        await RegisterAndLoginAsync();
+
+        // Explicit Light theme for desktop audit
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Light" }).ClickAsync();
+
+        // 1. /boards & /projects
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("hub-1280-light");
+
+        await Page.GotoAsync($"{ServerUrl}/projects");
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/projects"));
+        await ExpectNoHorizontalOverflowAsync();
+
+        // 2. /focus
+        await Page.GotoAsync($"{ServerUrl}/focus");
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/focus"));
+        await Expect(Page.GetByTestId("my-focus-page")).ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("focus-1280-light");
+
+        // 3. Create project board with Timeline enabled & add a card
+        await Page.GotoAsync($"{ServerUrl}/boards");
+        await CreateBoardAsync("QA Visual Audit", "QVA");
+
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await firstCol.GetByTestId("quick-add-trigger").ClickAsync();
+        var createDialog = Page.GetByTestId("create-card-dialog");
+        await Expect(createDialog).ToBeVisibleAsync();
+        await createDialog
+            .GetByTestId("create-card-title-input")
+            .FillAsync("Verify Read-Only Default");
+        await createDialog.GetByTestId("create-card-priority-select").ClickAsync();
+        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await createDialog.GetByTestId("create-card-submit-btn").ClickAsync();
+        await Expect(createDialog).Not.ToBeVisibleAsync();
+
+        // 4. CRITICAL CONSTRAINT: Card Detail Drawer opens in Read-Only View Mode by default
+        var card = firstCol
+            .GetByTestId("kanban-card")
+            .Filter(new() { HasText = "Verify Read-Only Default" });
+        await Expect(card).ToBeVisibleAsync();
+        await card.Locator("a.card-title-link").ClickAsync();
+
+        var drawer = Page.GetByTestId("card-detail-drawer");
+        await Expect(drawer).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
+        await Expect(drawer.Locator("form.card-details-form")).ToHaveCountAsync(0);
+        await CaptureAsync("drawer-readonly-1280-light");
+
+        // Clicking Edit details switches to Edit Mode
+        await drawer.GetByTestId("view-mode-edit-btn").ClickAsync();
+        await Expect(drawer.Locator("form.card-details-form")).ToBeVisibleAsync();
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        // 5. Audit Board views at 1280x800 Light
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("board-kanban-1280-light");
+
+        await Page.GetByTestId("view-mode-list").ClickAsync();
+        await Expect(Page.GetByTestId("board-list-view")).ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+
+        // Verify lightweight click-to-edit inline select opens dropdown cleanly
+        var row = Page.GetByTestId("list-view-row")
+            .Filter(new() { HasText = "Verify Read-Only Default" });
+        await row.GetByTestId("list-priority-select").ClickAsync();
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option").First).ToBeVisibleAsync();
+        await CaptureAsync("board-list-1280-light");
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator(".cdk-overlay-pane mat-option")).ToHaveCountAsync(0);
+
+        if (await Page.GetByTestId("view-mode-tree").IsVisibleAsync())
+        {
+            await Page.GetByTestId("view-mode-tree").ClickAsync();
+            await Expect(Page.GetByTestId("board-hierarchy-view")).ToBeVisibleAsync();
+            await ExpectNoHorizontalOverflowAsync();
+        }
+
+        if (await Page.GetByTestId("view-mode-calendar").IsVisibleAsync())
+        {
+            await Page.GetByTestId("view-mode-calendar").ClickAsync();
+            await Expect(Page.GetByTestId("board-calendar-view")).ToBeVisibleAsync();
+            await ExpectNoHorizontalOverflowAsync();
+        }
+
+        if (await Page.GetByTestId("view-mode-timeline").IsVisibleAsync())
+        {
+            await Page.GetByTestId("view-mode-timeline").ClickAsync();
+            await Expect(Page.GetByTestId("timeline-view")).ToBeVisibleAsync();
+            await ExpectNoHorizontalOverflowAsync();
+            await CaptureAsync("board-timeline-1280-light");
+        }
+
+        if (await Page.GetByTestId("view-mode-analytics").IsVisibleAsync())
+        {
+            await Page.GetByTestId("view-mode-analytics").ClickAsync();
+            await Expect(Page.GetByTestId("board-analytics-view")).ToBeVisibleAsync();
+            await ExpectNoHorizontalOverflowAsync();
+        }
+
+        await Page.GetByTestId("view-mode-board").ClickAsync();
+
+        // 6. Verify Import/Export dialog exposes .slide.zip export & Automations dialog opens cleanly
+        await Page.GetByTestId("board-portability-btn").ClickAsync();
+        await Expect(Page.GetByTestId("export-zip-btn")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.GetByTestId("export-zip-btn")).Not.ToBeVisibleAsync();
+
+        await Page.GetByTestId("board-automations-btn").ClickAsync();
+        await Expect(Page.Locator("app-board-automation-dialog")).ToBeVisibleAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Page.Locator("app-board-automation-dialog")).Not.ToBeVisibleAsync();
+
+        // 7. Dark Theme at 1280x800
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Dark" }).ClickAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("board-kanban-1280-dark");
+
+        // 8. Mobile 360x800 Dark Theme (let sidebar transition settle)
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(350);
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("board-kanban-360-dark");
+
+        await card.Locator("a.card-title-link").ClickAsync();
+        await Expect(drawer).ToBeVisibleAsync();
+        await Expect(drawer.GetByTestId("card-view-mode")).ToBeVisibleAsync();
+        await Expect(drawer.Locator("form.card-details-form")).ToHaveCountAsync(0);
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("drawer-readonly-360-dark");
+        await drawer.GetByTestId("close-drawer-btn").ClickAsync();
+        await Expect(drawer).Not.ToBeVisibleAsync();
+
+        await Page.GotoAsync($"{ServerUrl}/boards");
+        await ExpectNoHorizontalOverflowAsync();
+        await CaptureAsync("hub-360-dark");
+
+        Assert.IsEmpty(
+            consoleErrors,
+            $"Unexpected console errors:\n{string.Join("\n", consoleErrors)}"
+        );
+        Assert.IsEmpty(
+            serverErrors,
+            $"Unexpected 5xx responses:\n{string.Join("\n", serverErrors)}"
+        );
+    }
+
+    private async Task CreateBoardAsync(string title, string keyPrefix)
+    {
+        await Page.GetByTestId("new-board-btn").ClickAsync();
+        var dialog = Page.Locator("app-board-dialog");
+        await Expect(dialog).ToBeVisibleAsync();
+        await dialog.Locator("input[formcontrolname='title']").FillAsync(title);
+        await dialog.Locator("input[formcontrolname='keyPrefix']").FillAsync(keyPrefix);
+        await dialog.Locator("button[type='submit']").ClickAsync();
+        await Expect(dialog).Not.ToBeVisibleAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex(".*/boards/[0-9a-f-]+"));
+    }
+
+    private async Task ExpectNoHorizontalOverflowAsync()
+    {
+        var overflow = await Page.EvaluateAsync<bool>(
+            "() => document.documentElement.scrollWidth > window.innerWidth + 1"
+        );
+        Assert.IsFalse(
+            overflow,
+            $"Horizontal overflow detected at viewport {Page.ViewportSize?.Width}x{Page.ViewportSize?.Height} on {Page.Url}"
+        );
+    }
+}

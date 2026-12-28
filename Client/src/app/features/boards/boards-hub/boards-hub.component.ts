@@ -31,6 +31,8 @@ import {
 } from '../../../core/models/board.models';
 import { FocusCardItemDto, MyFocusResponseDto } from '../../../core/models/workspace.models';
 import { BoardService } from '../../../core/services/board/board.service';
+import { OfflineOutboxService } from '../../../core/services/offline-outbox/offline-outbox.service';
+import { TimeTrackingService } from '../../../core/services/time-tracking/time-tracking.service';
 import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
 import { BoardDialogComponent } from '../board-dialog/board-dialog.component';
@@ -91,6 +93,8 @@ const PRIORITY_NAMES: Record<CardPriority, string> = {
 })
 export class BoardsHubComponent implements OnInit {
   private readonly boardService = inject(BoardService);
+  private readonly offlineOutboxService = inject(OfflineOutboxService, { optional: true });
+  private readonly timeTrackingService = inject(TimeTrackingService);
   private readonly workspaceQueryService = inject(WorkspaceQueryService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
@@ -107,6 +111,7 @@ export class BoardsHubComponent implements OnInit {
   private initialized = false;
   private pendingQuerySignature: string | null = null;
   private prevTab: HubTab = 'work';
+  private pendingQuickCaptureHandled = false;
 
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
@@ -324,6 +329,7 @@ export class BoardsHubComponent implements OnInit {
         this.activeBoards.set([...hub.boards]);
         this.focusCards.set([...hub.focusCards]);
         this.loading.set(false);
+        this.handlePwaLaunchParams(hub.boards);
       },
       error: (err) => {
         this.loading.set(false);
@@ -337,8 +343,106 @@ export class BoardsHubComponent implements OnInit {
       .subscribe((focus) => {
         if (focus) {
           this.myFocus.set(focus);
+          this.timeTrackingService.setActiveTimerSnapshot(focus.activeTimer);
         }
       });
+  }
+
+  private handlePwaLaunchParams(boards: readonly BoardSummaryDto[]): void {
+    if (this.pendingQuickCaptureHandled) {
+      return;
+    }
+    const qMap = this.route.snapshot?.queryParamMap;
+    if (!qMap) {
+      return;
+    }
+    const quickCreate = qMap.get('quickCreate') === '1';
+    const shareTitle = qMap.get('shareTitle')?.trim() ?? '';
+    const shareText = qMap.get('shareText')?.trim() ?? '';
+    const shareUrl = qMap.get('shareUrl')?.trim() ?? '';
+    if (!quickCreate && !shareTitle && !shareText && !shareUrl) {
+      return;
+    }
+
+    this.pendingQuickCaptureHandled = true;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        quickCreate: null,
+        shareTitle: null,
+        shareText: null,
+        shareUrl: null,
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+
+    const targetBoard = boards[0];
+    if (!targetBoard) {
+      this.openCreateBoard();
+      return;
+    }
+
+    const combinedTitle = shareTitle || shareText.slice(0, 120) || 'Quick captured card';
+    const descParts = [shareText, shareUrl].filter((p) => p.length > 0 && p !== combinedTitle);
+    const descriptionMarkdown = descParts.length > 0 ? descParts.join('\n\n') : null;
+
+    if (shareTitle || shareText || shareUrl) {
+      this.boardService.getBoard(targetBoard.id, false).subscribe({
+        next: (detail) => {
+          const firstCol = detail.columns[0];
+          if (!firstCol) {
+            return;
+          }
+          void import('../create-card-dialog/create-card-dialog.component').then(
+            ({ CreateCardDialogComponent }) => {
+              const ref = this.dialog.open(CreateCardDialogComponent, {
+                width: '560px',
+                maxWidth: '95vw',
+                data: {
+                  board: detail,
+                  defaultColumnId: firstCol.id,
+                  initialTitle: combinedTitle,
+                  initialDescription: descriptionMarkdown,
+                },
+              });
+              ref.afterClosed().subscribe((created?: { cardKey?: string }) => {
+                if (created?.cardKey) {
+                  void this.router.navigate(['/boards', targetBoard.id, 'cards', created.cardKey]);
+                }
+              });
+            },
+          );
+        },
+        error: () => {
+          const snapshot = this.offlineOutboxService?.getBoardSnapshot(targetBoard.id);
+          const colId = snapshot?.board.columns[0]?.id;
+          if (colId) {
+            this.offlineOutboxService?.enqueueCreateCard(targetBoard.id, {
+              columnId: colId,
+              title: combinedTitle,
+              descriptionMarkdown,
+            });
+            this.snackBar.open('Offline — queued shared card to sync later.', 'Close', {
+              duration: 4000,
+            });
+          }
+        },
+      });
+      return;
+    }
+
+    void import('../../command-palette/command-palette-dialog/command-palette-dialog.component').then(
+      ({ CommandPaletteDialogComponent }) => {
+        const ref = this.dialog.open(CommandPaletteDialogComponent, {
+          width: '640px',
+          maxWidth: '95vw',
+          panelClass: 'command-palette-panel',
+        });
+        const comp = ref.componentInstance as unknown as { openQuickCreate?: () => void };
+        setTimeout(() => comp?.openQuickCreate?.());
+      },
+    );
   }
 
   protected openCreateBoard(defaultFolderId: string | null = null): void {

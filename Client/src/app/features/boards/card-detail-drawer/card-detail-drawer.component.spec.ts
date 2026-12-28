@@ -8,6 +8,7 @@ import {
   BoardRoles,
   CardActivityTypes,
   CardDensities,
+  CardLinkDirections,
   CardPriorities,
   CardRecurrenceFrequencies,
   CardRecurrenceModes,
@@ -120,6 +121,7 @@ describe('CardDetailDrawerComponent', () => {
     moveCard: vi.fn(),
     requeueCard: vi.fn(),
     createChecklist: vi.fn(),
+    updateChecklistItem: vi.fn(),
     createComment: vi.fn(),
   };
   const mockCollaborationService = {
@@ -160,6 +162,7 @@ describe('CardDetailDrawerComponent', () => {
             startTimer: vi.fn().mockReturnValue(of({})),
             stopTimer: vi.fn().mockReturnValue(of({})),
             logManualTime: vi.fn().mockReturnValue(of({})),
+            updateTimeEntry: vi.fn().mockReturnValue(of({})),
             deleteTimeEntry: vi.fn().mockReturnValue(of(undefined)),
           },
         },
@@ -1108,5 +1111,409 @@ describe('CardDetailDrawerComponent', () => {
     expect(document.querySelector('[data-testid="drawer-menu-flag-btn"]')?.textContent).toContain(
       'Remove Flag...',
     );
+  });
+
+  it('computes child work item completion count using stage and supports View Mode quick collaboration', () => {
+    const epicWithChildren: CardDetailDto = {
+      ...mockCard,
+      id: 'epic-1',
+      cardKey: 'SLD-10',
+      childCards: [
+        {
+          id: 'ch-1',
+          cardKey: 'SLD-11',
+          title: 'Child Open',
+          columnId: 'c-1',
+          columnTitle: 'To Do',
+          stage: ColumnStages.Active,
+          workItemTypeName: 'Task',
+          workItemTypeIcon: 'check_box',
+          workItemTypeColor: '#2563eb',
+          priority: CardPriorities.Medium,
+        },
+        {
+          id: 'ch-2',
+          cardKey: 'SLD-12',
+          title: 'Child Done',
+          columnId: 'c-done',
+          columnTitle: 'Done',
+          stage: ColumnStages.Done,
+          workItemTypeName: 'Task',
+          workItemTypeIcon: 'check_box',
+          workItemTypeColor: '#2563eb',
+          priority: CardPriorities.Low,
+        },
+      ],
+      checklists: [
+        {
+          id: 'cl-1',
+          cardId: 'epic-1',
+          title: 'Checklist',
+          position: 'V',
+          items: [
+            {
+              id: 'item-1',
+              checklistId: 'cl-1',
+              title: 'Verify stage count',
+              isCompleted: false,
+              position: 'V',
+              dueDate: null,
+              assigneeId: null,
+              assigneeUsername: null,
+            },
+          ],
+        },
+      ],
+    };
+
+    mockCardService.createComment.mockReturnValue(of({ id: 'cm-1' }));
+    mockCardService.getCard.mockReturnValue(of(epicWithChildren));
+
+    fixture.componentRef.setInput('card', epicWithChildren);
+    fixture.detectChanges();
+
+    // Still defaults to Read-Only View Mode
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('form.card-details-form')).toBeNull();
+
+    const childHeading = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-child-items"] .sub-heading',
+    ) as HTMLElement;
+    expect(childHeading.textContent).toContain('1/2');
+
+    // Timer toggle, interactive status pill, checklist toggle, and comment composer work in View Mode (single DOM instances)
+    expect(
+      fixture.nativeElement.querySelectorAll('[data-testid="card-timer-toggle-btn"]').length,
+    ).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('[data-testid="comment-input"]').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('[data-testid="drawer-status-pill"]')?.tagName).toBe(
+      'BUTTON',
+    );
+    expect(fixture.nativeElement.querySelector('.checklist-items mat-checkbox')).toBeTruthy();
+  });
+
+  it('preserves dirty Edit Mode drafts on remote card updates, persists custom fields on Save Card Details, and supports local draft restore', () => {
+    const customBoard: BoardDetailDto = {
+      ...mockBoard,
+      customFields: [
+        {
+          id: 'cf-1',
+          boardId: 'b-1',
+          name: 'Env',
+          fieldType: 0,
+          options: [],
+          showOnCardFace: false,
+          position: 'V',
+          createdAt: '',
+          modifiedAt: '',
+        },
+      ],
+    };
+    fixture.componentRef.setInput('board', customBoard);
+    fixture.detectChanges();
+
+    enterEditMode();
+    const titleInput = fixture.nativeElement.querySelector(
+      'input[formControlName="title"]',
+    ) as HTMLInputElement;
+    titleInput.value = 'Unsaved User Draft';
+    titleInput.dispatchEvent(new Event('input'));
+    component['setFieldText']('cf-1', 'Production');
+    fixture.detectChanges();
+
+    // Simulate SignalR push updating the same card while user has unsaved edits
+    fixture.componentRef.setInput('card', {
+      ...mockCard,
+      title: 'Remote Teammate Title',
+      modifiedAt: '2026-12-18T00:00:00Z',
+    });
+    fixture.detectChanges();
+
+    expect(component['form'].controls.title.value).toBe('Unsaved User Draft');
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-remote-update-banner"]'),
+    ).toBeTruthy();
+
+    // Save Card Details also saves dirty custom fields
+    const savedCard = { ...mockCard, title: 'Unsaved User Draft' };
+    mockCardService.updateCard.mockReturnValue(of(savedCard));
+    mockCardService.getCard.mockReturnValue(of(savedCard));
+    (
+      fixture.nativeElement.querySelector('[data-testid="save-card-btn"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const cfSvc = TestBed.inject(CustomFieldService);
+    expect(cfSvc.setCardValues).toHaveBeenCalledWith('b-1', 'card-1', {
+      values: [{ customFieldId: 'cf-1', textValue: 'Production' }],
+    });
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-remote-update-banner"]'),
+    ).toBeNull();
+
+    // Local draft restore banner appears when reopening a card with saved draft
+    localStorage.setItem(
+      'slide.cardDraft.card-draft-2',
+      JSON.stringify({
+        title: 'Recovered Title',
+        descriptionMarkdown: 'Recovered Desc',
+        newCommentBody: 'Recovered Comment',
+        savedAt: Date.now(),
+      }),
+    );
+    fixture.componentRef.setInput('card', {
+      ...mockCard,
+      id: 'card-draft-2',
+      cardKey: 'SLD-2',
+      title: 'Server Title',
+    });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    const restoreBtn = fixture.nativeElement.querySelector(
+      '[data-testid="drawer-restore-draft-btn"]',
+    ) as HTMLButtonElement;
+    expect(restoreBtn).toBeTruthy();
+    restoreBtn.click();
+    fixture.detectChanges();
+
+    expect(component['form'].controls.title.value).toBe('Recovered Title');
+    expect(component['newCommentBody']()).toBe('Recovered Comment');
+    localStorage.removeItem('slide.cardDraft.card-draft-2');
+  });
+
+  it('saves estimatedMinutes, renders estimate burn progress, and supports inline time entry editing', () => {
+    const timedCard: CardDetailDto = {
+      ...mockCard,
+      id: 'card-timed-1',
+      estimatedMinutes: 60,
+      totalTrackedSeconds: 5400,
+      timeEntries: [
+        {
+          id: 'te-edit-1',
+          boardId: 'b-1',
+          cardId: 'card-timed-1',
+          userId: 'u-1',
+          username: 'alice',
+          startedAt: '2026-12-17T08:00:00Z',
+          endedAt: '2026-12-17T09:30:00Z',
+          durationSeconds: 5400,
+          note: 'Initial session',
+          isManual: true,
+          createdAt: '2026-12-17T08:00:00Z',
+        },
+      ],
+    };
+    fixture.componentRef.setInput('card', timedCard);
+    fixture.detectChanges();
+
+    // Burn progress shows overrun (90m / 60m = 150%) even in View Mode
+    const progressEl = fixture.nativeElement.querySelector(
+      '[data-testid="time-estimate-progress"]',
+    ) as HTMLElement;
+    expect(progressEl).toBeTruthy();
+    expect(progressEl.classList.contains('is-overrun')).toBe(true);
+
+    enterEditMode();
+    const editBtn = fixture.nativeElement.querySelector(
+      '[data-testid="time-entry-edit-btn"]',
+    ) as HTMLButtonElement;
+    editBtn.click();
+    fixture.detectChanges();
+
+    const minsInput = fixture.nativeElement.querySelector(
+      '[data-testid="time-entry-edit-minutes"]',
+    ) as HTMLInputElement;
+    minsInput.value = '45';
+    minsInput.dispatchEvent(new Event('input'));
+    const noteInput = fixture.nativeElement.querySelector(
+      '[data-testid="time-entry-edit-note"]',
+    ) as HTMLInputElement;
+    noteInput.value = 'Updated pairing note';
+    noteInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const ttSvc = TestBed.inject(TimeTrackingService);
+    mockCardService.getCard.mockReturnValue(of(timedCard));
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="time-entry-edit-save-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(ttSvc.updateTimeEntry).toHaveBeenCalledWith('b-1', 'card-timed-1', 'te-edit-1', {
+      durationSeconds: 2700,
+      note: 'Updated pairing note',
+      updateNote: true,
+    });
+  });
+
+  it('delegates clickable #CARD-KEY refs, edits checklist metadata, and uploads pasted markdown images', () => {
+    const linkedSpy = vi.fn();
+    component.openLinkedCard.subscribe(linkedSpy);
+    const attId = '33333333-3333-3333-3333-333333333333';
+    const richCard: CardDetailDto = {
+      ...mockCard,
+      descriptionMarkdown: 'Blocked by #SLD-9',
+      checklists: [
+        {
+          id: 'cl-1',
+          cardId: 'card-1',
+          title: 'QA',
+          position: 'V',
+          items: [
+            {
+              id: 'cli-1',
+              checklistId: 'cl-1',
+              title: 'Verify mobile',
+              isCompleted: false,
+              position: 'V',
+              dueDate: null,
+              assigneeId: null,
+              assigneeUsername: null,
+            },
+          ],
+        },
+      ],
+    };
+    fixture.componentRef.setInput('card', richCard);
+    fixture.detectChanges();
+
+    const refLink = fixture.nativeElement.querySelector('a.md-card-ref') as HTMLAnchorElement;
+    expect(refLink).toBeTruthy();
+    refLink.click();
+    expect(linkedSpy).toHaveBeenCalledWith('SLD-9');
+
+    enterEditMode();
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="checklist-item-edit-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const clInput = fixture.nativeElement.querySelector(
+      '[data-testid="checklist-item-title-input"]',
+    ) as HTMLInputElement;
+    clInput.value = 'Verify 360px layout';
+    clInput.dispatchEvent(new Event('input'));
+    mockCardService.updateChecklistItem.mockReturnValue(of({}));
+    mockCardService.getCard.mockReturnValue(of(richCard));
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="checklist-item-save-btn"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    expect(mockCardService.updateChecklistItem).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      'cl-1',
+      'cli-1',
+      {
+        title: 'Verify 360px layout',
+        isCompleted: false,
+        dueDate: null,
+        assigneeId: null,
+      },
+    );
+
+    mockCollaborationService.uploadAttachment.mockReturnValue(
+      of({
+        id: attId,
+        cardId: 'card-1',
+        boardId: 'b-1',
+        uploadedByUserId: 'u-1',
+        uploadedByUsername: 'alice',
+        originalFileName: 'paste.png',
+        contentType: 'image/png',
+        byteSize: 120,
+        isImage: true,
+        hasThumbnail: true,
+        isCover: false,
+        createdAt: '',
+      }),
+    );
+    const pastedFile = new File([new Uint8Array([1, 2, 3])], 'paste.png', { type: 'image/png' });
+    component['onMarkdownImagePaste'](pastedFile, 'description');
+    fixture.detectChanges();
+    expect(mockCollaborationService.uploadAttachment).toHaveBeenCalledWith(
+      'b-1',
+      'card-1',
+      pastedFile,
+    );
+  });
+
+  it('renders cross-board link badges, redacts restricted links cleanly, and preserves read-only view default', () => {
+    const restrictedAndCrossCard: CardDetailDto = {
+      ...mockCard,
+      links: [
+        {
+          id: 'link-cross',
+          otherCardId: 'card-remote',
+          otherCardKey: 'SEC-9',
+          otherCardTitle: 'Platform Rollout',
+          otherCardStage: ColumnStages.Active,
+          otherCardIsArchived: false,
+          direction: CardLinkDirections.BlockedBy,
+          createdAt: '2026-12-17T00:00:00Z',
+          otherBoardId: 'b-remote',
+          otherBoardTitle: 'Security Board',
+          isRestricted: false,
+        },
+        {
+          id: 'link-secret',
+          otherCardId: 'card-secret',
+          otherCardKey: 'RESTRICTED',
+          otherCardTitle: 'Restricted item (no board access)',
+          otherCardStage: ColumnStages.Active,
+          otherCardIsArchived: false,
+          direction: CardLinkDirections.Blocks,
+          createdAt: '2026-12-17T00:00:00Z',
+          otherBoardId: null,
+          otherBoardTitle: 'Restricted project',
+          isRestricted: true,
+        },
+      ],
+    };
+
+    fixture.componentRef.setInput('card', restrictedAndCrossCard);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="card-view-mode"]')).toBeTruthy();
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="cross-board-link-badge"]')?.textContent,
+    ).toContain('Security Board');
+    const restrictedEl = fixture.nativeElement.querySelector(
+      '[data-testid="restricted-link-badge"]',
+    );
+    expect(restrictedEl?.textContent).toContain('RESTRICTED');
+
+    const openSpy = vi.fn();
+    component.openLinkedCard.subscribe(openSpy);
+    component['onLinkCardClicked'](restrictedAndCrossCard.links[1]);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('syncs server-side assignee updates cleanly in Edit Mode when user has no unsaved local edits', () => {
+    enterEditMode();
+    expect(component['hasUnsavedDetails']()).toBe(false);
+
+    // Server automation assigns alice when moving card to Done without user editing form fields
+    fixture.componentRef.setInput('card', {
+      ...mockCard,
+      assignees: [{ userId: 'u-1', username: 'alice', email: 'alice@example.com' }],
+      modifiedAt: '2026-12-28T00:00:00Z',
+    });
+    fixture.detectChanges();
+
+    expect(component['hasUnsavedDetails']()).toBe(false);
+    expect(component['remoteUpdatePending']()).toBe(false);
+    expect(component['selectedAssigneeIds']()).toEqual(['u-1']);
+    expect(
+      fixture.nativeElement.querySelector('[data-testid="drawer-remote-update-banner"]'),
+    ).toBeNull();
   });
 });

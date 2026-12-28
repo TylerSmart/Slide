@@ -1,5 +1,7 @@
+import { A11yModule } from '@angular/cdk/a11y';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { startWith, switchMap } from 'rxjs';
+import { Router } from '@angular/router';
+import { catchError, map, of, startWith, switchMap } from 'rxjs';
 import { DatePipe } from '@angular/common';
 import {
   Component,
@@ -10,8 +12,10 @@ import {
   input,
   output,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
@@ -27,6 +31,7 @@ import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { APP_STORAGE_PREFIX } from '../../../app.branding';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { fromIsoDateString, isIsoDateOverdue, toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
@@ -56,11 +61,13 @@ import {
 } from '../../../core/models/board.models';
 import {
   CardActivityChangeDto,
+  CardActivityDto,
   CardAttachmentDto,
   CardChecklistDto,
   CardChecklistItemDto,
   CardCommentDto,
   CardDetailDto,
+  CardLinkViewDto,
   CardSummaryDto,
   CardTimeEntryDto,
 } from '../../../core/models/card.models';
@@ -72,6 +79,8 @@ import {
   TimeTrackingService,
   formatDurationSeconds,
 } from '../../../core/services/time-tracking/time-tracking.service';
+import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
+import { getAvatarColors, getAvatarInitials } from '../../../core/utils/avatar';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
   calculateNextRecurrenceDate,
@@ -93,8 +102,16 @@ import { compareOrdinal } from '../../../core/utils/ordinal';
 import { RecurrenceRuleValue } from '../../../core/utils/recurrence-presets';
 import { pickDefaultWorkItemTypeForParent } from '../../../core/utils/work-item-type-defaults';
 import { ConfirmDialogComponent } from '../../../shared/components/confirm-dialog/confirm-dialog.component';
-import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
+import {
+  MarkdownCardRefCandidate,
+  MarkdownEditorComponent,
+  MarkdownMentionCandidate,
+} from '../../../shared/components/markdown-editor/markdown-editor.component';
 import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
+import {
+  SearchableSelectComponent,
+  SearchableSelectOption,
+} from '../../../shared/components/searchable-select/searchable-select.component';
 import {
   CardFlagDialogComponent,
   CardFlagDialogData,
@@ -150,11 +167,90 @@ interface CustomFieldDraft {
   readonly boolValue: boolean | null;
 }
 
+interface CardLocalDraft {
+  readonly title: string;
+  readonly descriptionMarkdown: string;
+  readonly newCommentBody: string;
+  readonly savedAt: number;
+}
+
+function sameStringSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  const setA = new Set(a);
+  if (setA.size !== new Set(b).size) {
+    return false;
+  }
+  for (const item of b) {
+    if (!setA.has(item)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cardDraftStorageKey(cardId: string): string {
+  return `${APP_STORAGE_PREFIX}.cardDraft.${cardId}`;
+}
+
+function readCardLocalDraft(cardId: string): CardLocalDraft | null {
+  if (typeof localStorage === 'undefined' || !cardId) {
+    return null;
+  }
+  try {
+    const raw = localStorage.getItem(cardDraftStorageKey(cardId));
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<CardLocalDraft>;
+    if (
+      typeof parsed.title !== 'string' ||
+      typeof parsed.descriptionMarkdown !== 'string' ||
+      typeof parsed.newCommentBody !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      title: parsed.title,
+      descriptionMarkdown: parsed.descriptionMarkdown,
+      newCommentBody: parsed.newCommentBody,
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCardLocalDraft(cardId: string, draft: CardLocalDraft): void {
+  if (typeof localStorage === 'undefined' || !cardId) {
+    return;
+  }
+  try {
+    localStorage.setItem(cardDraftStorageKey(cardId), JSON.stringify(draft));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearCardLocalDraft(cardId: string): void {
+  if (typeof localStorage === 'undefined' || !cardId) {
+    return;
+  }
+  try {
+    localStorage.removeItem(cardDraftStorageKey(cardId));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 @Component({
   selector: 'app-card-detail-drawer',
   providers: [provideNativeDateAdapter()],
   imports: [
+    A11yModule,
     DatePipe,
+    FormsModule,
     ReactiveFormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -171,9 +267,11 @@ interface CustomFieldDraft {
     MatTooltipModule,
     MarkdownEditorComponent,
     RecurrencePickerComponent,
+    SearchableSelectComponent,
   ],
   host: {
     '(document:keydown.escape)': 'onEscapeKey($event)',
+    '(click)': 'onHostClick($event)',
   },
   templateUrl: './card-detail-drawer.component.html',
   styleUrl: './card-detail-drawer.component.scss',
@@ -185,6 +283,8 @@ export class CardDetailDrawerComponent {
   private readonly customFieldService = inject(CustomFieldService);
   private readonly timeTrackingService = inject(TimeTrackingService);
   private readonly authService = inject(AuthService);
+  private readonly workspaceQueryService = inject(WorkspaceQueryService, { optional: true });
+  private readonly router = inject(Router, { optional: true });
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -205,13 +305,40 @@ export class CardDetailDrawerComponent {
   readonly openLinkedCard = output<string>();
 
   protected readonly coverColors = COVER_COLORS;
+  protected readonly avatarInitials = getAvatarInitials;
+  protected readonly avatarColors = getAvatarColors;
   protected readonly isExpanded = signal<boolean>(readStoredExpandedPreference());
   protected readonly editModeEnabled = signal(false);
   protected readonly isEditMode = computed(() => this.canEdit() && this.editModeEnabled());
   protected readonly saving = signal(false);
   protected readonly busySubAction = signal(false);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly remoteUpdatePending = signal(false);
+  protected readonly restoredDraft = signal<CardLocalDraft | null>(null);
+  protected readonly extraActivities = signal<CardActivityDto[]>([]);
+  protected readonly loadingOlderActivities = signal(false);
+  protected readonly visibleActivities = computed(() => {
+    const base = this.card().activities;
+    const extra = this.extraActivities();
+    if (extra.length === 0) {
+      return base;
+    }
+    const seen = new Set(base.map((a) => a.id));
+    return [...base, ...extra.filter((a) => !seen.has(a.id))];
+  });
+  protected readonly hasMoreActivities = computed(() => {
+    const total = this.card().totalActivityCount ?? this.card().activities.length;
+    return this.visibleActivities().length < total;
+  });
+  private readonly formDirty = signal(false);
   private lastCardId: string | null = null;
+  private allowNextCardSync = false;
+  private suppressNextRemoteBanner = false;
+  private draftSaveTimerId: ReturnType<typeof setTimeout> | null = null;
+  private previouslyFocusedEl: HTMLElement | null =
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
 
   protected readonly attachmentThumbUrls = signal<Record<string, string>>({});
   protected readonly dragOverAttachments = signal(false);
@@ -235,6 +362,11 @@ export class CardDetailDrawerComponent {
   protected readonly selectedAssigneeIds = signal<string[]>([]);
   protected readonly selectedWorkItemTypeId = signal<string | null>(null);
   protected readonly selectedParentCardId = signal<string | null>(null);
+  private readonly syncedLabelIds = signal<string[]>([]);
+  private readonly syncedAssigneeIds = signal<string[]>([]);
+  private readonly syncedWorkItemTypeId = signal<string | null>(null);
+  private readonly syncedParentCardId = signal<string | null>(null);
+  private readonly syncedFieldDrafts = signal<Record<string, CustomFieldDraft>>({});
   protected readonly newChildTitle = signal('');
   protected readonly newChildWorkItemTypeId = signal<string | null>(null);
   protected readonly newChecklistTitle = signal('');
@@ -246,13 +378,115 @@ export class CardDetailDrawerComponent {
   protected readonly fieldDrafts = signal<Record<string, CustomFieldDraft>>({});
   protected readonly manualMinutesDraft = signal('');
   protected readonly manualNoteDraft = signal('');
+  protected readonly editingTimeEntryId = signal<string | null>(null);
+  protected readonly editTimeEntryMinutes = signal('');
+  protected readonly editTimeEntryNote = signal('');
+  protected readonly editingChecklistItemId = signal<string | null>(null);
+  protected readonly editingChecklistItemTitle = signal('');
+  protected readonly editingChecklistItemDueDate = signal<Date | null>(null);
+  protected readonly editingChecklistItemAssigneeId = signal<string | null>(null);
   protected readonly nowTickMs = signal(Date.now());
+
+  private readonly descEditor = viewChild<MarkdownEditorComponent>('descEditor');
+  private readonly commentEditor = viewChild<MarkdownEditorComponent>('commentEditor');
 
   protected readonly availableLinkTargets = computed(() =>
     this.boardCards()
       .filter((c) => !c.isArchived && c.id !== this.card().id)
       .sort((a, b) => a.cardKey.localeCompare(b.cardKey)),
   );
+
+  protected readonly parentCardSelectOptions = computed<SearchableSelectOption<string>[]>(() => [
+    { value: '', label: 'None (top-level)' },
+    ...this.availableParentCards().map((p) => ({
+      value: p.id,
+      label: `${p.cardKey} · ${p.title}`,
+      sublabel: p.workItemTypeName || 'Item',
+    })),
+  ]);
+
+  protected readonly canLinkCrossBoard = computed(() => {
+    const dir = this.newLinkDirection();
+    return dir !== CardLinkDirections.ParentOf && dir !== CardLinkDirections.SubCardOf;
+  });
+
+  protected readonly linkTargetSelectOptions = computed<SearchableSelectOption<string>[]>(() =>
+    this.availableLinkTargets().map((t) => ({
+      value: t.id,
+      label: `${t.cardKey} · ${t.title}`,
+      group: this.board().title,
+    })),
+  );
+
+  protected readonly searchLinkTargetsFn = (query: string) => {
+    const trimmed = query.trim();
+    const localOptions = this.linkTargetSelectOptions();
+    if (!trimmed) {
+      return of(localOptions);
+    }
+
+    const lowered = trimmed.toLowerCase();
+    const localMatches = localOptions.filter((o) => o.label.toLowerCase().includes(lowered));
+    if (!this.canLinkCrossBoard() || trimmed.length < 2 || !this.workspaceQueryService) {
+      return of(localMatches);
+    }
+
+    const boardId = this.board().id;
+    const currentCardId = this.card().id;
+    const seenIds = new Set(localOptions.map((o) => o.value));
+    seenIds.add(currentCardId);
+
+    return this.workspaceQueryService.search(trimmed, undefined, 20).pipe(
+      map((res) => {
+        const remote = res.cards
+          .filter((c) => c.boardId !== boardId && !seenIds.has(c.cardId))
+          .map<SearchableSelectOption<string>>((c) => ({
+            value: c.cardId,
+            label: `${c.cardKey} · ${c.title}`,
+            sublabel: c.boardTitle,
+            group: 'Other Projects',
+          }));
+        return [...localMatches, ...remote];
+      }),
+      catchError(() => of(localMatches)),
+    );
+  };
+
+  protected readonly mentionCandidates = computed<readonly MarkdownMentionCandidate[]>(() =>
+    (this.board().members ?? []).map((m) => ({
+      username: m.username,
+      label:
+        m.role === BoardRoles.Owner ? 'Owner' : m.role === BoardRoles.Editor ? 'Editor' : 'Viewer',
+    })),
+  );
+
+  protected readonly cardRefCandidates = computed<readonly MarkdownCardRefCandidate[]>(() => {
+    const map = new Map<string, MarkdownCardRefCandidate>();
+    for (const c of this.board().cards) {
+      if (!c.isArchived && c.id !== this.card().id) {
+        map.set(c.cardKey, { cardKey: c.cardKey, title: c.title });
+      }
+    }
+    for (const c of this.boardCards()) {
+      if (!c.isArchived && c.id !== this.card().id && !map.has(c.cardKey)) {
+        map.set(c.cardKey, { cardKey: c.cardKey, title: c.title });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.cardKey.localeCompare(b.cardKey));
+  });
+
+  protected readonly resolvedImageUrlMap = computed<ReadonlyMap<string, string>>(() => {
+    const thumbs = this.attachmentThumbUrls();
+    const boardId = this.board().id;
+    const cardId = this.card().id;
+    const map = new Map<string, string>();
+    for (const [attId, objUrl] of Object.entries(thumbs)) {
+      if (objUrl) {
+        map.set(`/api/boards/${boardId}/cards/${cardId}/attachments/${attId}/download`, objUrl);
+      }
+    }
+    return map;
+  });
 
   protected readonly features = computed(() => resolveBoardFeatures(this.board()));
   protected readonly recurrenceModeOptions = CARD_RECURRENCE_MODE_OPTIONS;
@@ -342,7 +576,7 @@ export class CardDetailDrawerComponent {
   );
 
   protected readonly completedChildrenCount = computed(
-    () => (this.card().childCards ?? []).filter((c) => c.columnStage === 2).length,
+    () => (this.card().childCards ?? []).filter((c) => c.stage === ColumnStages.Done).length,
   );
 
   protected readonly priorityOptions: readonly { value: CardPriority; label: string }[] = [
@@ -360,6 +594,7 @@ export class CardDetailDrawerComponent {
     startDate: [null as Date | null],
     dueDate: [null as Date | null],
     storyPoints: ['' as string | number | null],
+    estimatedMinutes: ['' as string | number | null],
     coverColor: [''],
     recurrenceFrequency: [CardRecurrenceFrequencies.None as CardRecurrenceFrequency],
     recurrenceIntervalDays: [7, [Validators.min(1), Validators.max(3650)]],
@@ -544,7 +779,9 @@ export class CardDetailDrawerComponent {
   });
 
   protected readonly viewDescriptionHtml = computed(() =>
-    renderMarkdownPreview(this.card().descriptionMarkdown ?? ''),
+    renderMarkdownPreview(this.card().descriptionMarkdown ?? '', {
+      resolvedUrls: this.resolvedImageUrlMap(),
+    }),
   );
 
   protected readonly currentColumnTitle = computed(() => {
@@ -703,7 +940,7 @@ export class CardDetailDrawerComponent {
     return formatDurationSeconds(elapsed);
   });
 
-  protected readonly totalTrackedFormatted = computed(() => {
+  protected readonly totalTrackedSecondsLive = computed(() => {
     const current = this.card();
     let total = current.totalTrackedSeconds;
     const running = this.runningEntry();
@@ -715,33 +952,248 @@ export class CardDetailDrawerComponent {
       );
       total = Math.max(0, total - serverElapsed + clientElapsed);
     }
-    return formatDurationSeconds(total);
+    return total;
   });
 
+  protected readonly totalTrackedFormatted = computed(() =>
+    formatDurationSeconds(this.totalTrackedSecondsLive()),
+  );
+
+  protected readonly estimateBurnPercent = computed<number | null>(() => {
+    const est = this.card().estimatedMinutes;
+    if (est === null || est === undefined || est <= 0) {
+      return null;
+    }
+    return Math.round((this.totalTrackedSecondsLive() / (est * 60)) * 100);
+  });
+
+  protected readonly navigableCards = computed<readonly CardSummaryDto[]>(() => {
+    const source = this.boardCards().length > 0 ? this.boardCards() : this.board().cards;
+    return source.filter((c) => !c.isArchived);
+  });
+
+  protected readonly currentNavIndex = computed(() =>
+    this.navigableCards().findIndex((c) => c.id === this.card().id),
+  );
+
+  protected readonly previousNavCard = computed<CardSummaryDto | null>(() => {
+    const idx = this.currentNavIndex();
+    if (idx <= 0) {
+      return null;
+    }
+    return this.navigableCards()[idx - 1] ?? null;
+  });
+
+  protected readonly nextNavCard = computed<CardSummaryDto | null>(() => {
+    const idx = this.currentNavIndex();
+    const list = this.navigableCards();
+    if (idx < 0 || idx + 1 >= list.length) {
+      return null;
+    }
+    return list[idx + 1] ?? null;
+  });
+
+  protected readonly customFieldsDirty = computed(() => {
+    const fields = this.board().customFields;
+    if (fields.length === 0) {
+      return false;
+    }
+    const drafts = this.fieldDrafts();
+    const baseline = this.syncedFieldDrafts();
+    for (const field of fields) {
+      const d = drafts[field.id];
+      if (!d) {
+        continue;
+      }
+      const b = baseline[field.id];
+      switch (field.fieldType) {
+        case CustomFieldTypes.Number: {
+          const dTrim = d.numberValue.trim();
+          const bTrim = (b?.numberValue ?? '').trim();
+          const dNum = dTrim === '' ? null : Number(dTrim);
+          const bNum = bTrim === '' ? null : Number(bTrim);
+          const normalizedDraft = dNum !== null && !Number.isNaN(dNum) ? dNum : null;
+          const normalizedBase = bNum !== null && !Number.isNaN(bNum) ? bNum : null;
+          if (normalizedDraft !== normalizedBase) {
+            return true;
+          }
+          break;
+        }
+        case CustomFieldTypes.Date: {
+          const draftDate = toMiddayUtcIso(d.dateValue);
+          const baseDate = toMiddayUtcIso(b?.dateValue ?? null);
+          if (draftDate !== baseDate) {
+            return true;
+          }
+          break;
+        }
+        case CustomFieldTypes.Checkbox: {
+          if ((d.boolValue ?? null) !== (b?.boolValue ?? null)) {
+            return true;
+          }
+          break;
+        }
+        default: {
+          const draftText = d.textValue.trim() || null;
+          const baseText = b?.textValue?.trim() || null;
+          if (draftText !== baseText) {
+            return true;
+          }
+          break;
+        }
+      }
+    }
+    return false;
+  });
+
+  protected readonly hasUnsavedDetails = computed(() => {
+    if (!this.isEditMode()) {
+      return false;
+    }
+    return (
+      this.formDirty() ||
+      !sameStringSet(this.selectedLabelIds(), this.syncedLabelIds()) ||
+      !sameStringSet(this.selectedAssigneeIds(), this.syncedAssigneeIds()) ||
+      (this.selectedWorkItemTypeId() ?? null) !== (this.syncedWorkItemTypeId() ?? null) ||
+      (this.selectedParentCardId() ?? null) !== (this.syncedParentCardId() ?? null) ||
+      this.customFieldsDirty()
+    );
+  });
+
+  protected readonly hasUnsavedChanges = computed(
+    () =>
+      this.hasUnsavedDetails() ||
+      this.newCommentBody().trim().length > 0 ||
+      (this.editingCommentId() !== null && this.editingCommentBody().trim().length > 0),
+  );
+
   constructor() {
-    const tickId = setInterval(() => {
+    this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.formDirty.set(this.form.dirty);
+    });
+
+    effect((onCleanup) => {
+      const intervalMs = this.runningEntry() ? 1000 : 60000;
       this.nowTickMs.set(Date.now());
-    }, 1000);
-    this.destroyRef.onDestroy(() => clearInterval(tickId));
+      const tickId = setInterval(() => {
+        this.nowTickMs.set(Date.now());
+      }, intervalMs);
+      onCleanup(() => clearInterval(tickId));
+    });
+
+    this.destroyRef.onDestroy(() => {
+      if (this.draftSaveTimerId !== null) {
+        clearTimeout(this.draftSaveTimerId);
+        this.draftSaveTimerId = null;
+      }
+      if (this.previouslyFocusedEl && this.previouslyFocusedEl.isConnected) {
+        try {
+          this.previouslyFocusedEl.focus();
+        } catch {
+          // Ignore focus restore errors
+        }
+      }
+    });
 
     effect(() => {
       const current = this.card();
-      const customFields = this.board().customFields;
-      if (current.id !== this.lastCardId) {
+      const customFields = untracked(() => this.board().customFields);
+      const isNewCard = current.id !== this.lastCardId;
+      if (isNewCard) {
         this.lastCardId = current.id;
+        this.extraActivities.set([]);
+        this.loadingOlderActivities.set(false);
         this.editModeEnabled.set(false);
+        this.remoteUpdatePending.set(false);
+        this.allowNextCardSync = false;
+        this.suppressNextRemoteBanner = false;
         this.newChildTitle.set('');
-        this.newChildWorkItemTypeId.set(this.pickDefaultChildWorkTypeId(current));
+        this.newChildWorkItemTypeId.set(untracked(() => this.pickDefaultChildWorkTypeId(current)));
+        this.newCommentBody.set('');
+        this.editingCommentId.set(null);
+        this.editingCommentBody.set('');
+        this.editingTimeEntryId.set(null);
+        this.editTimeEntryMinutes.set('');
+        this.editTimeEntryNote.set('');
+        this.editingChecklistItemId.set(null);
+        this.syncFormFromCard(current, customFields);
+        const saved = readCardLocalDraft(current.id);
+        const hasDiff =
+          saved !== null &&
+          (saved.title !== current.title ||
+            saved.descriptionMarkdown !== (current.descriptionMarkdown ?? '') ||
+            saved.newCommentBody.trim().length > 0);
+        this.restoredDraft.set(hasDiff ? saved : null);
+      } else {
+        const editing = untracked(() => this.isEditMode());
+        const dirty = untracked(() => this.hasUnsavedDetails());
+        if (!this.allowNextCardSync && editing && dirty) {
+          if (!this.suppressNextRemoteBanner) {
+            this.remoteUpdatePending.set(true);
+          }
+          this.suppressNextRemoteBanner = false;
+        } else {
+          this.allowNextCardSync = false;
+          this.suppressNextRemoteBanner = false;
+          this.remoteUpdatePending.set(false);
+          this.extraActivities.set([]);
+          this.syncFormFromCard(current, customFields);
+        }
       }
-      const rawFreq = current.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
-      const isLegacyCustomDays = rawFreq === CardRecurrenceFrequencies.CustomDays;
-      this.form.reset({
+      this.errorMessage.set(null);
+      this.loadImageThumbnails(current);
+    });
+
+    effect(() => {
+      if (!this.canEdit()) {
+        return;
+      }
+      const cardId = this.card().id;
+      const editing = this.isEditMode();
+      const formDirty = this.formDirty();
+      this.formValueSignal();
+      const comment = this.newCommentBody();
+      if (this.draftSaveTimerId !== null) {
+        clearTimeout(this.draftSaveTimerId);
+        this.draftSaveTimerId = null;
+      }
+      if (!cardId) {
+        return;
+      }
+      const hasDraftContent = (editing && formDirty) || comment.trim().length > 0;
+      if (!hasDraftContent) {
+        return;
+      }
+      const raw = this.form.getRawValue();
+      this.draftSaveTimerId = setTimeout(() => {
+        writeCardLocalDraft(cardId, {
+          title: raw.title,
+          descriptionMarkdown: raw.descriptionMarkdown,
+          newCommentBody: comment,
+          savedAt: Date.now(),
+        });
+      }, 250);
+    });
+  }
+
+  private syncFormFromCard(
+    current: CardDetailDto,
+    customFields: BoardDetailDto['customFields'],
+  ): void {
+    const rawFreq = current.recurrenceFrequency ?? CardRecurrenceFrequencies.None;
+    const isLegacyCustomDays = rawFreq === CardRecurrenceFrequencies.CustomDays;
+    this.form.reset(
+      {
         title: current.title,
         descriptionMarkdown: current.descriptionMarkdown ?? '',
         priority: current.priority,
         startDate: fromIsoDateString(current.startDate),
         dueDate: fromIsoDateString(current.dueDate),
         storyPoints: current.storyPoints !== null ? String(current.storyPoints) : '',
+        estimatedMinutes:
+          current.estimatedMinutes !== null && current.estimatedMinutes !== undefined
+            ? String(current.estimatedMinutes)
+            : '',
         coverColor: current.coverColor ?? '',
         recurrenceFrequency: isLegacyCustomDays ? CardRecurrenceFrequencies.Custom : rawFreq,
         recurrenceIntervalDays: current.recurrenceIntervalDays ?? 7,
@@ -770,31 +1222,42 @@ export class CardDetailDrawerComponent {
         recurrenceTargetColumnId: current.recurrenceTargetColumnId ?? null,
         recurrenceResetChecklists: current.recurrenceResetChecklists ?? true,
         resolution: current.resolution ?? '',
-      });
-      if (this.canEdit()) {
-        this.form.enable({ emitEvent: false });
-      } else {
-        this.form.disable({ emitEvent: false });
-      }
-      this.selectedLabelIds.set([...current.labelIds]);
-      this.selectedAssigneeIds.set(current.assignees.map((a) => a.userId));
-      this.selectedWorkItemTypeId.set(current.workItemTypeId ?? null);
-      this.selectedParentCardId.set(current.parentCardId ?? null);
-      const drafts: Record<string, CustomFieldDraft> = {};
-      for (const field of customFields) {
-        const existing = current.customFieldValues.find((v) => v.customFieldId === field.id);
-        drafts[field.id] = {
-          textValue: existing?.textValue ?? '',
-          numberValue:
-            existing && existing.numberValue !== null ? String(existing.numberValue) : '',
-          dateValue: fromIsoDateString(existing?.dateValue),
-          boolValue: existing?.boolValue ?? null,
-        };
-      }
-      this.fieldDrafts.set(drafts);
-      this.errorMessage.set(null);
-      this.loadImageThumbnails(current);
-    });
+      },
+      { emitEvent: false },
+    );
+    if (this.canEdit()) {
+      this.form.enable({ emitEvent: false });
+    } else {
+      this.form.disable({ emitEvent: false });
+    }
+    this.formDirty.set(false);
+    const labelIds = [...current.labelIds];
+    const assigneeIds = current.assignees.map((a) => a.userId);
+    const witId = current.workItemTypeId ?? null;
+    const parentId = current.parentCardId ?? null;
+    this.selectedLabelIds.set(labelIds);
+    this.syncedLabelIds.set([...labelIds]);
+    this.selectedAssigneeIds.set(assigneeIds);
+    this.syncedAssigneeIds.set([...assigneeIds]);
+    this.selectedWorkItemTypeId.set(witId);
+    this.syncedWorkItemTypeId.set(witId);
+    this.selectedParentCardId.set(parentId);
+    this.syncedParentCardId.set(parentId);
+    const drafts: Record<string, CustomFieldDraft> = {};
+    const baselineDrafts: Record<string, CustomFieldDraft> = {};
+    for (const field of customFields) {
+      const existing = current.customFieldValues.find((v) => v.customFieldId === field.id);
+      const snapshot: CustomFieldDraft = {
+        textValue: existing?.textValue ?? '',
+        numberValue: existing && existing.numberValue !== null ? String(existing.numberValue) : '',
+        dateValue: fromIsoDateString(existing?.dateValue),
+        boolValue: existing?.boolValue ?? null,
+      };
+      drafts[field.id] = { ...snapshot };
+      baselineDrafts[field.id] = { ...snapshot };
+    }
+    this.fieldDrafts.set(drafts);
+    this.syncedFieldDrafts.set(baselineDrafts);
   }
 
   protected onEscapeKey(event?: Event): void {
@@ -807,7 +1270,92 @@ export class CardDetailDrawerComponent {
     ) {
       return;
     }
-    this.closed.emit();
+    this.requestClose();
+  }
+
+  protected requestClose(onConfirmed?: () => void): void {
+    const proceed = () => {
+      clearCardLocalDraft(this.card().id);
+      this.restoredDraft.set(null);
+      if (onConfirmed) {
+        onConfirmed();
+      } else {
+        this.closed.emit();
+      }
+    };
+
+    if (!this.hasUnsavedChanges()) {
+      proceed();
+      return;
+    }
+
+    const ref = this.dialog.open(ConfirmDialogComponent, {
+      width: '400px',
+      data: {
+        title: `Discard unsaved changes?`,
+        message: `You have unsaved edits on ${this.card().cardKey}. Discard them and leave?`,
+        confirmText: 'Discard',
+        isDestructive: true,
+      },
+    });
+    if (!ref) {
+      proceed();
+      return;
+    }
+    ref.afterClosed().subscribe((confirmed) => {
+      if (confirmed) {
+        proceed();
+      }
+    });
+  }
+
+  protected navigateToAdjacentCard(target: CardSummaryDto | null): void {
+    if (!target) {
+      return;
+    }
+    this.requestClose(() => {
+      this.openLinkedCard.emit(target.cardKey);
+    });
+  }
+
+  protected restoreLocalDraft(): void {
+    const draft = this.restoredDraft();
+    if (!draft || !this.canEdit()) {
+      return;
+    }
+    const current = this.card();
+    const hasDetailsDiff =
+      draft.title !== current.title ||
+      draft.descriptionMarkdown !== (current.descriptionMarkdown ?? '');
+    if (hasDetailsDiff) {
+      this.editModeEnabled.set(true);
+      this.form.patchValue({
+        title: draft.title,
+        descriptionMarkdown: draft.descriptionMarkdown,
+      });
+      this.form.markAsDirty();
+      this.formDirty.set(true);
+    }
+    if (draft.newCommentBody.trim().length > 0) {
+      this.newCommentBody.set(draft.newCommentBody);
+    }
+    this.restoredDraft.set(null);
+  }
+
+  protected discardLocalDraft(): void {
+    clearCardLocalDraft(this.card().id);
+    this.restoredDraft.set(null);
+  }
+
+  protected reloadLatestFromRemote(): void {
+    this.allowNextCardSync = true;
+    this.remoteUpdatePending.set(false);
+    this.syncFormFromCard(this.card(), this.board().customFields);
+    clearCardLocalDraft(this.card().id);
+  }
+
+  protected dismissRemoteUpdateBanner(): void {
+    this.remoteUpdatePending.set(false);
   }
 
   protected toggleExpanded(): void {
@@ -1080,10 +1628,26 @@ export class CardDetailDrawerComponent {
       return;
     }
 
+    const estRaw =
+      raw.estimatedMinutes === null || raw.estimatedMinutes === undefined
+        ? ''
+        : String(raw.estimatedMinutes).trim();
+    const estimatedMinutes = estRaw ? Number(estRaw) : null;
+    if (
+      estimatedMinutes !== null &&
+      (Number.isNaN(estimatedMinutes) ||
+        estimatedMinutes < 0 ||
+        !Number.isInteger(estimatedMinutes))
+    ) {
+      this.errorMessage.set('Estimated minutes must be a whole number 0 or greater.');
+      return;
+    }
+
     this.saving.set(true);
     this.errorMessage.set(null);
 
     const current = this.card();
+    const estChanged = estimatedMinutes !== (current.estimatedMinutes ?? null);
     const chosenTypeId = this.selectedWorkItemTypeId();
     const chosenParentId = this.selectedParentCardId();
     const typeChanged = Boolean(chosenTypeId && chosenTypeId !== current.workItemTypeId);
@@ -1141,6 +1705,7 @@ export class CardDetailDrawerComponent {
       ...(this.showResolutionField()
         ? { resolution: raw.resolution?.trim() || null, updateResolution: true }
         : {}),
+      ...(estChanged ? { estimatedMinutes, updateEstimatedMinutes: true } : {}),
       ...(typeChanged ? { workItemTypeId: chosenTypeId } : {}),
       ...(parentChanged
         ? chosenParentId
@@ -1155,7 +1720,7 @@ export class CardDetailDrawerComponent {
         ? allowedCols[0]
         : null;
 
-    const save$ = transitionCol
+    const baseSave$ = transitionCol
       ? this.cardService
           .moveCard(this.board().id, current.id, {
             targetColumnId: transitionCol.id,
@@ -1168,9 +1733,26 @@ export class CardDetailDrawerComponent {
           )
       : this.cardService.updateCard(this.board().id, current.id, updatePayload);
 
+    const shouldPersistFields = this.customFieldsDirty() && this.board().customFields.length > 0;
+    const save$ = shouldPersistFields
+      ? baseSave$.pipe(
+          switchMap((updated) =>
+            this.customFieldService
+              .setCardValues(this.board().id, updated.id, {
+                values: this.buildCustomFieldValuesPayload(),
+              })
+              .pipe(switchMap(() => this.cardService.getCard(this.board().id, updated.id))),
+          ),
+        )
+      : baseSave$;
+
     save$.subscribe({
       next: (updated) => {
+        this.allowNextCardSync = true;
         this.saving.set(false);
+        this.remoteUpdatePending.set(false);
+        this.restoredDraft.set(null);
+        clearCardLocalDraft(updated.id);
         this.cardUpdated.emit(updated);
         this.snackBar.open(`Saved ${updated.cardKey}`, 'Close', { duration: 2000 });
       },
@@ -1416,6 +1998,51 @@ export class CardDetailDrawerComponent {
       });
   }
 
+  protected startEditChecklistItem(item: CardChecklistItemDto): void {
+    if (!this.isEditMode()) {
+      return;
+    }
+    this.editingChecklistItemId.set(item.id);
+    this.editingChecklistItemTitle.set(item.title);
+    this.editingChecklistItemDueDate.set(fromIsoDateString(item.dueDate));
+    this.editingChecklistItemAssigneeId.set(item.assigneeId);
+  }
+
+  protected cancelEditChecklistItem(): void {
+    this.editingChecklistItemId.set(null);
+    this.editingChecklistItemTitle.set('');
+    this.editingChecklistItemDueDate.set(null);
+    this.editingChecklistItemAssigneeId.set(null);
+  }
+
+  protected saveEditChecklistItem(checklistId: string, item: CardChecklistItemDto): void {
+    const title = this.editingChecklistItemTitle().trim();
+    if (!this.isEditMode() || !title || this.busySubAction()) {
+      return;
+    }
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.cardService
+      .updateChecklistItem(this.board().id, this.card().id, checklistId, item.id, {
+        title,
+        isCompleted: item.isCompleted,
+        dueDate: toMiddayUtcIso(this.editingChecklistItemDueDate()),
+        assigneeId: this.editingChecklistItemAssigneeId() || null,
+      })
+      .subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.cancelEditChecklistItem();
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to update checklist item.'));
+        },
+      });
+  }
+
   protected checklistProgress(checklist: CardChecklistDto): number {
     if (checklist.items.length === 0) {
       return 0;
@@ -1438,6 +2065,9 @@ export class CardDetailDrawerComponent {
     this.cardService.createComment(this.board().id, this.card().id, { bodyMarkdown }).subscribe({
       next: () => {
         this.newCommentBody.set('');
+        if (!this.hasUnsavedDetails()) {
+          clearCardLocalDraft(this.card().id);
+        }
         this.busySubAction.set(false);
         this.reloadCard();
       },
@@ -1503,7 +2133,121 @@ export class CardDetailDrawerComponent {
   }
 
   protected renderCommentHtml(markdown: string): string {
-    return renderMarkdownPreview(markdown);
+    return renderMarkdownPreview(markdown, { resolvedUrls: this.resolvedImageUrlMap() });
+  }
+
+  protected onHostClick(event: MouseEvent): void {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) {
+      return;
+    }
+
+    const refEl = target.closest('a.md-card-ref, .md-card-ref') as HTMLElement | null;
+    if (refEl) {
+      event.preventDefault();
+      event.stopPropagation();
+      const href = refEl.getAttribute('href') ?? '';
+      const key =
+        refEl.getAttribute('data-card-key')?.trim() ||
+        (href.startsWith('#card-') ? href.slice(6).trim() : '') ||
+        (refEl.textContent ?? '').replace(/^#/, '').trim();
+      if (key) {
+        this.openLinkedCard.emit(key);
+      }
+      return;
+    }
+
+    const inlineImg = target.closest('img.md-inline-image') as HTMLImageElement | null;
+    if (inlineImg) {
+      const mdSrc = inlineImg.getAttribute('data-md-src') ?? '';
+      const src = inlineImg.getAttribute('src') ?? '';
+      const thumbs = this.attachmentThumbUrls();
+      const matched = this.card().attachments.find(
+        (a) =>
+          a.isImage && ((mdSrc && mdSrc.includes(a.id)) || (thumbs[a.id] && thumbs[a.id] === src)),
+      );
+      if (matched) {
+        this.openAttachmentLightbox(matched);
+      }
+    }
+  }
+
+  protected onMarkdownImagePaste(file: File, target: 'description' | 'comment'): void {
+    if (!this.canEdit() || !this.features().attachments || this.busySubAction()) {
+      return;
+    }
+    const boardId = this.board().id;
+    const cardId = this.card().id;
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+
+    this.collaborationService.uploadAttachment(boardId, cardId, file).subscribe({
+      next: (att) => {
+        const downloadPath = `/api/boards/${boardId}/cards/${cardId}/attachments/${att.id}/download`;
+        const snippet = `![${att.originalFileName}](${downloadPath})`;
+        const insertSnippet = () => {
+          const editor = target === 'description' ? this.descEditor() : this.commentEditor();
+          editor?.insertMarkdownAtCursor(snippet);
+          if (target === 'description') {
+            this.form.controls.descriptionMarkdown.markAsDirty();
+          }
+          this.busySubAction.set(false);
+          this.reloadCard();
+        };
+
+        if (att.isImage || att.hasThumbnail) {
+          this.collaborationService.getThumbnailObjectUrl(boardId, cardId, att.id).subscribe({
+            next: (objUrl) => {
+              this.attachmentThumbUrls.update((prev) => ({ ...prev, [att.id]: objUrl }));
+              insertSnippet();
+            },
+            error: () => insertSnippet(),
+          });
+        } else {
+          insertSnippet();
+        }
+      },
+      error: (err) => {
+        this.busySubAction.set(false);
+        this.errorMessage.set(apiErrorMessage(err, `Unable to upload "${file.name}".`));
+      },
+    });
+  }
+
+  protected openAttachmentLightbox(clicked: CardAttachmentDto): void {
+    const imageAtts = this.card().attachments.filter((a) => a.isImage);
+    if (imageAtts.length === 0) {
+      return;
+    }
+    const initialIndex = Math.max(
+      0,
+      imageAtts.findIndex((a) => a.id === clicked.id),
+    );
+    const boardId = this.board().id;
+    const cardId = this.card().id;
+    const thumbs = this.attachmentThumbUrls();
+
+    void import('../../../shared/components/image-lightbox-dialog/image-lightbox-dialog.component').then(
+      ({ ImageLightboxDialogComponent }) => {
+        this.dialog.open(ImageLightboxDialogComponent, {
+          maxWidth: '95vw',
+          maxHeight: '95vh',
+          panelClass: 'image-lightbox-panel',
+          data: {
+            initialIndex,
+            images: imageAtts.map((att) => ({
+              id: att.id,
+              fileName: att.originalFileName,
+              subtitle: `${this.formatBytes(att.byteSize)} · ${att.uploadedByUsername}`,
+              initialUrl: thumbs[att.id] ?? null,
+              loadFullImage: () =>
+                this.collaborationService.downloadAttachment(boardId, cardId, att.id),
+              onDownload: () => this.downloadAttachment(att),
+            })),
+          },
+        });
+      },
+    );
   }
 
   protected archiveOrRestore(): void {
@@ -1716,6 +2460,21 @@ export class CardDetailDrawerComponent {
     return this.linkDirectionOptions.find((o) => o.value === direction)?.label ?? 'Related';
   }
 
+  protected onLinkCardClicked(link: CardLinkViewDto): void {
+    if (link.isRestricted) {
+      return;
+    }
+
+    if (link.otherBoardId && link.otherBoardId !== this.board().id && this.router) {
+      this.requestClose(() => {
+        void this.router?.navigate(['/boards', link.otherBoardId, 'cards', link.otherCardKey]);
+      });
+      return;
+    }
+
+    this.openLinkedCard.emit(link.otherCardKey);
+  }
+
   protected formatBytes(bytes: number): string {
     if (bytes < 1024) {
       return `${bytes} B`;
@@ -1770,14 +2529,10 @@ export class CardDetailDrawerComponent {
     }));
   }
 
-  protected saveCustomFields(): void {
+  private buildCustomFieldValuesPayload() {
     const fields = this.board().customFields;
-    if (!this.canEdit() || fields.length === 0 || this.busySubAction()) {
-      return;
-    }
-
     const drafts = this.fieldDrafts();
-    const values = fields.map((field) => {
+    return fields.map((field) => {
       const d = drafts[field.id] ?? {
         textValue: '',
         numberValue: '',
@@ -1810,6 +2565,15 @@ export class CardDetailDrawerComponent {
           };
       }
     });
+  }
+
+  protected saveCustomFields(): void {
+    const fields = this.board().customFields;
+    if (!this.canEdit() || fields.length === 0 || this.busySubAction()) {
+      return;
+    }
+
+    const values = this.buildCustomFieldValuesPayload();
 
     this.busySubAction.set(true);
     this.errorMessage.set(null);
@@ -1817,6 +2581,9 @@ export class CardDetailDrawerComponent {
       next: () => {
         this.busySubAction.set(false);
         this.snackBar.open('Saved custom fields', 'Close', { duration: 2500 });
+        if (!this.formDirty()) {
+          this.allowNextCardSync = true;
+        }
         this.reloadCard();
       },
       error: (err) => {
@@ -1896,8 +2663,67 @@ export class CardDetailDrawerComponent {
       });
   }
 
+  protected formatMinutesEstimate(minutes: number): string {
+    const hrs = Math.floor(minutes / 60);
+    const rem = minutes % 60;
+    if (hrs > 0 && rem > 0) {
+      return `${hrs}h ${rem}m`;
+    }
+    if (hrs > 0) {
+      return `${hrs}h`;
+    }
+    return `${minutes}m`;
+  }
+
   protected canDeleteTimeEntry(entry: CardTimeEntryDto): boolean {
     return this.isBoardOwner() || (this.canEdit() && entry.userId === this.currentUserId());
+  }
+
+  protected startEditTimeEntry(entry: CardTimeEntryDto): void {
+    if (!this.isEditMode() || !this.canDeleteTimeEntry(entry) || !entry.endedAt) {
+      return;
+    }
+    this.editingTimeEntryId.set(entry.id);
+    this.editTimeEntryMinutes.set(String(Math.max(1, Math.round(entry.durationSeconds / 60))));
+    this.editTimeEntryNote.set(entry.note ?? '');
+  }
+
+  protected cancelEditTimeEntry(): void {
+    this.editingTimeEntryId.set(null);
+    this.editTimeEntryMinutes.set('');
+    this.editTimeEntryNote.set('');
+  }
+
+  protected saveEditTimeEntry(entry: CardTimeEntryDto): void {
+    if (!this.isEditMode() || !this.canDeleteTimeEntry(entry) || this.busySubAction()) {
+      return;
+    }
+    const mins = Number(this.editTimeEntryMinutes());
+    if (Number.isNaN(mins) || mins < 1) {
+      return;
+    }
+    const durationSeconds = Math.round(mins * 60);
+    const note = this.editTimeEntryNote().trim() || null;
+
+    this.busySubAction.set(true);
+    this.errorMessage.set(null);
+    this.timeTrackingService
+      .updateTimeEntry(this.board().id, this.card().id, entry.id, {
+        durationSeconds,
+        note,
+        updateNote: true,
+      })
+      .subscribe({
+        next: () => {
+          this.busySubAction.set(false);
+          this.cancelEditTimeEntry();
+          this.reloadCard();
+        },
+        error: (err) => {
+          this.busySubAction.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to update time entry.'));
+        },
+      });
   }
 
   protected deleteTimeEntry(entryId: string): void {
@@ -1961,12 +2787,36 @@ export class CardDetailDrawerComponent {
   }
 
   private reloadCard(): void {
+    this.suppressNextRemoteBanner = true;
+    this.extraActivities.set([]);
     this.cardService
       .getCard(this.board().id, this.card().id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (fresh) => this.cardUpdated.emit(fresh),
         error: (err) => this.errorMessage.set(apiErrorMessage(err, 'Unable to refresh card.')),
+      });
+  }
+
+  protected loadOlderActivities(): void {
+    if (this.loadingOlderActivities() || !this.hasMoreActivities()) {
+      return;
+    }
+
+    const skip = this.visibleActivities().length;
+    this.loadingOlderActivities.set(true);
+    this.cardService
+      .listCardActivitiesPage(this.board().id, this.card().id, skip, 50)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (page) => {
+          this.extraActivities.update((prev) => [...prev, ...page.items]);
+          this.loadingOlderActivities.set(false);
+        },
+        error: (err) => {
+          this.loadingOlderActivities.set(false);
+          this.errorMessage.set(apiErrorMessage(err, 'Unable to load older activity.'));
+        },
       });
   }
 }

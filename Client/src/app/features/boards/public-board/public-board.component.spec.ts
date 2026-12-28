@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject, Subject, of } from 'rxjs';
@@ -85,7 +86,11 @@ describe('PublicBoardComponent', () => {
   };
 
   const mockRealtime = {
+    connectionState: signal<'disconnected' | 'connecting' | 'reconnecting' | 'connected'>(
+      'connected',
+    ),
     events$,
+    reconnected$: new Subject<void>(),
     shareRevoked$,
     connectShare: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn().mockResolvedValue(undefined),
@@ -145,13 +150,17 @@ describe('PublicBoardComponent', () => {
     ).toBeTruthy();
   });
 
-  it('hydrates open public card modal from card query parameter', () => {
+  it('hydrates open public card modal from card query parameter and closes on Escape', () => {
     queryParamMap$.next(convertToParamMap({ card: 'PUB-1' }));
     fixture.detectChanges();
 
     const modal = fixture.nativeElement.querySelector('[data-testid="public-card-modal"]');
     expect(modal).toBeTruthy();
     expect(modal?.textContent).toContain('Ship Collaboration');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="public-card-modal"]')).toBeNull();
   });
 
   it('renders configured brand mark SVG with CSS mask container or icon fallback', () => {

@@ -57,8 +57,8 @@
 
 .recent-projects-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
-  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  gap: 0.75rem;
   min-width: 0;
   max-width: 100%;
 }

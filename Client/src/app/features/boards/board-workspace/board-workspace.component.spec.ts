@@ -241,7 +241,11 @@ describe('BoardWorkspaceComponent', () => {
     presence: signal<readonly BoardPresenceUserDto[]>([
       { userId: 'u-1', username: 'alice', connectionCount: 1 },
     ]),
+    connectionState: signal<'disconnected' | 'connecting' | 'reconnecting' | 'connected'>(
+      'connected',
+    ),
     events$: new Subject<BoardEventEnvelope>(),
+    reconnected$: new Subject<void>(),
     connectBoard: vi.fn().mockResolvedValue(undefined),
     disconnect: vi.fn().mockResolvedValue(undefined),
   };
@@ -1916,5 +1920,136 @@ describe('BoardWorkspaceComponent', () => {
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
+  });
+
+  it('supports keyboard roving card focus (j/k/l/h), single-key triage (x/p), and gates view shortcuts by board features', () => {
+    const secondCard = {
+      ...mockBoard.cards[0],
+      id: 'card-2',
+      cardNumber: 2,
+      cardKey: 'SLD-2',
+      title: 'Second Task',
+      columnId: 'c-2',
+      position: 'V',
+    };
+    const basePb = mockBoard.projectBoards![0];
+    const twoColBoard = {
+      ...mockBoard,
+      cards: [mockBoard.cards[0], secondCard],
+      projectBoards: [
+        {
+          ...basePb,
+          columns: [
+            { ...basePb.columns[0], mappedStatusIds: ['c-1'] },
+            { ...basePb.columns[1], mappedStatusIds: ['c-2'] },
+          ],
+        },
+      ],
+    };
+    mockBoardService.getBoard.mockReturnValue(of(twoColBoard));
+    component['loadBoard']('b-1');
+    fixture.detectChanges();
+
+    // j focuses first card in first column
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j' }));
+    fixture.detectChanges();
+    expect(component['focusedCardId']()).toBe('card-1');
+
+    // l moves focus right to second column
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l' }));
+    fixture.detectChanges();
+    expect(component['focusedCardId']()).toBe('card-2');
+
+    // h moves focus back left
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
+    fixture.detectChanges();
+    expect(component['focusedCardId']()).toBe('card-1');
+
+    // x toggles selection on focused card
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+    fixture.detectChanges();
+    expect(component['selectionMode']()).toBe(true);
+    expect(component['selectedCardIds']().has('card-1')).toBe(true);
+
+    // Esc clears focus ring first
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(component['focusedCardId']()).toBeNull();
+
+    // Feature-gated shortcuts 3/4/5 stay ignored when disabled on board
+    mockBoardService.getBoard.mockReturnValue(
+      of({
+        ...twoColBoard,
+        featureSettings: {
+          ...twoColBoard.featureSettings,
+          calendarView: false,
+          analyticsView: false,
+          hierarchy: false,
+        },
+      }),
+    );
+    component['loadBoard']('b-1');
+    component['selectViewMode']('board');
+    fixture.detectChanges();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '4' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '5' }));
+    expect(component['viewMode']()).toBe('board');
+  });
+
+  it('renders server-side Epic rollup progress bar when childCardCount > 0', () => {
+    const epicBoard: BoardDetailDto = {
+      ...mockBoard,
+      cards: [
+        {
+          id: 'epic-1',
+          boardId: 'b-1',
+          columnId: 'c-1',
+          swimlaneId: null,
+          cardNumber: 9,
+          cardKey: 'SLD-9',
+          title: 'Milestone Epic',
+          position: 'a0',
+          priority: CardPriorities.High,
+          startDate: null,
+          dueDate: null,
+          completedAt: null,
+          storyPoints: null,
+          coverColor: null,
+          coverAttachmentId: null,
+          isArchived: false,
+          archivedAt: null,
+          labelIds: [],
+          assignees: [],
+          checklistItemCount: 0,
+          completedChecklistItemCount: 0,
+          commentCount: 0,
+          attachmentCount: 0,
+          linkCount: 0,
+          isBlocked: false,
+          activeBlockerCount: 0,
+          createdAt: '2026-12-17T00:00:00Z',
+          modifiedAt: '2026-12-17T00:00:00Z',
+          customFieldValues: [],
+          totalTrackedSeconds: 0,
+          childCardCount: 4,
+          completedChildCardCount: 2,
+          childStoryPointsTotal: 10,
+          completedChildStoryPoints: 5,
+        },
+      ],
+    };
+
+    component['board'].set(epicBoard);
+    fixture.detectChanges();
+
+    const badge = fixture.nativeElement.querySelector(
+      '[data-testid="card-epic-progress"]',
+    ) as HTMLElement;
+    expect(badge).toBeTruthy();
+    expect(badge.textContent).toContain('2/4');
+    const fill = badge.querySelector('.epic-progress-fill') as HTMLElement;
+    expect(fill.style.width).toBe('50%');
   });
 });

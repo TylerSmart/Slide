@@ -659,6 +659,15 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await Expect(betaRow.GetByTestId("list-priority-select")).ToContainTextAsync("Urgent");
         await Expect(alphaRow.GetByTestId("list-due-input")).ToHaveValueAsync("12/29/2026");
         await Expect(betaRow.GetByTestId("list-due-input")).ToHaveValueAsync("12/29/2026");
+
+        // Story Points is hidden by default at 1280px; reveal it via the column chooser
+        await Page.GetByTestId("list-columns-btn").ClickAsync();
+        var colsMenu = Page.GetByTestId("list-columns-menu");
+        await Expect(colsMenu).ToBeVisibleAsync();
+        await colsMenu.GetByTestId("list-col-toggle-storyPoints").Locator("input").CheckAsync();
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(colsMenu).Not.ToBeVisibleAsync();
+
         await Expect(alphaRow.Locator("input[type='number']")).ToHaveValueAsync("3");
         await Expect(betaRow.Locator("input[type='number']")).ToHaveValueAsync("8");
     }

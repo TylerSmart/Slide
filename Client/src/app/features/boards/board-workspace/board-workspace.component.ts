@@ -70,13 +70,19 @@ import {
   CardSummaryDto,
 } from '../../../core/models/card.models';
 import { BoardFilterPreset } from '../../../core/models/workspace.models';
+import { AuthService } from '../../../core/services/auth/auth.service';
 import { BoardRealtimeService } from '../../../core/services/board-realtime/board-realtime.service';
 import { BoardService } from '../../../core/services/board/board.service';
 import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
+import { OfflineOutboxService } from '../../../core/services/offline-outbox/offline-outbox.service';
 import { SavedViewService } from '../../../core/services/saved-view/saved-view.service';
 import { TemplateService } from '../../../core/services/template/template.service';
-import { formatDurationSeconds } from '../../../core/services/time-tracking/time-tracking.service';
+import {
+  TimeTrackingService,
+  formatDurationSeconds,
+} from '../../../core/services/time-tracking/time-tracking.service';
+import { getAvatarColors, getAvatarInitials } from '../../../core/utils/avatar';
 import {
   COLUMN_LOAD_MORE_BATCH_SIZE,
   formatRecurrenceCadence,
@@ -159,8 +165,10 @@ import {
 import {
   BoardHierarchyViewComponent,
   TreeCreateItemEvent,
+  TreeReorderEvent,
   TreeReparentEvent,
 } from '../board-hierarchy-view/board-hierarchy-view.component';
+import { BoardTimelineViewComponent } from '../board-timeline-view/board-timeline-view.component';
 import { BoardFilterBuilderComponent } from '../board-filter-builder/board-filter-builder.component';
 import {
   BoardListViewComponent,
@@ -201,10 +209,17 @@ import { WorkItemTypesDialogComponent } from '../work-item-types-dialog/work-ite
 
 export type GroupByMode =
   'none' | 'custom' | 'epic' | 'workType' | 'priority' | 'assignee' | 'label' | 'flagged';
-export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics' | 'tree';
+export type BoardViewMode = 'board' | 'list' | 'calendar' | 'analytics' | 'tree' | 'timeline';
 export type DueFilterState = 'all' | 'overdue' | 'dueToday' | 'dueSoon' | 'unscheduled';
 
-const VIEW_MODES: readonly BoardViewMode[] = ['board', 'list', 'calendar', 'analytics', 'tree'];
+const VIEW_MODES: readonly BoardViewMode[] = [
+  'board',
+  'list',
+  'calendar',
+  'analytics',
+  'tree',
+  'timeline',
+];
 const GROUP_BY_MODES: readonly GroupByMode[] = [
   'none',
   'custom',
@@ -341,6 +356,7 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     BoardListViewComponent,
     BoardCalendarViewComponent,
     BoardAnalyticsViewComponent,
+    BoardTimelineViewComponent,
   ],
   templateUrl: './board-workspace.component.html',
   styleUrl: './board-workspace.component.scss',
@@ -348,12 +364,15 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
 export class BoardWorkspaceComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly authService = inject(AuthService);
   private readonly boardService = inject(BoardService);
   private readonly boardRealtimeService = inject(BoardRealtimeService);
   private readonly cardCollaborationService = inject(CardCollaborationService);
   private readonly cardService = inject(CardService);
+  private readonly offlineOutboxService = inject(OfflineOutboxService, { optional: true });
   private readonly savedViewService = inject(SavedViewService);
   private readonly templateService = inject(TemplateService);
+  private readonly timeTrackingService = inject(TimeTrackingService);
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
@@ -380,12 +399,19 @@ export class BoardWorkspaceComponent implements OnInit {
   private loadingFullBoard = false;
   private pendingQuerySignature: string | null = null;
   private prevNavKey = 'board|';
+  private lastLocalMutationAt = 0;
 
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal<string | null>(null);
+  protected readonly offlineSnapshotSavedAt = signal<string | null>(null);
   protected readonly board = signal<BoardDetailDto | null>(null);
   protected readonly activeCard = signal<CardDetailDto | null>(null);
+  protected readonly activeCardMenuCard = signal<CardSummaryDto | null>(null);
+  protected readonly activeTimer = this.timeTrackingService.activeTimer;
+  protected readonly avatarInitials = getAvatarInitials;
+  protected readonly avatarColors = getAvatarColors;
   protected readonly presenceUsers = this.boardRealtimeService.presence;
+  protected readonly realtimeConnectionState = this.boardRealtimeService.connectionState;
   protected readonly coverThumbUrls = signal<Record<string, string>>({});
 
   protected readonly sidebarCollapsed = signal(false);
@@ -422,6 +448,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected readonly selectionMode = signal(false);
   protected readonly selectedCardIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly focusedCardId = signal<string | null>(null);
   protected readonly bulkBusy = signal(false);
 
   protected readonly groupBy = signal<GroupByMode>('none');
@@ -1227,7 +1254,24 @@ export class BoardWorkspaceComponent implements OnInit {
     this.boardRealtimeService.events$
       .pipe(debounceTime(180), takeUntilDestroyed(this.destroyRef))
       .subscribe((evt) => {
-        if (this.loadedBoardId && evt.boardId === this.loadedBoardId) {
+        if (!this.loadedBoardId || evt.boardId !== this.loadedBoardId) {
+          return;
+        }
+        const currentUserId = this.authService.currentUser()?.id ?? null;
+        if (
+          currentUserId &&
+          evt.actorUserId === currentUserId &&
+          Date.now() - this.lastLocalMutationAt < 1500
+        ) {
+          return;
+        }
+        this.loadBoard(this.loadedBoardId, this.loadedCardKey, true);
+      });
+
+    this.boardRealtimeService.reconnected$
+      ?.pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.loadedBoardId) {
           this.loadBoard(this.loadedBoardId, this.loadedCardKey, true);
         }
       });
@@ -1291,7 +1335,9 @@ export class BoardWorkspaceComponent implements OnInit {
     boardRequest$.subscribe({
       next: (detail) => {
         this.loadingFullBoard = false;
+        this.offlineSnapshotSavedAt.set(null);
         this.board.set(detail);
+        this.offlineOutboxService?.saveBoardSnapshot(detail);
         if (!this.hasExplicitBoardSortParam && !this.hasStoredBoardSort) {
           const boardDefault = resolveBoardDefaultSort(detail);
           this.boardSortField.set(boardDefault.field);
@@ -1365,6 +1411,15 @@ export class BoardWorkspaceComponent implements OnInit {
       error: (err) => {
         this.loadingFullBoard = false;
         this.loading.set(false);
+        const status = (err as { status?: number } | null)?.status;
+        if (status === 0 && !this.board()) {
+          const snapshot = this.offlineOutboxService?.getBoardSnapshot(boardId);
+          if (snapshot) {
+            this.board.set(snapshot.board);
+            this.offlineSnapshotSavedAt.set(snapshot.savedAt || 'cached');
+            return;
+          }
+        }
         if (!silent) {
           this.errorMessage.set(apiErrorMessage(err, 'Unable to load project.'));
         }
@@ -1411,6 +1466,7 @@ export class BoardWorkspaceComponent implements OnInit {
 
   protected selectViewMode(mode: BoardViewMode): void {
     this.viewMode.set(mode);
+    this.focusedCardId.set(null);
     this.mobileSidebarOpen.set(false);
   }
 
@@ -1840,26 +1896,49 @@ export class BoardWorkspaceComponent implements OnInit {
     return true;
   }
 
+  private readonly cardsByColumnAndLane = computed<ReadonlyMap<string, readonly CardSummaryDto[]>>(
+    () => {
+      const buckets = new Map<string, CardSummaryDto[]>();
+      const cols = this.visibleBoardColumns();
+      const rows = this.swimlaneRows();
+      const mode = this.groupBy();
+      const sortField = this.boardSortField();
+      const sortDir = this.boardSortDirection();
+      const filtered = this.filteredCards().filter(
+        (card) => !this.isCardHiddenByDoneRetention(card),
+      );
+
+      for (const col of cols) {
+        const mappedSet = new Set(col.mappedStatusIds);
+        const colCards = filtered
+          .filter((card) => mappedSet.has(card.columnId))
+          .sort((a, b) => compareCardsByBoardSort(a, b, sortField, sortDir));
+        buckets.set(`${col.id}::`, colCards);
+
+        if (mode !== 'none' && rows.length > 0) {
+          for (const row of rows) {
+            buckets.set(
+              `${col.id}::${row.id}`,
+              colCards.filter((card) => this.cardMatchesSwimlaneRow(card, mode, row)),
+            );
+          }
+        }
+      }
+
+      return buckets;
+    },
+  );
+
   protected getBoardColumnCards(
     boardCol: ProjectBoardColumnDto,
     row?: SwimlaneRowView,
   ): readonly CardSummaryDto[] {
-    const mappedSet = new Set(boardCol.mappedStatusIds);
-    const mode = this.groupBy();
+    const key = row ? `${boardCol.id}::${row.id}` : `${boardCol.id}::`;
+    return this.cardsByColumnAndLane().get(key) ?? [];
+  }
 
-    return this.filteredCards()
-      .filter((card) => {
-        if (!mappedSet.has(card.columnId) || this.isCardHiddenByDoneRetention(card)) {
-          return false;
-        }
-        if (!row) {
-          return true;
-        }
-        return this.cardMatchesSwimlaneRow(card, mode, row);
-      })
-      .sort((a, b) =>
-        compareCardsByBoardSort(a, b, this.boardSortField(), this.boardSortDirection()),
-      );
+  private markLocalMutation(): void {
+    this.lastLocalMutationAt = Date.now();
   }
 
   protected boardColumnActiveCount(boardCol: ProjectBoardColumnDto): number {
@@ -2062,6 +2141,7 @@ export class BoardWorkspaceComponent implements OnInit {
   }
 
   protected openLinkedCard(cardKey: string): void {
+    this.focusedCardId.set(null);
     const current = this.board();
     if (current) {
       void this.router.navigate(['/boards', current.id, 'cards', cardKey], {
@@ -3323,17 +3403,63 @@ export class BoardWorkspaceComponent implements OnInit {
           );
         });
       },
-      error: (err) =>
+      error: (err) => {
         this.snackBar.open(apiErrorMessage(err, 'Unable to update hierarchy.'), 'Close', {
           duration: 4000,
-        }),
+        });
+      },
     });
+  }
+
+  protected onTreeReorderCard(event: TreeReorderEvent): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+
+    const parentChanged = (event.card.parentCardId ?? null) !== event.parentCardId;
+    const hasMovePos = event.beforeCardId !== null || event.afterCardId !== null;
+    if (!parentChanged && !hasMovePos) {
+      return;
+    }
+
+    const move$ = hasMovePos
+      ? this.cardService.moveCard(current.id, event.card.id, {
+          targetColumnId: event.card.columnId,
+          targetSwimlaneId: event.card.swimlaneId,
+          beforeCardId: event.beforeCardId,
+          afterCardId: event.afterCardId,
+        })
+      : of(null);
+
+    const chain$ = parentChanged
+      ? this.cardService
+          .bulkEditCards(current.id, {
+            cardIds: [event.card.id],
+            updateParentCard: true,
+            parentCardId: event.parentCardId,
+          })
+          .pipe(switchMap(() => move$))
+      : move$;
+
+    chain$.subscribe({
+      next: () => this.loadBoard(current.id, this.loadedCardKey, true),
+      error: (err) => {
+        this.snackBar.open(apiErrorMessage(err, 'Unable to reorder backlog item.'), 'Close', {
+          duration: 3500,
+        });
+      },
+    });
+  }
+
+  protected openCreateCardForDate(dueDateIso: string): void {
+    this.openCreateCardDialog(null, undefined, dueDateIso);
   }
 
   protected onCalendarReschedule(event: {
     card: CardSummaryDto;
     startDate: string | null;
-    dueDate: string;
+    dueDate: string | null;
   }): void {
     const current = this.board();
     if (!current || !this.canEdit()) {
@@ -3361,7 +3487,11 @@ export class BoardWorkspaceComponent implements OnInit {
       .subscribe({
         next: () => {
           this.loadBoard(current.id, this.loadedCardKey, true);
-          this.snackBar.open(`Rescheduled ${event.card.cardKey}`, 'Close', { duration: 2500 });
+          const msg =
+            event.startDate === null && event.dueDate === null
+              ? `Unscheduled ${event.card.cardKey}`
+              : `Rescheduled ${event.card.cardKey}`;
+          this.snackBar.open(msg, 'Close', { duration: 2500 });
         },
         error: (err) =>
           this.snackBar.open(apiErrorMessage(err, 'Unable to reschedule card.'), 'Close', {
@@ -3418,6 +3548,7 @@ export class BoardWorkspaceComponent implements OnInit {
     }
 
     this.bulkBusy.set(true);
+    this.markLocalMutation();
     this.cardService.bulkAction(current.id, request).subscribe({
       next: (res) => {
         this.bulkBusy.set(false);
@@ -3442,30 +3573,34 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
-    const target = event.target as HTMLElement | null;
+    const rawTarget = event.target;
+    const target = rawTarget instanceof Element ? (rawTarget as HTMLElement) : null;
     if (
       target &&
       (target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||
         target.tagName === 'SELECT' ||
-        target.isContentEditable)
+        (target as HTMLElement).isContentEditable)
     ) {
       return;
     }
 
+    const f = this.features();
     if (event.key === '1') {
       this.selectViewMode('board');
     } else if (event.key === '2') {
       this.selectViewMode('list');
-    } else if (event.key === '3') {
+    } else if (event.key === '3' && f.calendarView) {
       this.selectViewMode('calendar');
-    } else if (event.key === '4') {
+    } else if (event.key === '4' && f.analyticsView) {
       this.selectViewMode('analytics');
-    } else if (event.key === '5') {
+    } else if (event.key === '5' && f.hierarchy) {
       this.selectViewMode('tree');
+    } else if (event.key === '6' && f.timelineView) {
+      this.selectViewMode('timeline');
     } else if (event.key === 'n' && this.canEdit()) {
       event.preventDefault();
-      this.openCreateCardDialog(this.firstCreatableBoardColumn());
+      this.headerCreateCard();
     } else if (event.key === '/') {
       event.preventDefault();
       const input = document.querySelector(
@@ -3476,12 +3611,261 @@ export class BoardWorkspaceComponent implements OnInit {
       event.preventDefault();
       this.openShortcutsHelp();
     } else if (event.key === 'Escape') {
-      if (this.selectionMode() || this.selectedCount() > 0) {
+      if (this.focusedCardId()) {
+        this.focusedCardId.set(null);
+      } else if (this.selectionMode() || this.selectedCount() > 0) {
         this.clearSelection();
       } else if (this.showArchivePanel()) {
         this.showArchivePanel.set(false);
       }
+    } else if (this.viewMode() === 'board') {
+      this.handleBoardCardNavigationShortcut(event, target);
     }
+  }
+
+  private handleBoardCardNavigationShortcut(
+    event: KeyboardEvent,
+    target: HTMLElement | null,
+  ): void {
+    const key = event.key;
+    const isMoveDown = key === 'j' || key === 'ArrowDown';
+    const isMoveUp = key === 'k' || key === 'ArrowUp';
+    const isMoveRight = key === 'l' || key === 'ArrowRight';
+    const isMoveLeft = key === 'h' || key === 'ArrowLeft';
+
+    if (isMoveDown || isMoveUp || isMoveRight || isMoveLeft) {
+      if (target?.closest('[role="menu"], mat-select, [role="listbox"]')) {
+        return;
+      }
+      const columns = this.getBoardNavigationColumns();
+      const nonEmptyIndices = columns
+        .map((cards, idx) => (cards.length > 0 ? idx : -1))
+        .filter((idx) => idx >= 0);
+      if (nonEmptyIndices.length === 0) {
+        return;
+      }
+
+      event.preventDefault();
+      const currentId = this.focusedCardId();
+      let colIdx = -1;
+      let cardIdx = -1;
+      if (currentId) {
+        for (let c = 0; c < columns.length; c++) {
+          const idx = columns[c].findIndex((card) => card.id === currentId);
+          if (idx >= 0) {
+            colIdx = c;
+            cardIdx = idx;
+            break;
+          }
+        }
+      }
+
+      if (colIdx < 0) {
+        const firstCol = nonEmptyIndices[0];
+        this.setFocusedCard(columns[firstCol][0].id);
+        return;
+      }
+
+      if (isMoveDown) {
+        const colCards = columns[colIdx];
+        const nextIdx = Math.min(colCards.length - 1, cardIdx + 1);
+        this.setFocusedCard(colCards[nextIdx].id);
+      } else if (isMoveUp) {
+        const colCards = columns[colIdx];
+        const nextIdx = Math.max(0, cardIdx - 1);
+        this.setFocusedCard(colCards[nextIdx].id);
+      } else if (isMoveRight) {
+        const nextCol = nonEmptyIndices.find((idx) => idx > colIdx);
+        if (nextCol !== undefined) {
+          const targetCards = columns[nextCol];
+          this.setFocusedCard(targetCards[Math.min(cardIdx, targetCards.length - 1)].id);
+        }
+      } else if (isMoveLeft) {
+        const prevCols = nonEmptyIndices.filter((idx) => idx < colIdx);
+        const prevCol = prevCols[prevCols.length - 1];
+        if (prevCol !== undefined) {
+          const targetCards = columns[prevCol];
+          this.setFocusedCard(targetCards[Math.min(cardIdx, targetCards.length - 1)].id);
+        }
+      }
+      return;
+    }
+
+    const focused = this.findFocusedCard();
+    if (!focused) {
+      return;
+    }
+
+    if (key === 'Enter' && !target?.closest('button, a, [role="menuitem"]')) {
+      event.preventDefault();
+      this.openLinkedCard(focused.cardKey);
+    } else if (key === 'x') {
+      event.preventDefault();
+      if (!this.selectionMode()) {
+        this.selectionMode.set(true);
+      }
+      this.toggleCardSelection(focused.id);
+    } else if (key === 'c') {
+      event.preventDefault();
+      this.openLinkedCard(focused.cardKey);
+      setTimeout(() => {
+        const input = document.querySelector(
+          '[data-testid="comment-input"]',
+        ) as HTMLTextAreaElement | null;
+        input?.focus();
+      }, 250);
+    } else if (!this.canEdit()) {
+      return;
+    } else if (key === 'm') {
+      event.preventDefault();
+      this.toggleAssignSelfFromBoard(focused);
+    } else if (key === 'i') {
+      event.preventDefault();
+      this.moveCardToInProgressFromBoard(focused);
+    } else if (key === 'p') {
+      event.preventDefault();
+      this.cycleCardPriorityFromBoard(focused);
+    } else if (key === 'f') {
+      event.preventDefault();
+      this.toggleCardFlagFromBoard(focused);
+    } else if (key === '#') {
+      event.preventDefault();
+      this.archiveCardFromBoard(focused);
+      this.focusedCardId.set(null);
+    }
+  }
+
+  private getBoardNavigationColumns(): readonly (readonly CardSummaryDto[])[] {
+    const cols = this.visibleBoardColumns();
+    const rows = this.swimlaneRows();
+    if (rows.length === 0) {
+      return cols.map((col) => this.getBoardColumnCards(col));
+    }
+    return cols.map((col) => {
+      const cards: CardSummaryDto[] = [];
+      for (const row of rows) {
+        if (!this.isSwimlaneRowCollapsed(row)) {
+          cards.push(...this.getBoardColumnCards(col, row));
+        }
+      }
+      return cards;
+    });
+  }
+
+  private findFocusedCard(): CardSummaryDto | null {
+    const id = this.focusedCardId();
+    if (!id) {
+      return null;
+    }
+    return this.filteredCards().find((c) => c.id === id) ?? null;
+  }
+
+  private setFocusedCard(cardId: string): void {
+    this.focusedCardId.set(cardId);
+    if (typeof document !== 'undefined') {
+      setTimeout(() => {
+        const el = document.querySelector(`[data-card-id="${cardId}"]`) as HTMLElement | null;
+        if (typeof el?.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      });
+    }
+  }
+
+  private toggleAssignSelfFromBoard(card: CardSummaryDto): void {
+    const current = this.board();
+    const me = this.authService.currentUser();
+    if (!current || !me || !this.canEdit()) {
+      return;
+    }
+    this.cardService
+      .getCard(current.id, card.id)
+      .pipe(
+        switchMap((detail) => {
+          const existingIds = detail.assignees.map((a) => a.userId);
+          const alreadyAssigned = existingIds.includes(me.id);
+          const nextAssigneeIds = alreadyAssigned
+            ? existingIds.filter((id) => id !== me.id)
+            : [...existingIds, me.id];
+          return this.cardService.updateCard(current.id, card.id, {
+            title: detail.title,
+            descriptionMarkdown: detail.descriptionMarkdown,
+            priority: detail.priority,
+            startDate: detail.startDate,
+            dueDate: detail.dueDate,
+            storyPoints: detail.storyPoints,
+            coverColor: detail.coverColor,
+            labelIds: detail.labelIds,
+            assigneeIds: nextAssigneeIds,
+            ...this.preserveCardRecurrence(detail),
+          });
+        }),
+      )
+      .subscribe({
+        next: (updated) => {
+          this.loadBoard(current.id, this.loadedCardKey, true);
+          const assignedNow = updated.assignees.some((a) => a.userId === me.id);
+          this.snackBar.open(
+            assignedNow ? `Assigned you to ${card.cardKey}` : `Unassigned you from ${card.cardKey}`,
+            'Close',
+            { duration: 2200 },
+          );
+        },
+        error: (err) =>
+          this.snackBar.open(apiErrorMessage(err, 'Unable to update assignee.'), 'Close', {
+            duration: 3500,
+          }),
+      });
+  }
+
+  private moveCardToInProgressFromBoard(card: CardSummaryDto): void {
+    const current = this.board();
+    if (!current || !this.canEdit()) {
+      return;
+    }
+    const statusLookup = this.statusColumnLookup();
+    const typeLookup = this.workItemTypeLookup();
+    const wit = card.workItemTypeId ? typeLookup.get(card.workItemTypeId) : null;
+    const allowedSet =
+      wit && wit.allowedStatusIds.length > 0 ? new Set(wit.allowedStatusIds) : null;
+
+    let targetCol: BoardColumnDto | null = null;
+    for (const boardCol of this.visibleBoardColumns()) {
+      const candidate = boardCol.mappedStatusIds
+        .map((id) => statusLookup.get(id))
+        .find(
+          (col): col is BoardColumnDto =>
+            Boolean(col) &&
+            !col!.isArchived &&
+            col!.stage === ColumnStages.Active &&
+            (!allowedSet || allowedSet.has(col!.id)),
+        );
+      if (candidate) {
+        targetCol = candidate;
+        break;
+      }
+    }
+
+    if (!targetCol || targetCol.id === card.columnId) {
+      return;
+    }
+    this.moveCardToColumn(card, targetCol.id, targetCol.title);
+  }
+
+  private cycleCardPriorityFromBoard(card: CardSummaryDto): void {
+    const order: readonly CardPriority[] = [
+      CardPriorities.None,
+      CardPriorities.Low,
+      CardPriorities.Medium,
+      CardPriorities.High,
+      CardPriorities.Urgent,
+    ];
+    const currentIdx = order.indexOf(card.priority);
+    const nextPriority = order[(currentIdx + 1) % order.length];
+    this.onInlineCardUpdate({ card, patch: { priority: nextPriority } });
+    this.snackBar.open(`${card.cardKey} priority: ${PRIORITY_LABELS[nextPriority]}`, 'Close', {
+      duration: 2000,
+    });
   }
 
   protected toggleArchivePanel(): void {
@@ -3503,7 +3887,11 @@ export class BoardWorkspaceComponent implements OnInit {
     });
   }
 
-  protected openCreateCardDialog(col?: ProjectBoardColumnDto | null, row?: SwimlaneRowView): void {
+  protected openCreateCardDialog(
+    col?: ProjectBoardColumnDto | null,
+    row?: SwimlaneRowView,
+    initialDueDate?: string | null,
+  ): void {
     const current = this.board();
     if (!current || !this.canEdit()) {
       return;
@@ -3563,6 +3951,7 @@ export class BoardWorkspaceComponent implements OnInit {
         initialLabelIds,
         initialParentCardId,
         initialWorkItemTypeId,
+        initialDueDate: initialDueDate ?? null,
       },
     });
 
@@ -3790,6 +4179,7 @@ export class BoardWorkspaceComponent implements OnInit {
       });
     }
 
+    this.markLocalMutation();
     const move$ = this.cardService.moveCard(current.id, card.id, {
       targetColumnId: targetStatusId,
       targetSwimlaneId,
@@ -4151,6 +4541,7 @@ export class BoardWorkspaceComponent implements OnInit {
       return;
     }
 
+    this.markLocalMutation();
     this.cardService.archiveCard(current.id, card.id).subscribe({
       next: () => {
         this.loadBoard(current.id);
@@ -4208,6 +4599,7 @@ export class BoardWorkspaceComponent implements OnInit {
         return;
       }
 
+      this.markLocalMutation();
       this.cardService.deleteCardPermanently(current.id, card.id).subscribe({
         next: () => {
           this.archivedCards.update((items) => items.filter((c) => c.id !== card.id));

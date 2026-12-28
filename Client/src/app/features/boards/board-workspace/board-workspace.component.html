@@ -54,6 +54,7 @@
             sidebarCollapsed() ? 'Expand project sidebar' : 'Collapse project sidebar'
           "
           [matTooltip]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+          matTooltipPosition="right"
           data-testid="toggle-project-sidebar-btn"
         >
           <mat-icon>{{ sidebarCollapsed() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
@@ -84,6 +85,7 @@
               (click)="openCreateSubBoard()"
               aria-label="Create project board"
               matTooltip="Create board"
+              matTooltipPosition="right"
               data-testid="create-sub-board-btn"
             >
               <mat-icon>add</mat-icon>
@@ -122,6 +124,7 @@
                   (click)="openConfigureSubBoard(sb)"
                   [attr.aria-label]="'Configure ' + sb.name"
                   matTooltip="Configure columns & types"
+                  matTooltipPosition="right"
                   data-testid="edit-sub-board-btn"
                 >
                   <mat-icon>tune</mat-icon>
@@ -198,6 +201,23 @@
               <mat-icon>calendar_month</mat-icon>
               @if (!sidebarCollapsed()) {
                 <span class="nav-label">Calendar</span>
+              }
+            </button>
+          }
+          @if (features().timelineView) {
+            <button
+              type="button"
+              matRipple
+              class="sidebar-nav-btn"
+              [class.active]="viewMode() === 'timeline'"
+              (click)="selectViewMode('timeline')"
+              matTooltip="Timeline / Gantt View"
+              matTooltipPosition="right"
+              data-testid="view-mode-timeline"
+            >
+              <mat-icon>view_timeline</mat-icon>
+              @if (!sidebarCollapsed()) {
+                <span class="nav-label">Timeline</span>
               }
             </button>
           }
@@ -378,6 +398,25 @@
           </div>
 
           <div class="header-primary-actions">
+            @if (
+              realtimeConnectionState() === 'reconnecting' ||
+              realtimeConnectionState() === 'disconnected'
+            ) {
+              <span
+                class="realtime-status-chip"
+                [class.is-reconnecting]="realtimeConnectionState() === 'reconnecting'"
+                [class.is-disconnected]="realtimeConnectionState() === 'disconnected'"
+                role="status"
+                data-testid="realtime-status-chip"
+              >
+                <mat-icon aria-hidden="true">{{
+                  realtimeConnectionState() === 'reconnecting' ? 'sync' : 'cloud_off'
+                }}</mat-icon>
+                <span>{{
+                  realtimeConnectionState() === 'reconnecting' ? 'Reconnecting…' : 'Offline'
+                }}</span>
+              </span>
+            }
             @if (presenceUsers().length > 0) {
               <div
                 class="presence-avatars"
@@ -385,12 +424,15 @@
                 data-testid="presence-avatars"
               >
                 @for (viewer of presenceUsers(); track viewer.userId) {
+                  @let c = avatarColors(viewer.username);
                   <span
                     class="presence-avatar"
+                    [style.background-color]="c.bg"
+                    [style.color]="c.fg"
                     [matTooltip]="viewer.username + ' online'"
                     data-testid="presence-avatar"
                   >
-                    {{ viewer.username.charAt(0).toUpperCase() }}
+                    {{ avatarInitials(viewer.username) }}
                   </span>
                 }
               </div>
@@ -460,15 +502,17 @@
                 <mat-icon>share</mat-icon>
                 <span>Share Project...</span>
               </button>
-              <button
-                mat-menu-item
-                type="button"
-                class="mobile-only-menu-item"
-                [matMenuTriggerFor]="groupMenu"
-              >
-                <mat-icon>view_agenda</mat-icon>
-                <span>Group By</span>
-              </button>
+              @if (viewMode() !== 'analytics') {
+                <button
+                  mat-menu-item
+                  type="button"
+                  class="mobile-only-menu-item"
+                  [matMenuTriggerFor]="groupMenu"
+                >
+                  <mat-icon>view_agenda</mat-icon>
+                  <span>Group By</span>
+                </button>
+              }
               <button
                 mat-menu-item
                 type="button"
@@ -478,7 +522,7 @@
                 <mat-icon>bookmarks</mat-icon>
                 <span>Saved Views ({{ b.savedViews.length }})</span>
               </button>
-              @if (canEdit()) {
+              @if (canEdit() && viewMode() !== 'analytics') {
                 <button
                   mat-menu-item
                   type="button"
@@ -594,6 +638,16 @@
           </div>
         </header>
 
+        @if (offlineSnapshotSavedAt()) {
+          <div class="offline-snapshot-banner" role="status" data-testid="offline-snapshot-banner">
+            <mat-icon aria-hidden="true">cloud_off</mat-icon>
+            <span>Viewing offline snapshot. Changes will sync when connectivity returns.</span>
+            <button mat-button type="button" class="compact-btn" (click)="loadBoard(b.id)">
+              Retry
+            </button>
+          </div>
+        }
+
         @if (!mobileFiltersOpen() && activeFilterCount() > 0) {
           <div class="mobile-active-filters-strip" data-testid="mobile-active-filters-strip">
             <button
@@ -657,16 +711,19 @@
             @if (features().assignees && b.members.length > 0) {
               <div class="assignee-filter-strip" aria-label="Filter by assignee">
                 @for (member of b.members; track member.userId) {
+                  @let c = avatarColors(member.username);
                   <button
                     type="button"
                     matRipple
                     class="assignee-filter-avatar"
                     [class.active]="filterAssigneeId() === member.userId"
+                    [style.background-color]="c.bg"
+                    [style.color]="c.fg"
                     [attr.aria-label]="'Filter by ' + member.username"
                     [matTooltip]="member.username"
                     (click)="toggleMemberFilter(member.userId)"
                   >
-                    {{ member.username.charAt(0).toUpperCase() }}
+                    {{ avatarInitials(member.username) }}
                   </button>
                 }
               </div>
@@ -902,17 +959,19 @@
                 </button>
               }
 
-              <button
-                mat-stroked-button
-                type="button"
-                class="toolbar-chip-btn compact-btn"
-                [class.active-view-btn]="groupBy() !== 'none'"
-                [matMenuTriggerFor]="groupMenu"
-                data-testid="group-by-btn"
-              >
-                <mat-icon>view_agenda</mat-icon>
-                <span>Group</span>
-              </button>
+              @if (viewMode() !== 'analytics' && viewMode() !== 'timeline') {
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="toolbar-chip-btn compact-btn"
+                  [class.active-view-btn]="groupBy() !== 'none'"
+                  [matMenuTriggerFor]="groupMenu"
+                  data-testid="group-by-btn"
+                >
+                  <mat-icon>view_agenda</mat-icon>
+                  <span>Group</span>
+                </button>
+              }
               <mat-menu #groupMenu="matMenu">
                 <button mat-menu-item (click)="setGroupBy('none')">
                   <span>None (Columns only)</span>
@@ -954,7 +1013,10 @@
                 }
               </mat-menu>
 
-              @if (canEdit()) {
+              @if (
+                canEdit() &&
+                (viewMode() === 'board' || viewMode() === 'list' || viewMode() === 'tree')
+              ) {
                 <button
                   mat-stroked-button
                   type="button"
@@ -1382,11 +1444,15 @@
             [isFiltered]="hasActiveFilters()"
             [canEdit]="canEdit()"
             [creating]="treeCreateBusy()"
+            [selectionMode]="selectionMode()"
+            [selectedCardIds]="selectedCardIds()"
             (openCard)="openLinkedCard($event)"
             (createItem)="onTreeCreateItem($event)"
             (inlineMoveColumn)="moveCardToColumn($event.card, $event.columnId)"
             (inlineUpdateCard)="onInlineCardUpdate($event)"
             (reparentCard)="onTreeReparentCard($event)"
+            (reorderCard)="onTreeReorderCard($event)"
+            (toggleCardSelection)="toggleCardSelection($event.cardId, $event.shiftKey)"
             (archiveCard)="archiveCardFromBoard($event)"
           ></app-board-hierarchy-view>
         } @else if (viewMode() === 'calendar') {
@@ -1399,12 +1465,24 @@
             [(showCompleted)]="calendarShowCompleted"
             (openCard)="openLinkedCard($event)"
             (rescheduleCard)="onCalendarReschedule($event)"
+            (createCardForDate)="openCreateCardForDate($event)"
           ></app-board-calendar-view>
+        } @else if (viewMode() === 'timeline') {
+          <app-board-timeline-view
+            [board]="b"
+            [cards]="filteredCards()"
+            [allCards]="activeProjectCards()"
+            [canEdit]="canEdit()"
+            (openCard)="openLinkedCard($event)"
+            (cardDatesChanged)="onCalendarReschedule($event)"
+          ></app-board-timeline-view>
         } @else if (viewMode() === 'analytics') {
           <app-board-analytics-view
             [boardId]="b.id"
+            [board]="b"
             [(windowDays)]="analyticsWindowDays"
             [(weightMode)]="analyticsWeightMode"
+            (openCard)="openLinkedCard($event)"
           />
         } @else if (groupBy() === 'none') {
           @if (visibleBoardColumns().length > 0) {
@@ -1573,6 +1651,7 @@
                           [class.density-compact]="density() === cardDensityConstants.Compact"
                           [class.density-detailed]="density() === cardDensityConstants.Detailed"
                           [class.is-selected]="selectedCardIds().has(card.id)"
+                          [class.is-keyboard-focused]="focusedCardId() === card.id"
                           [class.is-flagged]="card.isFlagged"
                           cdkDrag
                           [cdkDragData]="card"
@@ -1580,6 +1659,7 @@
                           (cdkDragStarted)="draggingCard.set(card)"
                           (cdkDragEnded)="draggingCard.set(null)"
                           data-testid="kanban-card"
+                          [attr.data-card-id]="card.id"
                           [attr.data-card-key]="card.cardKey"
                         >
                           <ng-container
@@ -1775,6 +1855,7 @@
                               [class.density-compact]="density() === cardDensityConstants.Compact"
                               [class.density-detailed]="density() === cardDensityConstants.Detailed"
                               [class.is-selected]="selectedCardIds().has(card.id)"
+                              [class.is-keyboard-focused]="focusedCardId() === card.id"
                               [class.is-flagged]="card.isFlagged"
                               cdkDrag
                               [cdkDragData]="card"
@@ -1782,6 +1863,7 @@
                               (cdkDragStarted)="draggingCard.set(card)"
                               (cdkDragEnded)="draggingCard.set(null)"
                               data-testid="kanban-card"
+                              [attr.data-card-id]="card.id"
                               [attr.data-card-key]="card.cardKey"
                             >
                               <ng-container
@@ -1896,65 +1978,12 @@
         mat-icon-button
         type="button"
         class="card-menu-btn compact-icon-btn"
-        [matMenuTriggerFor]="cardMenu"
+        [matMenuTriggerFor]="sharedCardMenu"
+        (click)="activeCardMenuCard.set(card)"
         [attr.aria-label]="'Options for ' + card.cardKey"
       >
         <mat-icon>more_horiz</mat-icon>
       </button>
-      <mat-menu #cardMenu="matMenu">
-        <a
-          mat-menu-item
-          [routerLink]="['/boards', boardRef.id, 'cards', card.cardKey]"
-          queryParamsHandling="preserve"
-        >
-          <mat-icon>open_in_new</mat-icon>
-          <span>Open Details</span>
-        </a>
-        <button mat-menu-item [matMenuTriggerFor]="moveToMenu">
-          <mat-icon>drive_file_move</mat-icon>
-          <span>Move to Column...</span>
-        </button>
-        <button
-          mat-menu-item
-          (click)="toggleCardFlagFromBoard(card)"
-          data-testid="card-menu-flag-btn"
-        >
-          <mat-icon>{{ card.isFlagged ? 'outlined_flag' : 'flag' }}</mat-icon>
-          <span>{{ card.isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
-        </button>
-        @if (cardRecurrenceBadgeLabel(card) && cardIsInDoneStage(card)) {
-          <button
-            mat-menu-item
-            (click)="requeueCardFromBoard(card)"
-            data-testid="card-menu-requeue-btn"
-          >
-            <mat-icon>autorenew</mat-icon>
-            <span>Requeue Now</span>
-          </button>
-        }
-        <button mat-menu-item (click)="archiveCardFromBoard(card)">
-          <mat-icon>archive</mat-icon>
-          <span>Archive Card</span>
-        </button>
-        <button mat-menu-item (click)="deleteCardFromBoard(card)">
-          <mat-icon>delete_forever</mat-icon>
-          <span>Delete Permanently</span>
-        </button>
-      </mat-menu>
-      <mat-menu #moveToMenu="matMenu">
-        @for (targetCol of visibleBoardColumns(); track targetCol.id) {
-          <button
-            mat-menu-item
-            [disabled]="
-              targetCol.mappedStatusIds.includes(card.columnId) ||
-              !resolveTargetStatusForCard(card, targetCol).statusId
-            "
-            (click)="moveCardToBoardColumn(card, targetCol)"
-          >
-            <span>{{ targetCol.title }}</span>
-          </button>
-        }
-      </mat-menu>
     }
   </div>
 
@@ -2070,6 +2099,36 @@
             <span>{{ card.completedChecklistItemCount }}/{{ card.checklistItemCount }}</span>
           </span>
         }
+        @if ((card.childCardCount ?? 0) > 0) {
+          <span
+            class="meta-badge card-epic-progress"
+            [matTooltip]="
+              card.completedChildCardCount +
+              ' of ' +
+              card.childCardCount +
+              ' sub-items done' +
+              ((card.childStoryPointsTotal ?? 0) > 0
+                ? ' (' +
+                  (card.completedChildStoryPoints ?? 0) +
+                  '/' +
+                  card.childStoryPointsTotal +
+                  ' pts)'
+                : '')
+            "
+            data-testid="card-epic-progress"
+          >
+            <mat-icon aria-hidden="true">account_tree</mat-icon>
+            <span>{{ card.completedChildCardCount }}/{{ card.childCardCount }}</span>
+            <span class="epic-progress-track" aria-hidden="true">
+              <span
+                class="epic-progress-fill"
+                [style.width.%]="
+                  ((card.completedChildCardCount ?? 0) / (card.childCardCount || 1)) * 100
+                "
+              ></span>
+            </span>
+          </span>
+        }
         @if (features().comments && card.commentCount > 0) {
           <span
             class="meta-badge"
@@ -2089,15 +2148,29 @@
             {{ card.storyPoints }}
           </span>
         }
-        @if (features().timeTracking && card.totalTrackedSeconds > 0) {
-          <span
-            class="meta-badge"
-            [matTooltip]="cardTrackedTimeTooltip(card)"
-            data-testid="card-tracked-time-chip"
-          >
-            <mat-icon aria-hidden="true">schedule</mat-icon>
-            <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
-          </span>
+        @if (
+          features().timeTracking &&
+          (card.totalTrackedSeconds > 0 || activeTimer()?.cardId === card.id)
+        ) {
+          @if (activeTimer()?.cardId === card.id) {
+            <span
+              class="meta-badge card-timer-running-badge"
+              matTooltip="Timer currently running"
+              data-testid="card-active-timer-badge"
+            >
+              <span class="card-timer-pulse-dot" aria-hidden="true"></span>
+              <span>Running</span>
+            </span>
+          } @else {
+            <span
+              class="meta-badge"
+              [matTooltip]="cardTrackedTimeTooltip(card)"
+              data-testid="card-tracked-time-chip"
+            >
+              <mat-icon aria-hidden="true">schedule</mat-icon>
+              <span>{{ formatDuration(card.totalTrackedSeconds) }}</span>
+            </span>
+          }
         }
       }
       @if (card.resolution; as res) {
@@ -2125,8 +2198,14 @@
       @if (features().assignees && card.assignees.length > 0) {
         <span class="assignee-stack">
           @for (a of card.assignees; track a.userId) {
-            <span class="assignee-avatar" [matTooltip]="cardAssigneeTooltip(a.username)">
-              {{ a.username.charAt(0).toUpperCase() }}
+            @let c = avatarColors(a.username);
+            <span
+              class="assignee-avatar"
+              [style.background-color]="c.bg"
+              [style.color]="c.fg"
+              [matTooltip]="cardAssigneeTooltip(a.username)"
+            >
+              {{ avatarInitials(a.username) }}
             </span>
           }
         </span>
@@ -2134,6 +2213,65 @@
     </div>
   </div>
 </ng-template>
+
+<mat-menu #sharedCardMenu="matMenu">
+  @if (activeCardMenuCard(); as menuCard) {
+    <a
+      mat-menu-item
+      [routerLink]="['/boards', board()?.id, 'cards', menuCard.cardKey]"
+      queryParamsHandling="preserve"
+    >
+      <mat-icon>open_in_new</mat-icon>
+      <span>Open Details</span>
+    </a>
+    <button mat-menu-item [matMenuTriggerFor]="sharedMoveToMenu">
+      <mat-icon>drive_file_move</mat-icon>
+      <span>Move to Column...</span>
+    </button>
+    <button
+      mat-menu-item
+      (click)="toggleCardFlagFromBoard(menuCard)"
+      data-testid="card-menu-flag-btn"
+    >
+      <mat-icon>{{ menuCard.isFlagged ? 'outlined_flag' : 'flag' }}</mat-icon>
+      <span>{{ menuCard.isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
+    </button>
+    @if (cardRecurrenceBadgeLabel(menuCard) && cardIsInDoneStage(menuCard)) {
+      <button
+        mat-menu-item
+        (click)="requeueCardFromBoard(menuCard)"
+        data-testid="card-menu-requeue-btn"
+      >
+        <mat-icon>autorenew</mat-icon>
+        <span>Requeue Now</span>
+      </button>
+    }
+    <button mat-menu-item (click)="archiveCardFromBoard(menuCard)">
+      <mat-icon>archive</mat-icon>
+      <span>Archive Card</span>
+    </button>
+    <button mat-menu-item (click)="deleteCardFromBoard(menuCard)">
+      <mat-icon>delete_forever</mat-icon>
+      <span>Delete Permanently</span>
+    </button>
+  }
+</mat-menu>
+<mat-menu #sharedMoveToMenu="matMenu">
+  @if (activeCardMenuCard(); as menuCard) {
+    @for (targetCol of visibleBoardColumns(); track targetCol.id) {
+      <button
+        mat-menu-item
+        [disabled]="
+          targetCol.mappedStatusIds.includes(menuCard.columnId) ||
+          !resolveTargetStatusForCard(menuCard, targetCol).statusId
+        "
+        (click)="moveCardToBoardColumn(menuCard, targetCol)"
+      >
+        <span>{{ targetCol.title }}</span>
+      </button>
+    }
+  }
+</mat-menu>
 
 @if (board() && activeCard()) {
   <app-card-detail-drawer

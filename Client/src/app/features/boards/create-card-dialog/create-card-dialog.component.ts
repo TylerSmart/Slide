@@ -19,9 +19,9 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { startWith } from 'rxjs';
+import { catchError, forkJoin, of, startWith } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
-import { toMiddayUtcIso } from '../../../core/api/iso-date';
+import { fromIsoDateString, toMiddayUtcIso } from '../../../core/api/iso-date';
 import {
   BoardColumnDto,
   BoardDetailDto,
@@ -45,6 +45,7 @@ import {
   WorkItemTypeDto,
 } from '../../../core/models/board.models';
 import { CardDetailDto, CardSummaryDto } from '../../../core/models/card.models';
+import { CardCollaborationService } from '../../../core/services/card-collaboration/card-collaboration.service';
 import { CardService } from '../../../core/services/card/card.service';
 import {
   CARD_RECURRENCE_MODE_OPTIONS,
@@ -54,7 +55,11 @@ import {
 } from '../../../core/utils/board-features';
 import { compareOrdinal } from '../../../core/utils/ordinal';
 import { RecurrenceRuleValue } from '../../../core/utils/recurrence-presets';
-import { MarkdownEditorComponent } from '../../../shared/components/markdown-editor/markdown-editor.component';
+import {
+  MarkdownCardRefCandidate,
+  MarkdownEditorComponent,
+  MarkdownMentionCandidate,
+} from '../../../shared/components/markdown-editor/markdown-editor.component';
 import { RecurrencePickerComponent } from '../../../shared/components/recurrence-picker/recurrence-picker.component';
 
 export interface CreateCardDialogData {
@@ -67,6 +72,7 @@ export interface CreateCardDialogData {
   readonly initialLabelIds?: readonly string[];
   readonly initialAssigneeIds?: readonly string[];
   readonly initialParentCardId?: string | null;
+  readonly initialDueDate?: string | null;
 }
 
 export interface CreateCardDialogResult {
@@ -117,6 +123,7 @@ const PRIORITY_OPTIONS: readonly {
 export class CreateCardDialogComponent {
   private readonly fb = inject(FormBuilder);
   private readonly cardService = inject(CardService);
+  private readonly collaborationService = inject(CardCollaborationService, { optional: true });
   private readonly snackBar = inject(MatSnackBar);
   protected readonly dialogRef =
     inject<MatDialogRef<CreateCardDialogComponent, CreateCardDialogResult | undefined>>(
@@ -206,7 +213,20 @@ export class CreateCardDialogComponent {
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly createAnother = signal(false);
   protected readonly createdCount = signal(0);
+  protected readonly pendingAttachments = signal<readonly File[]>([]);
   private readonly createdCards: CardDetailDto[] = [];
+
+  protected readonly mentionCandidates: readonly MarkdownMentionCandidate[] = (
+    this.data.board.members ?? []
+  ).map((m) => ({
+    username: m.username,
+  }));
+
+  protected readonly cardRefCandidates: readonly MarkdownCardRefCandidate[] = (
+    this.data.board.cards ?? []
+  )
+    .filter((c) => !c.isArchived)
+    .map((c) => ({ cardKey: c.cardKey, title: c.title }));
 
   protected readonly form = this.fb.nonNullable.group({
     workItemTypeId: [this.initialWorkType?.id ?? (null as string | null)],
@@ -218,7 +238,7 @@ export class CreateCardDialogComponent {
     assigneeIds: [[...(this.data.initialAssigneeIds ?? [])] as string[]],
     storyPoints: [null as number | string | null],
     startDate: [null as Date | null],
-    dueDate: [null as Date | null],
+    dueDate: [fromIsoDateString(this.data.initialDueDate ?? null) as Date | null],
     parentCardId: [this.data.initialParentCardId ?? (null as string | null)],
     swimlaneId: [this.data.initialSwimlaneId ?? (null as string | null)],
     recurrenceFrequency: [CardRecurrenceFrequencies.None as CardRecurrenceFrequency],
@@ -334,6 +354,17 @@ export class CreateCardDialogComponent {
     return PRIORITY_OPTIONS.find((p) => p.value === val) ?? PRIORITY_OPTIONS[0];
   }
 
+  protected onDescriptionImagePaste(file: File): void {
+    if (!this.features.attachments) {
+      return;
+    }
+    this.pendingAttachments.update((list) => [...list, file]);
+  }
+
+  protected removePendingAttachment(index: number): void {
+    this.pendingAttachments.update((list) => list.filter((_, i) => i !== index));
+  }
+
   protected submit(): void {
     const raw = this.form.getRawValue();
     const trimmedTitle = raw.title.trim();
@@ -426,21 +457,39 @@ export class CreateCardDialogComponent {
       })
       .subscribe({
         next: (created) => {
-          this.saving.set(false);
-          this.createdCards.push(created);
-          this.createdCount.set(this.createdCards.length);
+          const queuedFiles = this.pendingAttachments();
+          const finalize = () => {
+            this.saving.set(false);
+            this.pendingAttachments.set([]);
+            this.createdCards.push(created);
+            this.createdCount.set(this.createdCards.length);
 
-          if (this.createAnother()) {
-            this.form.patchValue({
-              title: '',
-              descriptionMarkdown: '',
-            });
-            this.form.controls.title.markAsPristine();
-            this.form.controls.title.markAsUntouched();
-            this.snackBar.open(`Created ${created.cardKey}`, 'Close', { duration: 2500 });
-          } else {
-            this.dialogRef.close({ createdCards: [...this.createdCards] });
+            if (this.createAnother()) {
+              this.form.patchValue({
+                title: '',
+                descriptionMarkdown: '',
+              });
+              this.form.controls.title.markAsPristine();
+              this.form.controls.title.markAsUntouched();
+              this.snackBar.open(`Created ${created.cardKey}`, 'Close', { duration: 2500 });
+            } else {
+              this.dialogRef.close({ createdCards: [...this.createdCards] });
+            }
+          };
+
+          if (queuedFiles.length > 0 && this.collaborationService) {
+            forkJoin(
+              queuedFiles.map((file) =>
+                this.collaborationService!.uploadAttachment(
+                  this.data.board.id,
+                  created.id,
+                  file,
+                ).pipe(catchError(() => of(null))),
+              ),
+            ).subscribe(() => finalize());
+            return;
           }
+          finalize();
         },
         error: (err) => {
           this.saving.set(false);

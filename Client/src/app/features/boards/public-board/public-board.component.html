@@ -15,6 +15,16 @@
       </span>
       <span class="brand-name">{{ brandName }}</span>
       <span class="read-only-pill">Read-Only</span>
+      @if (realtimeConnectionState() === 'reconnecting') {
+        <span
+          class="realtime-status-chip is-reconnecting"
+          role="status"
+          data-testid="public-realtime-status-chip"
+        >
+          <mat-icon aria-hidden="true">sync</mat-icon>
+          <span>Reconnecting…</span>
+        </span>
+      }
     </div>
 
     <div class="topbar-actions">
@@ -244,6 +254,8 @@
   <div class="modal-backdrop" role="presentation" (click)="closeCard()"></div>
   <aside
     class="public-card-modal"
+    cdkTrapFocus
+    cdkTrapFocusAutoCapture
     role="dialog"
     aria-modal="true"
     [attr.aria-label]="'Card ' + card.cardKey"
