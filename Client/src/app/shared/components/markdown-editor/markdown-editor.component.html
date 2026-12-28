@@ -258,7 +258,8 @@
         [attr.data-testid]="inputTestId() || 'md-rich-surface'"
         [style.min-height]="minHeightPx()"
         (input)="onRichInput()"
-        (click)="onRichClick($event)"
+        (keyup)="onCaretActivity()"
+        (click)="onRichClick($event); onCaretActivity()"
         (paste)="onRichPaste($event)"
         (keydown)="onEditorKeydown($event)"
         (blur)="onEditorBlur()"
@@ -276,6 +277,9 @@
         [attr.data-testid]="inputTestId() || 'md-markdown-textarea'"
         [style.min-height]="minHeightPx()"
         (input)="onMarkdownInput($any($event.target).value)"
+        (keyup)="onCaretActivity()"
+        (click)="onCaretActivity()"
+        (paste)="onMarkdownPaste($event)"
         (keydown)="onEditorKeydown($event)"
         (blur)="onEditorBlur()"
       ></textarea>
@@ -288,6 +292,33 @@
         "
         data-testid="md-preview-surface"
       ></div>
+    }
+
+    @if (autocompleteSuggestions().length > 0 && autocompleteContext()) {
+      <div
+        class="md-autocomplete-popup"
+        role="listbox"
+        aria-label="Autocomplete suggestions"
+        data-testid="md-autocomplete-popup"
+      >
+        @for (item of autocompleteSuggestions(); track item.insertText; let idx = $index) {
+          <button
+            type="button"
+            class="md-autocomplete-option"
+            role="option"
+            [class.is-active]="autocompleteActiveIndex() === idx"
+            [attr.aria-selected]="autocompleteActiveIndex() === idx"
+            (mousedown)="$event.preventDefault()"
+            (click)="selectAutocompleteSuggestion(item)"
+            data-testid="md-autocomplete-option"
+          >
+            <span class="md-ac-primary">{{ item.primary }}</span>
+            @if (item.secondary) {
+              <span class="md-ac-secondary">{{ item.secondary }}</span>
+            }
+          </button>
+        }
+      </div>
     }
   </div>
 </div>

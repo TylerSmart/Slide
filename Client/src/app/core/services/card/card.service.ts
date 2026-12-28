@@ -9,6 +9,7 @@ import {
   BulkCardActionRequest,
   BulkCardActionResultDto,
   BulkEditCardsRequest,
+  CardActivitiesPageDto,
   CardChecklistDto,
   CardChecklistItemDto,
   CardCommentDto,
@@ -41,8 +42,28 @@ export class CardService {
     );
   }
 
-  listArchivedCards(boardId: string): Observable<CardSummaryDto[]> {
-    return this.http.get<CardSummaryDto[]>(apiUrl(`/boards/${boardId}/cards/archived`));
+  listArchivedCards(boardId: string, skip?: number, take?: number): Observable<CardSummaryDto[]> {
+    let params = new HttpParams();
+    if (skip !== undefined) {
+      params = params.set('skip', String(skip));
+    }
+    if (take !== undefined) {
+      params = params.set('take', String(take));
+    }
+    return this.http.get<CardSummaryDto[]>(apiUrl(`/boards/${boardId}/cards/archived`), { params });
+  }
+
+  listCardActivitiesPage(
+    boardId: string,
+    cardId: string,
+    skip = 0,
+    take = 50,
+  ): Observable<CardActivitiesPageDto> {
+    const params = new HttpParams().set('skip', String(skip)).set('take', String(take));
+    return this.http.get<CardActivitiesPageDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/activities`),
+      { params },
+    );
   }
 
   listColumnCardsPage(

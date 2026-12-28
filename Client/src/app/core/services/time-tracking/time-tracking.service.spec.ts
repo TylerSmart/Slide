@@ -60,4 +60,51 @@ describe('TimeTrackingService', () => {
     expect(formatDurationSeconds(125)).toBe('2m 05s');
     expect(formatDurationSeconds(3900)).toBe('1h 05m');
   });
+
+  it('updates a time entry and fetches board time summary', async () => {
+    const updatePromise = firstValueFrom(
+      service.updateTimeEntry('b-1', 'c-1', 'te-2', {
+        durationSeconds: 2700,
+        note: 'Adjusted pairing duration',
+        updateNote: true,
+      }),
+    );
+    const putReq = httpMock.expectOne('/api/boards/b-1/cards/c-1/time-entries/te-2');
+    expect(putReq.request.method).toBe('PUT');
+    expect(putReq.request.body).toEqual({
+      durationSeconds: 2700,
+      note: 'Adjusted pairing duration',
+      updateNote: true,
+    });
+    putReq.flush({
+      id: 'te-2',
+      boardId: 'b-1',
+      cardId: 'c-1',
+      userId: 'u-1',
+      username: 'alice',
+      startedAt: '2026-12-17T10:00:00Z',
+      endedAt: '2026-12-17T10:45:00Z',
+      durationSeconds: 2700,
+      note: 'Adjusted pairing duration',
+      isManual: true,
+      createdAt: '2026-12-17T10:00:00Z',
+    });
+    const updated = await updatePromise;
+    expect(updated.durationSeconds).toBe(2700);
+
+    const summaryPromise = firstValueFrom(service.getBoardTimeSummary('b-1', 14));
+    const summaryReq = httpMock.expectOne('/api/boards/b-1/time-entries/summary?days=14');
+    expect(summaryReq.request.method).toBe('GET');
+    summaryReq.flush({
+      boardId: 'b-1',
+      totalTrackedSeconds: 2700,
+      totalEstimatedMinutes: 60,
+      byUser: [],
+      byWorkType: [],
+      topCards: [],
+    });
+    const summary = await summaryPromise;
+    expect(summary.totalTrackedSeconds).toBe(2700);
+    expect(summary.totalEstimatedMinutes).toBe(60);
+  });
 });

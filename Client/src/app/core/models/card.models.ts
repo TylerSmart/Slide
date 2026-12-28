@@ -72,6 +72,7 @@ export interface CardActivityDto {
   readonly summary: string;
   readonly occurredAt: string;
   readonly changes?: readonly CardActivityChangeDto[] | null;
+  readonly clientAttribution?: string | null;
 }
 
 export interface CardAttachmentDto {
@@ -98,6 +99,9 @@ export interface CardLinkViewDto {
   readonly otherCardIsArchived: boolean;
   readonly direction: CardLinkDirection;
   readonly createdAt: string;
+  readonly otherBoardId?: string | null;
+  readonly otherBoardTitle?: string | null;
+  readonly isRestricted?: boolean;
 }
 
 export interface CreateCardLinkRequest {
@@ -158,6 +162,45 @@ export interface CreateManualTimeEntryRequest {
   readonly durationSeconds: number;
   readonly startedAt?: string | null;
   readonly note?: string | null;
+}
+
+export interface UpdateTimeEntryRequest {
+  readonly durationSeconds?: number | null;
+  readonly startedAt?: string | null;
+  readonly endedAt?: string | null;
+  readonly note?: string | null;
+  readonly updateNote?: boolean;
+}
+
+export interface UserTimeTotalDto {
+  readonly userId: string;
+  readonly username: string;
+  readonly totalSeconds: number;
+  readonly entryCount: number;
+}
+
+export interface WorkTypeTimeTotalDto {
+  readonly workItemTypeName: string;
+  readonly color: string;
+  readonly totalSeconds: number;
+  readonly cardCount: number;
+}
+
+export interface CardTimeSummaryDto {
+  readonly cardId: string;
+  readonly cardKey: string;
+  readonly title: string;
+  readonly totalSeconds: number;
+  readonly estimatedMinutes: number | null;
+}
+
+export interface BoardTimeSummaryDto {
+  readonly boardId: string;
+  readonly totalTrackedSeconds: number;
+  readonly totalEstimatedMinutes: number;
+  readonly byUser: readonly UserTimeTotalDto[];
+  readonly byWorkType: readonly WorkTypeTimeTotalDto[];
+  readonly topCards: readonly CardTimeSummaryDto[];
 }
 
 export interface BulkCardActionRequest {
@@ -227,12 +270,11 @@ export interface ChildCardSummaryDto {
   readonly title: string;
   readonly columnId: string;
   readonly columnTitle: string;
-  readonly columnStage: ColumnStage;
+  readonly stage: ColumnStage;
+  readonly workItemTypeName: string;
+  readonly workItemTypeIcon: string;
+  readonly workItemTypeColor: string;
   readonly priority: CardPriority;
-  readonly workItemTypeId: string | null;
-  readonly workItemTypeName: string | null;
-  readonly workItemTypeIcon: string | null;
-  readonly workItemTypeColor: string | null;
 }
 
 export interface CardSummaryDto {
@@ -249,6 +291,7 @@ export interface CardSummaryDto {
   readonly dueDate: string | null;
   readonly completedAt: string | null;
   readonly storyPoints: number | null;
+  readonly estimatedMinutes?: number | null;
   readonly coverColor: string | null;
   readonly coverAttachmentId: string | null;
   readonly isArchived: boolean;
@@ -295,6 +338,10 @@ export interface CardSummaryDto {
   readonly isFlagged?: boolean;
   readonly flagNote?: string | null;
   readonly flaggedAt?: string | null;
+  readonly childCardCount?: number;
+  readonly completedChildCardCount?: number;
+  readonly childStoryPointsTotal?: number;
+  readonly completedChildStoryPoints?: number;
 }
 
 export interface CardDetailDto {
@@ -312,6 +359,7 @@ export interface CardDetailDto {
   readonly dueDate: string | null;
   readonly completedAt: string | null;
   readonly storyPoints: number | null;
+  readonly estimatedMinutes?: number | null;
   readonly coverColor: string | null;
   readonly coverAttachmentId: string | null;
   readonly isArchived: boolean;
@@ -360,6 +408,15 @@ export interface CardDetailDto {
   readonly isFlagged?: boolean;
   readonly flagNote?: string | null;
   readonly flaggedAt?: string | null;
+  readonly totalActivityCount?: number;
+}
+
+export interface CardActivitiesPageDto {
+  readonly items: readonly CardActivityDto[];
+  readonly totalCount: number;
+  readonly skip: number;
+  readonly take: number;
+  readonly hasMore: boolean;
 }
 
 export interface CreateCardRequest {
@@ -371,6 +428,7 @@ export interface CreateCardRequest {
   readonly startDate?: string | null;
   readonly dueDate?: string | null;
   readonly storyPoints?: number | null;
+  readonly estimatedMinutes?: number | null;
   readonly coverColor?: string | null;
   readonly labelIds?: readonly string[];
   readonly assigneeIds?: readonly string[];
@@ -400,6 +458,8 @@ export interface UpdateCardRequest {
   readonly startDate?: string | null;
   readonly dueDate?: string | null;
   readonly storyPoints?: number | null;
+  readonly estimatedMinutes?: number | null;
+  readonly updateEstimatedMinutes?: boolean;
   readonly coverColor?: string | null;
   readonly labelIds?: readonly string[];
   readonly assigneeIds?: readonly string[];

@@ -9,6 +9,8 @@ export interface PersonalAccessTokenDto {
   isActive: boolean;
   isRevoked: boolean;
   isExpired: boolean;
+  scopes?: string;
+  allowedBoardIds?: readonly string[] | null;
 }
 
 export interface CreatedPersonalAccessTokenDto {
@@ -19,4 +21,6 @@ export interface CreatedPersonalAccessTokenDto {
 export interface CreatePersonalAccessTokenRequest {
   name: string;
   expiresAt?: string | null;
+  scopes?: string | null;
+  allowedBoardIds?: readonly string[] | null;
 }

@@ -1,0 +1,94 @@
+<div class="lightbox-shell" cdkTrapFocus data-testid="image-lightbox-dialog">
+  <header class="lightbox-header">
+    <div class="lightbox-title-group">
+      <strong class="lightbox-title">{{ currentItem()?.fileName || 'Image Preview' }}</strong>
+      @if (hasMultiple()) {
+        <span class="lightbox-counter"> {{ currentIndex() + 1 }} / {{ data.images.length }} </span>
+      }
+      @if (currentItem()?.subtitle) {
+        <span class="lightbox-subtitle">{{ currentItem()!.subtitle }}</span>
+      }
+    </div>
+
+    <div class="lightbox-actions">
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn"
+        (click)="toggleZoom()"
+        [matTooltip]="zoomed() ? 'Fit to screen' : 'Zoom 100%'"
+        aria-label="Toggle zoom"
+        data-testid="lightbox-zoom-btn"
+      >
+        <mat-icon>{{ zoomed() ? 'zoom_out' : 'zoom_in' }}</mat-icon>
+      </button>
+      @if (currentItem()?.onDownload) {
+        <button
+          mat-icon-button
+          type="button"
+          class="compact-icon-btn"
+          (click)="downloadCurrent()"
+          matTooltip="Download original"
+          aria-label="Download image"
+          data-testid="lightbox-download-btn"
+        >
+          <mat-icon>download</mat-icon>
+        </button>
+      }
+      <button
+        mat-icon-button
+        type="button"
+        class="compact-icon-btn"
+        (click)="dialogRef.close()"
+        matTooltip="Close (Esc)"
+        aria-label="Close image preview"
+        data-testid="lightbox-close-btn"
+      >
+        <mat-icon>close</mat-icon>
+      </button>
+    </div>
+  </header>
+
+  <div class="lightbox-stage" [class.is-zoomed]="zoomed()">
+    @if (hasMultiple()) {
+      <button
+        mat-icon-button
+        type="button"
+        class="lightbox-nav-btn is-prev"
+        (click)="prev()"
+        aria-label="Previous image"
+        data-testid="lightbox-prev-btn"
+      >
+        <mat-icon>chevron_left</mat-icon>
+      </button>
+    }
+
+    @if (currentUrl(); as url) {
+      <img
+        class="lightbox-img"
+        [class.is-zoomed]="zoomed()"
+        [src]="url"
+        [alt]="currentItem()?.fileName || 'Attachment preview'"
+        data-testid="lightbox-img"
+      />
+    } @else {
+      <div class="lightbox-placeholder">
+        <mat-icon aria-hidden="true">image</mat-icon>
+        <span>Loading image preview...</span>
+      </div>
+    }
+
+    @if (hasMultiple()) {
+      <button
+        mat-icon-button
+        type="button"
+        class="lightbox-nav-btn is-next"
+        (click)="next()"
+        aria-label="Next image"
+        data-testid="lightbox-next-btn"
+      >
+        <mat-icon>chevron_right</mat-icon>
+      </button>
+    }
+  </div>
+</div>

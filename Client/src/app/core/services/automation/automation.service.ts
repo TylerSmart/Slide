@@ -1,13 +1,18 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Service, inject } from '@angular/core';
 import { Observable, tap } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
+  BoardAutomationExecutionDto,
   BoardAutomationRuleDto,
+  BoardInboundWebhookDto,
+  BoardWebhookDeliveryDto,
   BoardWebhookDto,
   CreateBoardAutomationRuleRequest,
+  CreateBoardInboundWebhookRequest,
   CreateBoardWebhookRequest,
   CreateRecurringCardRuleRequest,
+  CreatedBoardInboundWebhookDto,
   RecurringCardRuleDto,
   UpdateBoardAutomationRuleRequest,
   UpdateBoardWebhookRequest,
@@ -59,6 +64,14 @@ export class AutomationService {
 
   listAutomationRules(boardId: string): Observable<BoardAutomationRuleDto[]> {
     return this.http.get<BoardAutomationRuleDto[]>(apiUrl(`/boards/${boardId}/automations`));
+  }
+
+  listAutomationExecutions(boardId: string, limit = 50): Observable<BoardAutomationExecutionDto[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<BoardAutomationExecutionDto[]>(
+      apiUrl(`/boards/${boardId}/automations/executions`),
+      { params },
+    );
   }
 
   createAutomationRule(
@@ -114,5 +127,38 @@ export class AutomationService {
       apiUrl(`/boards/${boardId}/webhooks/${webhookId}/test`),
       {},
     );
+  }
+
+  listWebhookDeliveries(boardId: string, limit = 50): Observable<BoardWebhookDeliveryDto[]> {
+    const params = new HttpParams().set('limit', String(limit));
+    return this.http.get<BoardWebhookDeliveryDto[]>(
+      apiUrl(`/boards/${boardId}/webhooks/deliveries`),
+      { params },
+    );
+  }
+
+  replayWebhookDelivery(boardId: string, deliveryId: string): Observable<BoardWebhookDeliveryDto> {
+    return this.http.post<BoardWebhookDeliveryDto>(
+      apiUrl(`/boards/${boardId}/webhooks/deliveries/${deliveryId}/replay`),
+      {},
+    );
+  }
+
+  listInboundWebhooks(boardId: string): Observable<BoardInboundWebhookDto[]> {
+    return this.http.get<BoardInboundWebhookDto[]>(apiUrl(`/boards/${boardId}/webhooks/inbound`));
+  }
+
+  createInboundWebhook(
+    boardId: string,
+    request: CreateBoardInboundWebhookRequest,
+  ): Observable<CreatedBoardInboundWebhookDto> {
+    return this.http.post<CreatedBoardInboundWebhookDto>(
+      apiUrl(`/boards/${boardId}/webhooks/inbound`),
+      request,
+    );
+  }
+
+  deleteInboundWebhook(boardId: string, inboundId: string): Observable<void> {
+    return this.http.delete<void>(apiUrl(`/boards/${boardId}/webhooks/inbound/${inboundId}`));
   }
 }

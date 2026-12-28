@@ -116,12 +116,41 @@ function serializeInlineNode(node: Node): string {
       return code ? `\`${code}\`` : '';
     }
     case 'A': {
+      if (el.classList.contains('md-card-ref')) {
+        const key =
+          el.getAttribute('data-card-key')?.trim() ||
+          (el.textContent ?? '').replace(/^#/, '').trim();
+        return key ? `#${key}` : '';
+      }
       const label = serializeInlineChildren(el).trim() || el.textContent?.trim() || '';
       const href = el.getAttribute('href')?.trim() ?? '';
       if (label && isSafeMarkdownUrl(href)) {
-        return `[${label}](${href})`;
+        return label === href ? href : `[${label}](${href})`;
       }
       return label;
+    }
+    case 'IMG': {
+      const mdSrc = el.getAttribute('data-md-src')?.trim() || el.getAttribute('src')?.trim() || '';
+      const alt = (el.getAttribute('alt') ?? 'image').replace(/[[\]\r\n]/g, '');
+      if (
+        mdSrc &&
+        (isSafeMarkdownUrl(mdSrc) ||
+          /^\/api\/boards\/[0-9a-fA-F-]+\/cards\/[0-9a-fA-F-]+\/attachments\/[0-9a-fA-F-]+\/download$/.test(
+            mdSrc,
+          ))
+      ) {
+        return `![${alt}](${mdSrc})`;
+      }
+      return '';
+    }
+    case 'BUTTON': {
+      if (el.classList.contains('md-card-ref')) {
+        const key =
+          el.getAttribute('data-card-key')?.trim() ||
+          (el.textContent ?? '').replace(/^#/, '').trim();
+        return key ? `#${key}` : '';
+      }
+      return serializeInlineChildren(el);
     }
     case 'SPAN':
       if (el.classList.contains('md-mention')) {

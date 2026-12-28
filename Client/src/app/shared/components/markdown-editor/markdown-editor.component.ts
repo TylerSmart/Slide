@@ -49,6 +49,33 @@ function persistEditorMode(mode: MarkdownEditorMode): void {
   }
 }
 
+export interface MarkdownMentionCandidate {
+  readonly username: string;
+  readonly label?: string;
+}
+
+export interface MarkdownCardRefCandidate {
+  readonly cardKey: string;
+  readonly title: string;
+}
+
+interface AutocompleteSuggestion {
+  readonly kind: '@' | '#';
+  readonly insertText: string;
+  readonly cardKey?: string;
+  readonly username?: string;
+  readonly primary: string;
+  readonly secondary: string;
+}
+
+interface AutocompleteTriggerContext {
+  readonly trigger: '@' | '#';
+  readonly query: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly textNode: Text | null;
+}
+
 interface PendingLinkSelection {
   readonly textareaStart: number;
   readonly textareaEnd: number;
@@ -78,8 +105,12 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
   readonly disabled = input<boolean>(false);
   readonly inputTestId = input<string | null>(null);
   readonly submitHint = input<string | null>(null);
+  readonly mentionCandidates = input<readonly MarkdownMentionCandidate[]>([]);
+  readonly cardRefCandidates = input<readonly MarkdownCardRefCandidate[]>([]);
+  readonly resolvedImageUrls = input<ReadonlyMap<string, string> | undefined>(undefined);
 
   readonly submitShortcut = output<void>();
+  readonly imagePaste = output<File>();
 
   private readonly richSurface = viewChild<ElementRef<HTMLDivElement>>('richSurface');
   private readonly markdownTextarea =
@@ -89,13 +120,52 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
   private readonly cvaDisabled = signal(false);
   protected readonly isDisabled = computed(() => this.disabled() || this.cvaDisabled());
   protected readonly mode = signal<MarkdownEditorMode>(readStoredEditorMode());
-  protected readonly previewHtml = computed(() => renderMarkdownPreview(this.value()));
+  protected readonly previewHtml = computed(() =>
+    renderMarkdownPreview(this.value(), { resolvedUrls: this.resolvedImageUrls() }),
+  );
   protected readonly minHeightPx = computed(() => `${Math.max(2, this.minRows()) * 22}px`);
 
   protected readonly linkBarOpen = signal(false);
   protected readonly linkTextDraft = signal('');
   protected readonly linkUrlDraft = signal('');
   protected readonly linkError = signal<string | null>(null);
+
+  protected readonly autocompleteContext = signal<AutocompleteTriggerContext | null>(null);
+  protected readonly autocompleteActiveIndex = signal(0);
+  protected readonly autocompleteSuggestions = computed<readonly AutocompleteSuggestion[]>(() => {
+    const ctx = this.autocompleteContext();
+    if (!ctx || this.isDisabled() || this.mode() === 'preview') {
+      return [];
+    }
+    const q = ctx.query.trim().toLowerCase();
+    if (ctx.trigger === '@') {
+      return this.mentionCandidates()
+        .filter(
+          (c) =>
+            !q ||
+            c.username.toLowerCase().includes(q) ||
+            (c.label?.toLowerCase().includes(q) ?? false),
+        )
+        .slice(0, 8)
+        .map((c) => ({
+          kind: '@' as const,
+          insertText: `@${c.username}`,
+          username: c.username,
+          primary: `@${c.username}`,
+          secondary: c.label ?? '',
+        }));
+    }
+    return this.cardRefCandidates()
+      .filter((c) => !q || c.cardKey.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((c) => ({
+        kind: '#' as const,
+        insertText: `#${c.cardKey}`,
+        cardKey: c.cardKey,
+        primary: `#${c.cardKey}`,
+        secondary: c.title,
+      }));
+  });
 
   private pendingLinkSelection: PendingLinkSelection | null = null;
   private lastRichRenderedValue: string | null = null;
@@ -107,14 +177,23 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
     effect(() => {
       const currentMode = this.mode();
       const val = this.value() ?? '';
+      const resolvedUrls = this.resolvedImageUrls();
       const el = this.richSurface()?.nativeElement;
       if (currentMode !== 'rich' || !el) {
         return;
       }
       if (this.forceRichSync || val !== this.lastRichRenderedValue) {
-        el.innerHTML = val ? renderMarkdownPreview(val) : '';
+        el.innerHTML = val ? renderMarkdownPreview(val, { resolvedUrls }) : '';
         this.lastRichRenderedValue = val;
         this.forceRichSync = false;
+      } else if (resolvedUrls && resolvedUrls.size > 0) {
+        el.querySelectorAll('img.md-inline-image[data-md-src]').forEach((img) => {
+          const mdSrc = img.getAttribute('data-md-src');
+          const resolved = mdSrc ? resolvedUrls.get(mdSrc) : undefined;
+          if (resolved && img.getAttribute('src') !== resolved) {
+            img.setAttribute('src', resolved);
+          }
+        });
       }
     });
   }
@@ -142,6 +221,7 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
       return;
     }
     this.closeLinkBar(false);
+    this.dismissAutocomplete();
     if (this.mode() === 'rich') {
       this.syncFromRichDom();
     }
@@ -164,10 +244,26 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
     this.lastRichRenderedValue = null;
     this.value.set(clamped);
     this.onChange(clamped);
+    this.updateAutocompleteFromCaret();
+  }
+
+  protected onMarkdownPaste(event: ClipboardEvent): void {
+    const imageFiles = this.extractClipboardImages(event.clipboardData);
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      for (const file of imageFiles) {
+        this.imagePaste.emit(file);
+      }
+    }
   }
 
   protected onRichInput(): void {
     this.syncFromRichDom();
+    this.updateAutocompleteFromCaret();
+  }
+
+  protected onCaretActivity(): void {
+    this.updateAutocompleteFromCaret();
   }
 
   protected onRichClick(event: MouseEvent): void {
@@ -191,10 +287,12 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
   }
 
   protected onRichPaste(event: ClipboardEvent): void {
-    const hasImage =
-      (event.clipboardData?.files?.length ?? 0) > 0 ||
-      Array.from(event.clipboardData?.items ?? []).some((item) => item.type.startsWith('image/'));
-    if (hasImage) {
+    const imageFiles = this.extractClipboardImages(event.clipboardData);
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      for (const file of imageFiles) {
+        this.imagePaste.emit(file);
+      }
       return;
     }
 
@@ -240,10 +338,44 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
     if (this.mode() === 'rich') {
       this.syncFromRichDom();
     }
+    this.dismissAutocomplete();
     this.onTouched();
   }
 
   protected onEditorKeydown(event: KeyboardEvent): void {
+    const suggestions = this.autocompleteSuggestions();
+    if (!this.linkBarOpen() && this.autocompleteContext() && suggestions.length > 0) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.autocompleteActiveIndex.update((i) => (i + 1) % suggestions.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.autocompleteActiveIndex.update(
+          (i) => (i - 1 + suggestions.length) % suggestions.length,
+        );
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        const chosen = suggestions[this.autocompleteActiveIndex()] ?? suggestions[0];
+        if (chosen) {
+          this.selectAutocompleteSuggestion(chosen);
+        }
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.dismissAutocomplete();
+        return;
+      }
+    }
+
     const mod = event.ctrlKey || event.metaKey;
     if (!mod) {
       return;
@@ -252,6 +384,7 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
 
     if (key === 'enter') {
       event.preventDefault();
+      event.stopPropagation();
       if (this.mode() === 'rich') {
         this.syncFromRichDom();
       }
@@ -265,18 +398,23 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
 
     if (key === 'b' && !event.shiftKey) {
       event.preventDefault();
+      event.stopPropagation();
       this.applyAction('bold');
     } else if (key === 'i' && !event.shiftKey) {
       event.preventDefault();
+      event.stopPropagation();
       this.applyAction('italic');
     } else if (key === 'x' && event.shiftKey) {
       event.preventDefault();
+      event.stopPropagation();
       this.applyAction('strike');
     } else if (key === 'e' && !event.shiftKey) {
       event.preventDefault();
+      event.stopPropagation();
       this.applyAction('code');
     } else if (key === 'k' && !event.shiftKey) {
       event.preventDefault();
+      event.stopPropagation();
       this.applyAction('link');
     }
   }
@@ -474,6 +612,230 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
       return saved;
     }
     return this.ensureRichSelection(root);
+  }
+
+  public insertMarkdownAtCursor(snippet: string): void {
+    if (this.isDisabled()) {
+      return;
+    }
+    const clean = snippet.trim();
+    if (!clean) {
+      return;
+    }
+
+    if (this.mode() === 'markdown') {
+      const textarea = this.markdownTextarea()?.nativeElement;
+      const current = this.value();
+      const start = textarea?.selectionStart ?? current.length;
+      const end = textarea?.selectionEnd ?? start;
+      const prefix = start > 0 && !/\s$/.test(current.slice(0, start)) ? ' ' : '';
+      const suffix = ' ';
+      const next = `${current.slice(0, start)}${prefix}${clean}${suffix}${current.slice(end)}`;
+      const cursor = start + prefix.length + clean.length + suffix.length;
+      this.commitMarkdownEdit(next, cursor, cursor);
+      return;
+    }
+
+    if (this.mode() === 'rich') {
+      const el = this.richSurface()?.nativeElement;
+      if (el) {
+        const range = this.ensureRichSelection(el);
+        range.deleteContents();
+        const imgMatch = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(clean);
+        let tailNode: Node;
+        if (imgMatch) {
+          const img = document.createElement('img');
+          img.className = 'md-inline-image';
+          const rawUrl = imgMatch[2];
+          img.src = this.resolvedImageUrls()?.get(rawUrl) ?? rawUrl;
+          img.setAttribute('data-md-src', rawUrl);
+          img.alt = imgMatch[1] || 'image';
+          img.loading = 'lazy';
+          range.insertNode(img);
+          const spaceNode = document.createTextNode(' ');
+          img.after(spaceNode);
+          tailNode = spaceNode;
+        } else {
+          const textNode = document.createTextNode(`${clean} `);
+          range.insertNode(textNode);
+          tailNode = textNode;
+        }
+        const nextRange = document.createRange();
+        nextRange.setStartAfter(tailNode);
+        nextRange.collapse(true);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(nextRange);
+        this.syncFromRichDom();
+        return;
+      }
+    }
+
+    const current = this.value();
+    const joined = current ? `${current}\n${clean}` : clean;
+    this.value.set(joined);
+    this.onChange(joined);
+  }
+
+  protected dismissAutocomplete(): void {
+    this.autocompleteContext.set(null);
+    this.autocompleteActiveIndex.set(0);
+  }
+
+  protected selectAutocompleteSuggestion(item: AutocompleteSuggestion): void {
+    const ctx = this.autocompleteContext();
+    if (!ctx) {
+      return;
+    }
+
+    if (this.mode() === 'markdown') {
+      const textarea = this.markdownTextarea()?.nativeElement;
+      const current = this.value();
+      const inserted = `${item.insertText} `;
+      const next = current.slice(0, ctx.startOffset) + inserted + current.slice(ctx.endOffset);
+      const nextCursor = ctx.startOffset + inserted.length;
+      this.dismissAutocomplete();
+      this.commitMarkdownEdit(next, nextCursor, nextCursor);
+      if (textarea) {
+        textarea.focus();
+      }
+      return;
+    }
+
+    if (this.mode() === 'rich' && ctx.textNode && ctx.textNode.isConnected) {
+      const text = ctx.textNode.textContent ?? '';
+      const before = text.slice(0, ctx.startOffset);
+      const after = text.slice(ctx.endOffset);
+      const range = document.createRange();
+      range.setStart(ctx.textNode, ctx.startOffset);
+      range.setEnd(ctx.textNode, ctx.endOffset);
+      range.deleteContents();
+
+      let insertedEl: Node;
+      if (item.kind === '@' && item.username) {
+        const span = document.createElement('span');
+        span.className = 'md-mention';
+        span.textContent = `@${item.username}`;
+        insertedEl = span;
+      } else if (item.kind === '#' && item.cardKey) {
+        const link = document.createElement('a');
+        link.className = 'md-card-ref';
+        link.href = `#card-${item.cardKey}`;
+        link.setAttribute('data-card-key', item.cardKey);
+        link.textContent = `#${item.cardKey}`;
+        insertedEl = link;
+      } else {
+        insertedEl = document.createTextNode(item.insertText);
+      }
+
+      const space = document.createTextNode(after.startsWith(' ') ? '' : ' ');
+      range.insertNode(insertedEl);
+      if (space.textContent) {
+        (insertedEl as ChildNode).after(space);
+      } else if (!before && !after) {
+        // No extra space node needed
+      }
+
+      const cursorRange = document.createRange();
+      const anchor = space.textContent ? space : insertedEl;
+      cursorRange.setStartAfter(anchor);
+      cursorRange.collapse(true);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(cursorRange);
+
+      this.dismissAutocomplete();
+      this.syncFromRichDom();
+    }
+  }
+
+  private extractClipboardImages(data: DataTransfer | null): File[] {
+    if (!data) {
+      return [];
+    }
+    const files: File[] = [];
+    for (const file of Array.from(data.files ?? [])) {
+      if (file.type.startsWith('image/')) {
+        files.push(file);
+      }
+    }
+    if (files.length > 0) {
+      return files;
+    }
+    for (const item of Array.from(data.items ?? [])) {
+      if (item.type.startsWith('image/')) {
+        const f = item.getAsFile();
+        if (f) {
+          files.push(f);
+        }
+      }
+    }
+    return files;
+  }
+
+  private updateAutocompleteFromCaret(): void {
+    if (this.isDisabled() || this.mode() === 'preview' || this.linkBarOpen()) {
+      this.dismissAutocomplete();
+      return;
+    }
+
+    if (this.mode() === 'markdown') {
+      const textarea = this.markdownTextarea()?.nativeElement;
+      if (!textarea) {
+        this.dismissAutocomplete();
+        return;
+      }
+      const cursor = textarea.selectionStart ?? this.value().length;
+      const before = this.value().slice(0, cursor);
+      const match = /(?:^|[\s(])([@#])([A-Za-z0-9_.-]{0,30})$/.exec(before);
+      if (!match) {
+        this.dismissAutocomplete();
+        return;
+      }
+      const tokenLen = 1 + match[2].length;
+      this.autocompleteContext.set({
+        trigger: match[1] as '@' | '#',
+        query: match[2],
+        startOffset: cursor - tokenLen,
+        endOffset: cursor,
+        textNode: null,
+      });
+      this.autocompleteActiveIndex.set(0);
+      return;
+    }
+
+    const root = this.richSurface()?.nativeElement;
+    const sel = typeof window !== 'undefined' ? window.getSelection() : null;
+    if (!root || !sel || sel.rangeCount === 0) {
+      this.dismissAutocomplete();
+      return;
+    }
+    const range = sel.getRangeAt(0);
+    if (
+      !range.collapsed ||
+      !root.contains(range.startContainer) ||
+      range.startContainer.nodeType !== 3
+    ) {
+      this.dismissAutocomplete();
+      return;
+    }
+    const textNode = range.startContainer as Text;
+    const cursor = range.startOffset;
+    const before = (textNode.textContent ?? '').slice(0, cursor);
+    const match = /(?:^|[\s(\u00a0])([@#])([A-Za-z0-9_.-]{0,30})$/.exec(before);
+    if (!match) {
+      this.dismissAutocomplete();
+      return;
+    }
+    const tokenLen = 1 + match[2].length;
+    this.autocompleteContext.set({
+      trigger: match[1] as '@' | '#',
+      query: match[2],
+      startOffset: cursor - tokenLen,
+      endOffset: cursor,
+      textNode,
+    });
+    this.autocompleteActiveIndex.set(0);
   }
 
   private applyRichAction(action: Exclude<MarkdownToolbarAction, 'link'>): void {

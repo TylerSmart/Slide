@@ -1,3 +1,7 @@
+export interface MarkdownPreviewOptions {
+  readonly resolvedUrls?: ReadonlyMap<string, string>;
+}
+
 function escapeHtml(raw: string): string {
   return raw
     .replaceAll('&', '&amp;')
@@ -7,16 +11,40 @@ function escapeHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function isSafePreviewImageUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) {
+    return true;
+  }
+  return /^\/api\/boards\/[0-9a-fA-F-]+\/cards\/[0-9a-fA-F-]+\/attachments\/[0-9a-fA-F-]+\/download$/.test(
+    trimmed,
+  );
+}
+
+function countChar(text: string, ch: string): number {
+  let count = 0;
+  for (const c of text) {
+    if (c === ch) {
+      count++;
+    }
+  }
+  return count;
+}
+
 function formatEmphasisAndMentions(escaped: string): string {
   return escaped
     .replace(/\*\*([^\n]+?)\*\*/g, '<strong>$1</strong>')
     .replace(/~~([^\n]+?)~~/g, '<del>$1</del>')
     .replace(/\*([^\n*]+?)\*/g, '<em>$1</em>')
     .replace(/(?<![A-Za-z0-9_])_([^\s_][^\n]*?[^\s_]|[^\s_])_(?![A-Za-z0-9_])/g, '<em>$1</em>')
-    .replace(/(?<![A-Za-z0-9_])@([A-Za-z0-9_.-]{2,50})/g, '<span class="md-mention">@$1</span>');
+    .replace(/(?<![A-Za-z0-9_])@([A-Za-z0-9_.-]{2,50})/g, '<span class="md-mention">@$1</span>')
+    .replace(
+      /(?<![A-Za-z0-9_])#([A-Z][A-Z0-9]{1,9}-\d+)\b/g,
+      '<a href="#card-$1" class="md-card-ref" data-card-key="$1">#$1</a>',
+    );
 }
 
-function formatInline(rawText: string): string {
+function formatInline(rawText: string, options?: MarkdownPreviewOptions): string {
   const escaped = escapeHtml(rawText);
   const tokens: string[] = [];
   const hold = (html: string): string => {
@@ -30,11 +58,47 @@ function formatInline(rawText: string): string {
   );
 
   intermediate = intermediate.replace(
+    /!\[([^\]\n]*)\]\(([^)\s]+)\)/g,
+    (fullMatch, alt: string, rawUrl: string) => {
+      if (!isSafePreviewImageUrl(rawUrl)) {
+        return fullMatch;
+      }
+      const resolvedUrl = options?.resolvedUrls?.get(rawUrl) ?? rawUrl;
+      return hold(
+        `<img class="md-inline-image" src="${resolvedUrl}" data-md-src="${rawUrl}" alt="${alt}" loading="lazy">`,
+      );
+    },
+  );
+
+  intermediate = intermediate.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
     (_match, label: string, url: string) =>
       hold(
         `<a href="${url}" target="_blank" rel="noopener noreferrer">${formatEmphasisAndMentions(label)}</a>`,
       ),
+  );
+
+  intermediate = intermediate.replace(
+    /(^|[\s(])(https?:\/\/[^\s<>\uE000\uE001]+)/g,
+    (_match, prefix: string, candidate: string) => {
+      let cleanUrl = candidate;
+      let suffix = '';
+      while (cleanUrl.length > 0) {
+        const last = cleanUrl[cleanUrl.length - 1];
+        const isTrailingPunct = '.,;:!?'.includes(last);
+        const isUnmatchedParen =
+          last === ')' && countChar(cleanUrl, ')') > countChar(cleanUrl, '(');
+        if (!isTrailingPunct && !isUnmatchedParen) {
+          break;
+        }
+        suffix = last + suffix;
+        cleanUrl = cleanUrl.slice(0, -1);
+      }
+      if (!/^https?:\/\/\S+$/i.test(cleanUrl)) {
+        return `${prefix}${candidate}`;
+      }
+      return `${prefix}${hold(`<a href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${cleanUrl}</a>`)}${suffix}`;
+    },
   );
 
   const formatted = formatEmphasisAndMentions(intermediate);
@@ -67,7 +131,10 @@ function sanitizeFenceLang(rawLang: string): string {
  * Renders lightweight, XSS-safe Markdown preview HTML for card descriptions and comments.
  * All input HTML is escaped before formatting safe Markdown constructs.
  */
-export function renderMarkdownPreview(markdown: string | null | undefined): string {
+export function renderMarkdownPreview(
+  markdown: string | null | undefined,
+  options?: MarkdownPreviewOptions,
+): string {
   if (!markdown || !markdown.trim()) {
     return '';
   }
@@ -116,7 +183,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
     const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (headingMatch) {
       const level = Math.min(4, headingMatch[1].length) + 1;
-      html.push(`<h${level}>${formatInline(headingMatch[2])}</h${level}>`);
+      html.push(`<h${level}>${formatInline(headingMatch[2], options)}</h${level}>`);
       index++;
       continue;
     }
@@ -139,11 +206,13 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
         index++;
       }
       const colCount = headerCells.length;
-      const headHtml = headerCells.map((cell) => `<th>${formatInline(cell)}</th>`).join('');
+      const headHtml = headerCells
+        .map((cell) => `<th>${formatInline(cell, options)}</th>`)
+        .join('');
       const bodyHtml = bodyRows
         .map((row) => {
           const cells = Array.from({ length: colCount }, (_, colIdx) => row[colIdx] ?? '');
-          return `<tr>${cells.map((cell) => `<td>${formatInline(cell)}</td>`).join('')}</tr>`;
+          return `<tr>${cells.map((cell) => `<td>${formatInline(cell, options)}</td>`).join('')}</tr>`;
         })
         .join('');
       html.push(
@@ -162,7 +231,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
         if (!quoteMatch) {
           break;
         }
-        quoteLines.push(formatInline(quoteMatch[1]));
+        quoteLines.push(formatInline(quoteMatch[1], options));
         index++;
       }
       html.push(`<blockquote><p>${quoteLines.join('<br>')}</p></blockquote>`);
@@ -179,7 +248,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
         }
         const checked = taskMatch[1].toLowerCase() === 'x';
         const marker = checked ? '&#9745;' : '&#9744;';
-        const content = formatInline(taskMatch[2]);
+        const content = formatInline(taskMatch[2], options);
         items.push(
           `<li class="md-task-item" data-checked="${checked ? 'true' : 'false'}">` +
             `<span class="md-check" aria-hidden="true">${marker}</span> ` +
@@ -203,7 +272,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
         if (!bulletMatch) {
           break;
         }
-        items.push(`<li>${formatInline(bulletMatch[1])}</li>`);
+        items.push(`<li>${formatInline(bulletMatch[1], options)}</li>`);
         index++;
       }
       html.push(`<ul>${items.join('')}</ul>`);
@@ -218,7 +287,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
         if (!orderedMatch) {
           break;
         }
-        items.push(`<li>${formatInline(orderedMatch[1])}</li>`);
+        items.push(`<li>${formatInline(orderedMatch[1], options)}</li>`);
         index++;
       }
       html.push(`<ol>${items.join('')}</ol>`);
@@ -243,7 +312,7 @@ export function renderMarkdownPreview(markdown: string | null | undefined): stri
       ) {
         break;
       }
-      paraLines.push(formatInline(pTrimmed));
+      paraLines.push(formatInline(pTrimmed, options));
       index++;
     }
     html.push(`<p>${paraLines.join('<br>')}</p>`);

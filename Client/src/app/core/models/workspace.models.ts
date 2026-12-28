@@ -30,9 +30,21 @@ export interface SearchCardHitDto {
   readonly matchSnippet: string | null;
 }
 
+export interface SearchCardsFilter {
+  readonly priority?: CardPriority | null;
+  readonly assigneeId?: string | null;
+  readonly labelId?: string | null;
+  readonly stage?: ColumnStage | null;
+  readonly isOverdue?: boolean | null;
+  readonly isFlagged?: boolean | null;
+  readonly workItemTypeId?: string | null;
+}
+
 export interface GlobalSearchResultDto {
   readonly boards: readonly SearchBoardHitDto[];
   readonly cards: readonly SearchCardHitDto[];
+  readonly totalCardCount?: number;
+  readonly hasMore?: boolean;
 }
 
 export interface FocusCardItemDto {
@@ -54,6 +66,10 @@ export interface FocusCardItemDto {
   readonly totalTrackedSeconds: number;
   readonly hasRunningTimer: boolean;
   readonly timeTrackingEnabled: boolean;
+  readonly isPinnedForToday?: boolean;
+  readonly pinSortOrder?: number | null;
+  readonly estimatedMinutes?: number | null;
+  readonly warnOnCompleteBlocked?: boolean;
 }
 
 export interface MyFocusResponseDto {
@@ -62,6 +78,19 @@ export interface MyFocusResponseDto {
   readonly upcoming: readonly FocusCardItemDto[];
   readonly inProgressAndOther: readonly FocusCardItemDto[];
   readonly activeTimer: ActiveTimerDto | null;
+  readonly todayPlan?: readonly FocusCardItemDto[];
+  readonly inProgress?: readonly FocusCardItemDto[];
+  readonly backlog?: readonly FocusCardItemDto[];
+}
+
+export interface PinFocusCardRequest {
+  readonly cardId: string;
+  readonly tzOffsetMinutes?: number;
+}
+
+export interface ReorderFocusPinsRequest {
+  readonly orderedCardIds: readonly string[];
+  readonly tzOffsetMinutes?: number;
 }
 
 export interface BoardFilterPreset {

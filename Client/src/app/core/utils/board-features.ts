@@ -88,6 +88,10 @@ export const DEFAULT_BOARD_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortDirection: null,
   defaultViewMode: null,
   includeUnassignedInFocus: false,
+  autoStopTimersOnDone: true,
+  strictHierarchyLevels: false,
+  warnOnCompleteBlocked: true,
+  timelineView: true,
 };
 
 export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
@@ -118,6 +122,10 @@ export const MINIMAL_CHORES_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortDirection: null,
   defaultViewMode: null,
   includeUnassignedInFocus: true,
+  autoStopTimersOnDone: true,
+  strictHierarchyLevels: false,
+  warnOnCompleteBlocked: true,
+  timelineView: false,
 };
 
 export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
@@ -148,6 +156,10 @@ export const SIMPLE_TASKS_FEATURES: BoardFeatureSettingsDto = {
   defaultCardSortDirection: null,
   defaultViewMode: null,
   includeUnassignedInFocus: false,
+  autoStopTimersOnDone: true,
+  strictHierarchyLevels: false,
+  warnOnCompleteBlocked: true,
+  timelineView: true,
 };
 
 export function resolveBoardFeatures(
@@ -199,6 +211,10 @@ export function resolveBoardFeatures(
       s.analyticsView ?? true,
     ),
     includeUnassignedInFocus: s.includeUnassignedInFocus ?? false,
+    autoStopTimersOnDone: s.autoStopTimersOnDone ?? true,
+    strictHierarchyLevels: s.strictHierarchyLevels ?? false,
+    warnOnCompleteBlocked: s.warnOnCompleteBlocked ?? true,
+    timelineView: s.timelineView ?? true,
   };
 }
 

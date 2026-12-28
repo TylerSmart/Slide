@@ -39,4 +39,40 @@ describe('WorkspaceQueryService', () => {
     });
     await focusPromise;
   });
+
+  it('pins, unpins, and reorders Today Plan focus items', async () => {
+    const emptyResponse = {
+      overdue: [],
+      dueToday: [],
+      upcoming: [],
+      inProgressAndOther: [],
+      activeTimer: null,
+      todayPlan: [],
+      inProgress: [],
+      backlog: [],
+    };
+
+    const pinPromise = firstValueFrom(service.pinFocusCard('card-1', 420));
+    const pinReq = httpMock.expectOne('/api/focus/pins');
+    expect(pinReq.request.method).toBe('POST');
+    expect(pinReq.request.body).toEqual({ cardId: 'card-1', tzOffsetMinutes: 420 });
+    pinReq.flush(emptyResponse);
+    await pinPromise;
+
+    const unpinPromise = firstValueFrom(service.unpinFocusCard('card-1', 420));
+    const unpinReq = httpMock.expectOne('/api/focus/pins/card-1?tzOffsetMinutes=420');
+    expect(unpinReq.request.method).toBe('DELETE');
+    unpinReq.flush(emptyResponse);
+    await unpinPromise;
+
+    const reorderPromise = firstValueFrom(service.reorderFocusPins(['card-2', 'card-1'], 420));
+    const reorderReq = httpMock.expectOne('/api/focus/pins/reorder');
+    expect(reorderReq.request.method).toBe('PUT');
+    expect(reorderReq.request.body).toEqual({
+      orderedCardIds: ['card-2', 'card-1'],
+      tzOffsetMinutes: 420,
+    });
+    reorderReq.flush(emptyResponse);
+    await reorderPromise;
+  });
 });

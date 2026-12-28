@@ -110,7 +110,7 @@ describe('list-columns', () => {
     localStorage.clear();
   });
 
-  it('keeps default displayed columns identical to legacy counts for standard and minimal chore boards', () => {
+  it('curates default displayed columns to fit 1280px cleanly for standard and minimal chore boards', () => {
     const standardAvailable = getAvailableListColumns(baseBoard, [sampleCard]);
     const standardDisplayed = resolveDisplayedListColumns(standardAvailable, null);
     expect(standardDisplayed).toEqual([
@@ -118,15 +118,13 @@ describe('list-columns', () => {
       'cardKey',
       'title',
       'column',
-      'inColumn',
       'priority',
       'dueDate',
-      'storyPoints',
       'assignees',
       'tracked',
       'cf_cf-1',
     ]);
-    expect(standardDisplayed.length).toBe(11);
+    expect(standardDisplayed.length).toBe(9);
 
     const choresBoard: BoardDetailDto = {
       ...baseBoard,

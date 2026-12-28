@@ -90,4 +90,18 @@ describe('markdown-editor-utils', () => {
     const block = applyMarkdownToolbarAction('print(1)', 0, 8, 'codeBlock');
     expect(block.value).toBe('```\nprint(1)\n```');
   });
+
+  it('preserves inline images (via data-md-src) and clickable card refs across rich HTML round-trips', () => {
+    const md =
+      'See ![diagram](/api/boards/11111111-1111-1111-1111-111111111111/cards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333/download) and #SLD-9.';
+    const resolved = new Map<string, string>([
+      [
+        '/api/boards/11111111-1111-1111-1111-111111111111/cards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333/download',
+        'blob:http://localhost/diagram',
+      ],
+    ]);
+    const root = document.createElement('div');
+    root.innerHTML = renderMarkdownPreview(md, { resolvedUrls: resolved });
+    expect(htmlToMarkdown(root)).toBe(md);
+  });
 });

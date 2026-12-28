@@ -27,4 +27,23 @@ describe('AnalyticsService', () => {
     req.flush({ boardId: 'b-1', windowDays: 90, activeCardCount: 4 });
     await expect(promise).resolves.toMatchObject({ boardId: 'b-1', windowDays: 90 });
   });
+
+  it('appends optional filter and calculation flags from BoardAnalyticsQuery', async () => {
+    const promise = firstValueFrom(
+      service.getBoardAnalytics('b-1', {
+        windowDays: 30,
+        workItemTypeId: 'wit-1',
+        assigneeId: 'u-1',
+        labelId: 'lbl-1',
+        excludeWeekends: true,
+        windowRelativeCfd: true,
+      }),
+    );
+    const req = httpMock.expectOne(
+      '/api/boards/b-1/analytics?days=30&workItemTypeId=wit-1&assigneeId=u-1&labelId=lbl-1&excludeWeekends=true&windowRelativeCfd=true',
+    );
+    expect(req.request.method).toBe('GET');
+    req.flush({ boardId: 'b-1', windowDays: 30, activeCardCount: 1 });
+    await expect(promise).resolves.toMatchObject({ boardId: 'b-1' });
+  });
 });

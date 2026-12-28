@@ -76,4 +76,29 @@ describe('renderMarkdownPreview', () => {
     expect(html).toContain('var_name_here');
     expect(html).toContain('<em>real_italic</em>');
   });
+
+  it('renders safe inline images, bare https links, and clickable card refs while blocking unsafe image URLs', () => {
+    const resolved = new Map<string, string>([
+      [
+        '/api/boards/11111111-1111-1111-1111-111111111111/cards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333/download',
+        'blob:http://localhost/img-1',
+      ],
+    ]);
+    const html = renderMarkdownPreview(
+      'See ![shot](/api/boards/11111111-1111-1111-1111-111111111111/cards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333/download), ![bad](javascript:alert(1)), https://slide.dev/docs_v2/@team. Check #SLD-42!',
+      { resolvedUrls: resolved },
+    );
+
+    expect(html).toContain(
+      '<img class="md-inline-image" src="blob:http://localhost/img-1" data-md-src="/api/boards/11111111-1111-1111-1111-111111111111/cards/22222222-2222-2222-2222-222222222222/attachments/33333333-3333-3333-3333-333333333333/download" alt="shot" loading="lazy">',
+    );
+    expect(html).toContain('![bad](javascript:alert(1))');
+    expect(html).not.toContain('src="javascript:');
+    expect(html).toContain(
+      '<a href="https://slide.dev/docs_v2/@team" target="_blank" rel="noopener noreferrer">https://slide.dev/docs_v2/@team</a>.',
+    );
+    expect(html).toContain(
+      '<a href="#card-SLD-42" class="md-card-ref" data-card-key="SLD-42">#SLD-42</a>!',
+    );
+  });
 });

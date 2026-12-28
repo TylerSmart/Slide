@@ -45,5 +45,22 @@ describe('PortabilityService', () => {
       warnings: [],
     });
     await expect(csvPromise).resolves.toMatchObject({ importedCardCount: 1 });
+
+    const zipExportPromise = firstValueFrom(service.exportBoardZip('b-1'));
+    const zipExportReq = httpMock.expectOne('/api/boards/b-1/export/zip');
+    expect(zipExportReq.request.method).toBe('GET');
+    expect(zipExportReq.request.responseType).toBe('blob');
+    zipExportReq.flush(new Blob(['zip']));
+    await expect(zipExportPromise).resolves.toBeInstanceOf(Blob);
+
+    const file = new File(['zip'], 'test.slide.zip', { type: 'application/zip' });
+    const zipImportPromise = firstValueFrom(
+      service.importBoardZip(file, { titleOverride: 'Zip Board', keyPrefixOverride: 'ZIP' }),
+    );
+    const zipImportReq = httpMock.expectOne('/api/boards/import/zip');
+    expect(zipImportReq.request.method).toBe('POST');
+    expect(zipImportReq.request.body).toBeInstanceOf(FormData);
+    zipImportReq.flush({ id: 'b-zip', title: 'Zip Board' });
+    await expect(zipImportPromise).resolves.toMatchObject({ id: 'b-zip', title: 'Zip Board' });
   });
 });

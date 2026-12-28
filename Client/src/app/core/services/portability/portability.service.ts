@@ -25,8 +25,34 @@ export class PortabilityService {
     return this.http.get(apiUrl(`/boards/${boardId}/export/markdown`), { responseType: 'blob' });
   }
 
+  exportBoardZip(boardId: string): Observable<Blob> {
+    return this.http.get(apiUrl(`/boards/${boardId}/export/zip`), { responseType: 'blob' });
+  }
+
   importBoardJson(request: ImportBoardJsonRequest): Observable<BoardDetailDto> {
     return this.http.post<BoardDetailDto>(apiUrl('/boards/import/json'), request);
+  }
+
+  importBoardZip(
+    file: File,
+    options?: {
+      titleOverride?: string | null;
+      keyPrefixOverride?: string | null;
+      folderId?: string | null;
+    },
+  ): Observable<BoardDetailDto> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    if (options?.titleOverride) {
+      formData.append('titleOverride', options.titleOverride);
+    }
+    if (options?.keyPrefixOverride) {
+      formData.append('keyPrefixOverride', options.keyPrefixOverride);
+    }
+    if (options?.folderId) {
+      formData.append('folderId', options.folderId);
+    }
+    return this.http.post<BoardDetailDto>(apiUrl('/boards/import/zip'), formData);
   }
 
   importBoardCsv(boardId: string, request: ImportBoardCsvRequest): Observable<CsvImportResultDto> {

@@ -147,4 +147,111 @@ describe('MarkdownEditorComponent', () => {
 
     expect(hostFixture.componentInstance.control.value).toBe('Updated **rich** item\n\n- One');
   });
+
+  it('stops propagation on Ctrl+K so global Command Palette does not open simultaneously', () => {
+    const fixture = TestBed.createComponent(MarkdownEditorComponent);
+    fixture.componentRef.setInput('value', 'Hello');
+    fixture.componentRef.setInput('inputTestId', 'ctrlk-editor');
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="md-mode-markdown"] button',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const windowHandler = vi.fn();
+    window.addEventListener('keydown', windowHandler);
+
+    const textarea = fixture.nativeElement.querySelector(
+      'textarea[data-testid="ctrlk-editor"]',
+    ) as HTMLTextAreaElement;
+    const event = new KeyboardEvent('keydown', {
+      key: 'k',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    textarea.dispatchEvent(event);
+    fixture.detectChanges();
+
+    window.removeEventListener('keydown', windowHandler);
+    expect(event.defaultPrevented).toBe(true);
+    expect(windowHandler).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[data-testid="md-link-bar"]')).toBeTruthy();
+  });
+
+  it('triggers @mention and #CARD-KEY autocomplete, inserts selection via Enter, and emits imagePaste on pasted images', () => {
+    const fixture = TestBed.createComponent(MarkdownEditorComponent);
+    fixture.componentRef.setInput('value', 'Ask ');
+    fixture.componentRef.setInput('inputTestId', 'ac-editor');
+    fixture.componentRef.setInput('mentionCandidates', [
+      { username: 'alice', label: 'Owner' },
+      { username: 'bob', label: 'Editor' },
+    ]);
+    fixture.componentRef.setInput('cardRefCandidates', [
+      { cardKey: 'SLD-12', title: 'Fix Auth Flow' },
+      { cardKey: 'SLD-20', title: 'Ship Search' },
+    ]);
+    fixture.detectChanges();
+
+    (
+      fixture.nativeElement.querySelector(
+        '[data-testid="md-mode-markdown"] button',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+
+    const textarea = fixture.nativeElement.querySelector(
+      'textarea[data-testid="ac-editor"]',
+    ) as HTMLTextAreaElement;
+
+    // Trigger @mention autocomplete
+    textarea.value = 'Ask @al';
+    textarea.setSelectionRange(7, 7);
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    let options = fixture.nativeElement.querySelectorAll('[data-testid="md-autocomplete-option"]');
+    expect(options.length).toBe(1);
+    expect(options[0].textContent).toContain('@alice');
+
+    textarea.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(fixture.componentInstance.value()).toBe('Ask @alice ');
+
+    // Trigger #CARD-KEY autocomplete
+    textarea.value = 'Ask @alice see #SLD-2';
+    textarea.setSelectionRange(21, 21);
+    textarea.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    options = fixture.nativeElement.querySelectorAll('[data-testid="md-autocomplete-option"]');
+    expect(options.length).toBe(1);
+    expect(options[0].textContent).toContain('#SLD-20');
+
+    textarea.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }),
+    );
+    fixture.detectChanges();
+    expect(fixture.componentInstance.value()).toBe('Ask @alice see #SLD-20 ');
+
+    // Emit imagePaste on clipboard image paste
+    const pasted: File[] = [];
+    fixture.componentInstance.imagePaste.subscribe((f) => pasted.push(f));
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', {
+      type: 'image/png',
+    });
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { files: [pngFile], items: [] },
+    });
+    textarea.dispatchEvent(pasteEvent);
+    fixture.detectChanges();
+    expect(pasted.length).toBe(1);
+    expect(pasted[0].name).toBe('shot.png');
+  });
 });

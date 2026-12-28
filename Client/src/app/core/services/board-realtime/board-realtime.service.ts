@@ -20,20 +20,68 @@ export class BoardRealtimeService {
   private generation = 0;
 
   readonly presence = signal<readonly BoardPresenceUserDto[]>([]);
-  readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
+  readonly connectionState = signal<'disconnected' | 'connecting' | 'reconnecting' | 'connected'>(
+    'disconnected',
+  );
   readonly events$ = new Subject<BoardEventEnvelope>();
+  readonly reconnected$ = new Subject<void>();
   readonly shareRevoked$ = new Subject<string>();
 
+  private readonly handleWindowOnline = (): void => {
+    void this.reconnectActive();
+  };
+
   constructor() {
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this.handleWindowOnline);
+    }
+
+    const recoveredSub = this.authService.backendRecovered$?.subscribe?.(() => {
+      void this.reconnectActive();
+    });
+
     this.destroyRef.onDestroy(() => {
+      recoveredSub?.unsubscribe();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', this.handleWindowOnline);
+      }
       void this.disconnect();
       this.events$.complete();
+      this.reconnected$.complete();
       this.shareRevoked$.complete();
     });
   }
 
+  async reconnectActive(): Promise<void> {
+    if (!this.activeMode || !this.activeTargetId) {
+      return;
+    }
+
+    if (
+      this.connection &&
+      (this.connection.state === HubConnectionState.Connected ||
+        this.connection.state === HubConnectionState.Connecting ||
+        this.connection.state === HubConnectionState.Reconnecting)
+    ) {
+      return;
+    }
+
+    const mode = this.activeMode;
+    const targetId = this.activeTargetId;
+    if (mode === 'board') {
+      await this.connectBoard(targetId);
+    } else {
+      await this.connectShare(targetId);
+    }
+  }
+
   async connectBoard(boardId: string): Promise<void> {
-    if (this.activeMode === 'board' && this.activeTargetId === boardId && this.connection) {
+    if (
+      this.activeMode === 'board' &&
+      this.activeTargetId === boardId &&
+      this.connection &&
+      this.connection.state !== HubConnectionState.Disconnected
+    ) {
       return;
     }
 
@@ -61,12 +109,19 @@ export class BoardRealtimeService {
       }
     });
 
+    conn.onreconnecting(() => {
+      if (this.generation === currentGen) {
+        this.connectionState.set('reconnecting');
+      }
+    });
+
     conn.onreconnected(async () => {
       if (this.generation === currentGen && this.activeMode === 'board') {
         try {
           const users = await conn.invoke<BoardPresenceUserDto[]>('JoinBoard', boardId);
           this.presence.set(users ?? []);
           this.connectionState.set('connected');
+          this.reconnected$.next();
         } catch {
           this.connectionState.set('disconnected');
         }
@@ -101,7 +156,12 @@ export class BoardRealtimeService {
   }
 
   async connectShare(shareToken: string): Promise<void> {
-    if (this.activeMode === 'share' && this.activeTargetId === shareToken && this.connection) {
+    if (
+      this.activeMode === 'share' &&
+      this.activeTargetId === shareToken &&
+      this.connection &&
+      this.connection.state !== HubConnectionState.Disconnected
+    ) {
       return;
     }
 
@@ -127,11 +187,18 @@ export class BoardRealtimeService {
       }
     });
 
+    conn.onreconnecting(() => {
+      if (this.generation === currentGen) {
+        this.connectionState.set('reconnecting');
+      }
+    });
+
     conn.onreconnected(async () => {
       if (this.generation === currentGen && this.activeMode === 'share') {
         try {
           await conn.invoke('JoinShare', shareToken);
           this.connectionState.set('connected');
+          this.reconnected$.next();
         } catch {
           this.connectionState.set('disconnected');
         }

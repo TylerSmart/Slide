@@ -197,6 +197,10 @@ export interface BoardFeatureSettingsDto {
   readonly defaultViewMode?: 'board' | 'list' | 'tree' | 'calendar' | 'analytics' | null;
   readonly doneCardRetentionDays?: number | null;
   readonly includeUnassignedInFocus?: boolean;
+  readonly autoStopTimersOnDone?: boolean;
+  readonly strictHierarchyLevels?: boolean;
+  readonly warnOnCompleteBlocked?: boolean;
+  readonly timelineView?: boolean;
 }
 
 export type CustomFieldType = 0 | 1 | 2 | 3 | 4 | 5;
@@ -425,6 +429,13 @@ export interface BoardDetailDto {
   readonly columnCardCounts?: Readonly<Record<string, number>> | null;
   readonly hiddenDoneColumnCardCounts?: Readonly<Record<string, number>> | null;
   readonly timeZoneId?: string | null;
+  readonly dependencyEdges?: readonly BoardDependencyEdgeDto[];
+}
+
+export interface BoardDependencyEdgeDto {
+  readonly linkId: string;
+  readonly sourceCardId: string;
+  readonly targetCardId: string;
 }
 
 export interface WorkItemTypeDto {

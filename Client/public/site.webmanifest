@@ -9,6 +9,35 @@
   "background_color": "#121418",
   "theme_color": "#121418",
   "categories": ["productivity"],
+  "shortcuts": [
+    {
+      "name": "My Focus",
+      "short_name": "Focus",
+      "description": "Open Today's Plan and assigned work",
+      "url": "/focus"
+    },
+    {
+      "name": "New Card",
+      "short_name": "New Card",
+      "description": "Quickly capture a new card",
+      "url": "/boards?quickCreate=1"
+    },
+    {
+      "name": "Projects",
+      "short_name": "Projects",
+      "description": "Browse all boards and projects",
+      "url": "/projects"
+    }
+  ],
+  "share_target": {
+    "action": "/boards",
+    "method": "GET",
+    "params": {
+      "title": "shareTitle",
+      "text": "shareText",
+      "url": "shareUrl"
+    }
+  },
   "icons": [
     {
       "src": "favicon.svg",

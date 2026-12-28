@@ -4,9 +4,11 @@ import { Observable, tap } from 'rxjs';
 import { apiUrl } from '../../api/api-url';
 import {
   ActiveTimerDto,
+  BoardTimeSummaryDto,
   CardTimeEntryDto,
   CreateManualTimeEntryRequest,
   StartTimerRequest,
+  UpdateTimeEntryRequest,
 } from '../../models/card.models';
 
 export function formatDurationSeconds(totalSeconds: number): string {
@@ -87,6 +89,25 @@ export class TimeTrackingService {
     return this.http.post<CardTimeEntryDto>(
       apiUrl(`/boards/${boardId}/cards/${cardId}/time-entries/manual`),
       request,
+    );
+  }
+
+  updateTimeEntry(
+    boardId: string,
+    cardId: string,
+    entryId: string,
+    request: UpdateTimeEntryRequest,
+  ): Observable<CardTimeEntryDto> {
+    return this.http.put<CardTimeEntryDto>(
+      apiUrl(`/boards/${boardId}/cards/${cardId}/time-entries/${entryId}`),
+      request,
+    );
+  }
+
+  getBoardTimeSummary(boardId: string, days?: number): Observable<BoardTimeSummaryDto> {
+    const query = days && days > 0 ? `?days=${days}` : '';
+    return this.http.get<BoardTimeSummaryDto>(
+      apiUrl(`/boards/${boardId}/time-entries/summary${query}`),
     );
   }
 

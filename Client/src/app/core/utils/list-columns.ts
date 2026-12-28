@@ -1,5 +1,9 @@
 import { APP_STORAGE_PREFIX } from '../../app.branding';
-import { BoardCustomFieldDto, BoardDetailDto } from '../models/board.models';
+import {
+  BoardCustomFieldDto,
+  BoardDetailDto,
+  CardRecurrenceFrequencies,
+} from '../models/board.models';
 import { CardSummaryDto } from '../models/card.models';
 import { resolveBoardFeatures } from './board-features';
 
@@ -205,17 +209,21 @@ export function getAvailableListColumns(
       label: 'In Column',
       icon: 'hourglass_top',
       group: 'schedule',
-      defaultVisible: true,
+      defaultVisible: false,
     });
   }
 
   if (f.recurrence) {
+    const isMinimalChoreBoard = !f.priority && !f.storyPoints;
+    const hasRecurringCards = cards.some((c) =>
+      Boolean(c.recurrenceFrequency && c.recurrenceFrequency !== CardRecurrenceFrequencies.None),
+    );
     cols.push({
       id: 'recurrence',
       label: 'Repeat',
       icon: 'autorenew',
       group: 'schedule',
-      defaultVisible: true,
+      defaultVisible: isMinimalChoreBoard || hasRecurringCards,
     });
   }
 
@@ -263,7 +271,7 @@ export function getAvailableListColumns(
       label: 'Points',
       icon: 'toll',
       group: 'schedule',
-      defaultVisible: true,
+      defaultVisible: false,
     });
   }
 
