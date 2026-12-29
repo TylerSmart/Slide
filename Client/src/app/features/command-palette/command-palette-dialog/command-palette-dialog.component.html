@@ -1,47 +1,56 @@
 <div class="search-dialog-container palette-shell" data-testid="command-palette-dialog">
   @if (!quickCreateOpen()) {
     <div class="search-input-wrapper">
-      <mat-icon class="search-icon" aria-hidden="true">search</mat-icon>
-      <input
-        #searchInput
-        type="text"
-        class="dialog-search-input"
-        [value]="query()"
-        (input)="onSearchInput($any($event.target).value)"
-        (keydown)="onKeyDown($event)"
-        placeholder="Search boards, cards, comments, custom fields..."
-        aria-label="Global command palette search"
-        data-testid="command-palette-input"
-      />
-      @if (loading()) {
-        <mat-spinner diameter="20" class="search-spinner"></mat-spinner>
-      } @else if (query().trim().length > 0) {
-        <button
-          mat-icon-button
-          type="button"
-          class="clear-query-btn compact-icon-btn"
-          aria-label="Clear search"
-          (click)="clearSearch()"
-          (keydown.enter)="$event.stopPropagation()"
-          data-testid="command-palette-clear-btn"
-        >
-          <mat-icon>backspace</mat-icon>
-        </button>
-        <span class="search-action-divider" aria-hidden="true"></span>
-      }
-      <button
-        mat-icon-button
-        type="button"
-        class="close-btn compact-icon-btn"
-        aria-label="Close command palette"
-        (click)="dialogRef.close()"
-        (keydown.enter)="$event.stopPropagation()"
+      <mat-form-field
+        appearance="outline"
+        subscriptSizing="dynamic"
+        class="search-form-field compact-mat-field"
       >
-        <mat-icon>close</mat-icon>
-      </button>
+        <mat-icon matPrefix class="search-icon" aria-hidden="true">search</mat-icon>
+        <input
+          #searchInput
+          matInput
+          type="search"
+          class="dialog-search-input"
+          [value]="query()"
+          (input)="onSearchInput($any($event.target).value)"
+          (keydown)="onKeyDown($event)"
+          placeholder="Search boards, cards, comments, custom fields..."
+          aria-label="Global command palette search"
+          data-testid="command-palette-input"
+        />
+        <div matSuffix class="search-suffix-actions">
+          @if (loading()) {
+            <mat-spinner diameter="20" class="search-spinner"></mat-spinner>
+          } @else if (query().trim().length > 0) {
+            <button
+              mat-icon-button
+              type="button"
+              class="clear-query-btn compact-icon-btn"
+              aria-label="Clear search"
+              (click)="clearSearch()"
+              (keydown.enter)="$event.stopPropagation()"
+              data-testid="command-palette-clear-btn"
+            >
+              <mat-icon>backspace</mat-icon>
+            </button>
+            <mat-divider [vertical]="true" class="search-action-divider"></mat-divider>
+          }
+          <button
+            mat-icon-button
+            type="button"
+            class="close-btn compact-icon-btn"
+            aria-label="Close command palette"
+            (click)="dialogRef.close()"
+            (keydown.enter)="$event.stopPropagation()"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+      </mat-form-field>
     </div>
 
-    <div class="results-list" role="listbox" aria-label="Search results">
+    <mat-action-list class="results-list" role="listbox" aria-label="Search results">
       @for (entry of entries(); track $index; let idx = $index) {
         @if (idx === 0 || entries()[idx - 1].section !== entry.section) {
           <div class="results-section-label" aria-hidden="true">{{ entry.section }}</div>
@@ -49,92 +58,101 @@
 
         @if (entry.kind === 'action') {
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="result-item palette-row"
             role="option"
             [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [activated]="selectedIndex() === idx"
             [attr.aria-selected]="selectedIndex() === idx"
             (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <div class="item-icon-wrapper type-action">
-              <mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon>
-            </div>
-            <div class="item-content">
-              <span class="item-title">{{ entry.label }}</span>
-              <span class="item-subtitle">{{ entry.subtitle }}</span>
-            </div>
-            <span class="item-type-badge">Action</span>
+            <span class="result-item-inner">
+              <div class="item-icon-wrapper type-action">
+                <mat-icon aria-hidden="true">{{ entry.icon }}</mat-icon>
+              </div>
+              <div class="item-content">
+                <span class="item-title">{{ entry.label }}</span>
+                <span class="item-subtitle">{{ entry.subtitle }}</span>
+              </div>
+              <span class="item-type-badge">Action</span>
+            </span>
           </button>
         } @else if (entry.kind === 'board') {
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="result-item palette-row"
             role="option"
             [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [activated]="selectedIndex() === idx"
             [attr.aria-selected]="selectedIndex() === idx"
             (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <div class="item-icon-wrapper type-board">
-              <mat-icon aria-hidden="true">{{ entry.board.icon || 'view_kanban' }}</mat-icon>
-            </div>
-            <div class="item-content">
-              <span class="item-title">{{ entry.board.title }}</span>
-              <span class="item-subtitle">
-                <span
-                  class="board-dot"
-                  [style.background-color]="entry.board.accentColor"
-                  aria-hidden="true"
-                ></span
-                >{{ entry.board.keyPrefix }}
-                @if (entry.board.description) {
-                  • {{ entry.board.description }}
-                }
-              </span>
-            </div>
-            <span class="item-type-badge">Board</span>
+            <span class="result-item-inner">
+              <div class="item-icon-wrapper type-board">
+                <mat-icon aria-hidden="true">{{ entry.board.icon || 'view_kanban' }}</mat-icon>
+              </div>
+              <div class="item-content">
+                <span class="item-title">{{ entry.board.title }}</span>
+                <span class="item-subtitle">
+                  <span
+                    class="board-dot"
+                    [style.background-color]="entry.board.accentColor"
+                    aria-hidden="true"
+                  ></span
+                  >{{ entry.board.keyPrefix }}
+                  @if (entry.board.description) {
+                    • {{ entry.board.description }}
+                  }
+                </span>
+              </div>
+              <span class="item-type-badge">Board</span>
+            </span>
           </button>
         } @else {
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="result-item palette-row"
             role="option"
             [class.active]="selectedIndex() === idx"
             [class.is-active]="selectedIndex() === idx"
+            [activated]="selectedIndex() === idx"
             [attr.aria-selected]="selectedIndex() === idx"
             (mouseenter)="selectedIndex.set(idx)"
             (click)="activateEntry(entry)"
             data-testid="command-palette-item"
           >
-            <div class="item-icon-wrapper type-card">
-              <mat-icon aria-hidden="true">article</mat-icon>
-            </div>
-            <div class="item-content">
-              <span class="item-title">
-                <span
-                  class="board-dot"
-                  [style.background-color]="entry.card.boardAccentColor"
-                  aria-hidden="true"
-                ></span
-                ><span class="card-key">{{ entry.card.cardKey }}</span>
-                {{ entry.card.title }}
-              </span>
-              <span class="item-subtitle">
-                {{ entry.card.boardTitle }} / {{ entry.card.columnTitle }}
-                @if (entry.card.matchSnippet) {
-                  — {{ entry.card.matchSnippet }}
-                }
-              </span>
-            </div>
-            <span class="item-type-badge">{{ entry.card.matchReason }}</span>
+            <span class="result-item-inner">
+              <div class="item-icon-wrapper type-card">
+                <mat-icon aria-hidden="true">article</mat-icon>
+              </div>
+              <div class="item-content">
+                <span class="item-title">
+                  <span
+                    class="board-dot"
+                    [style.background-color]="entry.card.boardAccentColor"
+                    aria-hidden="true"
+                  ></span
+                  ><span class="card-key">{{ entry.card.cardKey }}</span>
+                  {{ entry.card.title }}
+                </span>
+                <span class="item-subtitle">
+                  {{ entry.card.boardTitle }} / {{ entry.card.columnTitle }}
+                  @if (entry.card.matchSnippet) {
+                    — {{ entry.card.matchSnippet }}
+                  }
+                </span>
+              </div>
+              <span class="item-type-badge">{{ entry.card.matchReason }}</span>
+            </span>
           </button>
         }
       }
@@ -148,7 +166,7 @@
           <p class="empty-hint">Try searching by project name, card key, title, or comment.</p>
         </div>
       }
-    </div>
+    </mat-action-list>
 
     <footer class="dialog-footer">
       <div class="shortcut-hints">
@@ -159,7 +177,7 @@
     </footer>
   } @else {
     <div class="quick-create-panel" data-testid="palette-quick-create">
-      <div class="search-input-wrapper quick-create-header">
+      <div class="quick-create-header">
         <button
           mat-icon-button
           type="button"
@@ -169,7 +187,7 @@
           <mat-icon>arrow_back</mat-icon>
         </button>
         <div class="dialog-heading-copy">
-          <h2>Quick Create Card</h2>
+          <h2 mat-dialog-title>Quick Create Card</h2>
         </div>
         <button
           mat-icon-button
@@ -181,7 +199,7 @@
         </button>
       </div>
 
-      <div class="quick-create-body">
+      <mat-dialog-content class="quick-create-body">
         <mat-form-field
           appearance="outline"
           floatLabel="always"
@@ -218,9 +236,9 @@
             data-testid="palette-qc-title"
           />
         </mat-form-field>
-      </div>
+      </mat-dialog-content>
 
-      <div class="qc-actions dialog-footer">
+      <mat-dialog-actions align="end" class="qc-actions">
         <button mat-button type="button" (click)="exitQuickCreate()">Cancel</button>
         <button
           mat-flat-button
@@ -232,7 +250,7 @@
         >
           Create Card
         </button>
-      </div>
+      </mat-dialog-actions>
     </div>
   }
 </div>

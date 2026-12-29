@@ -1,1657 +1,1294 @@
-<div class="drawer-backdrop" role="presentation" (click)="requestClose()"></div>
-
-<aside
-  class="drawer-panel"
+<mat-drawer-container
+  class="drawer-overlay-container"
   [class.is-expanded]="isExpanded()"
-  cdkTrapFocus
-  cdkTrapFocusAutoCapture
-  role="dialog"
-  aria-modal="true"
-  [attr.aria-label]="'Card ' + card().cardKey"
-  (paste)="onDrawerPaste($event)"
-  data-testid="card-detail-drawer"
+  [hasBackdrop]="true"
+  (backdropClick)="requestClose()"
 >
-  @if (
-    features().coverBanner &&
-    card().coverAttachmentId &&
-    attachmentThumbUrls()[card().coverAttachmentId!]
-  ) {
-    <img
-      class="card-cover-banner-img"
-      [src]="attachmentThumbUrls()[card().coverAttachmentId!]"
-      [alt]="'Cover image for ' + card().cardKey"
-    />
-  } @else if (features().coverBanner && form.controls.coverColor.value) {
-    <div
-      class="card-cover-banner"
-      [style.background-color]="form.controls.coverColor.value"
-      aria-hidden="true"
-    ></div>
-  }
+  <mat-drawer
+    class="drawer-panel"
+    [class.is-expanded]="isExpanded()"
+    position="end"
+    mode="over"
+    [opened]="true"
+    [disableClose]="true"
+    role="dialog"
+    aria-modal="true"
+    [attr.aria-label]="'Card ' + card().cardKey"
+    (paste)="onDrawerPaste($event)"
+    data-testid="card-detail-drawer"
+  >
+    @if (
+      features().coverBanner &&
+      card().coverAttachmentId &&
+      attachmentThumbUrls()[card().coverAttachmentId!]
+    ) {
+      <img
+        class="card-cover-banner-img"
+        [src]="attachmentThumbUrls()[card().coverAttachmentId!]"
+        [alt]="'Cover image for ' + card().cardKey"
+      />
+    } @else if (features().coverBanner && form.controls.coverColor.value) {
+      <div
+        class="card-cover-banner"
+        [style.background-color]="form.controls.coverColor.value"
+        aria-hidden="true"
+      ></div>
+    }
 
-  <header class="drawer-header">
-    <div class="drawer-header-top">
-      <div class="drawer-identity-group">
-        @if (features().workItemTypes && activeWorkType(); as wit) {
-          <span
-            class="drawer-type-pill"
-            [style.--wit-color]="wit.color"
-            data-testid="drawer-type-badge"
-          >
-            <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
-            <span>{{ wit.name }}</span>
-          </span>
-        }
-        <span class="card-key-pill">{{ card().cardKey }}</span>
-      </div>
+    <header class="drawer-header">
+      <div class="drawer-header-top">
+        <div class="drawer-identity-group">
+          @if (features().workItemTypes && activeWorkType(); as wit) {
+            <span
+              class="drawer-type-pill"
+              [style.--wit-color]="wit.color"
+              data-testid="drawer-type-badge"
+            >
+              <mat-icon [style.color]="wit.color" aria-hidden="true">{{ wit.icon }}</mat-icon>
+              <span>{{ wit.name }}</span>
+            </span>
+          }
+          <span class="card-key-pill">{{ card().cardKey }}</span>
+        </div>
 
-      <div class="drawer-header-actions">
-        @if (navigableCards().length > 1) {
+        <div class="drawer-header-actions">
+          @if (navigableCards().length > 1) {
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn desktop-only-action"
+              [disabled]="!previousNavCard()"
+              (click)="navigateToAdjacentCard(previousNavCard())"
+              aria-label="Previous card"
+              [matTooltip]="
+                previousNavCard() ? 'Previous: ' + previousNavCard()!.cardKey : 'No previous card'
+              "
+              data-testid="drawer-prev-card-btn"
+            >
+              <mat-icon>chevron_left</mat-icon>
+            </button>
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn desktop-only-action"
+              [disabled]="!nextNavCard()"
+              (click)="navigateToAdjacentCard(nextNavCard())"
+              aria-label="Next card"
+              [matTooltip]="nextNavCard() ? 'Next: ' + nextNavCard()!.cardKey : 'No next card'"
+              data-testid="drawer-next-card-btn"
+            >
+              <mat-icon>chevron_right</mat-icon>
+            </button>
+          }
+          @if (canEdit() && (!card().isArchived || card().isFlagged)) {
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn desktop-only-action"
+              [class.is-flagged-action]="card().isFlagged"
+              [disabled]="busySubAction()"
+              (click)="toggleFlag()"
+              [attr.aria-label]="card().isFlagged ? 'Remove flag' : 'Add flag'"
+              [matTooltip]="card().isFlagged ? 'Remove flag' : 'Add flag'"
+              data-testid="drawer-flag-btn"
+            >
+              <mat-icon>{{ card().isFlagged ? 'flag' : 'outlined_flag' }}</mat-icon>
+            </button>
+          }
+          @if (canEdit()) {
+            <button
+              mat-icon-button
+              type="button"
+              class="compact-icon-btn"
+              (click)="toggleEditMode()"
+              [attr.aria-label]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
+              [matTooltip]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
+              data-testid="toggle-card-edit-mode-btn"
+            >
+              <mat-icon>{{ isEditMode() ? 'visibility' : 'edit' }}</mat-icon>
+            </button>
+          }
           <button
             mat-icon-button
             type="button"
             class="compact-icon-btn desktop-only-action"
-            [disabled]="!previousNavCard()"
-            (click)="navigateToAdjacentCard(previousNavCard())"
-            aria-label="Previous card"
-            [matTooltip]="
-              previousNavCard() ? 'Previous: ' + previousNavCard()!.cardKey : 'No previous card'
+            (click)="copyPermalink()"
+            aria-label="Copy card permalink"
+            matTooltip="Copy permalink"
+          >
+            <mat-icon>link</mat-icon>
+          </button>
+          <button
+            mat-icon-button
+            type="button"
+            class="compact-icon-btn desktop-only-action"
+            (click)="toggleExpanded()"
+            [attr.aria-label]="
+              isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'
             "
-            data-testid="drawer-prev-card-btn"
+            [matTooltip]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
+            data-testid="toggle-drawer-expand-btn"
           >
-            <mat-icon>chevron_left</mat-icon>
+            <mat-icon>{{ isExpanded() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
           </button>
           <button
             mat-icon-button
             type="button"
-            class="compact-icon-btn desktop-only-action"
-            [disabled]="!nextNavCard()"
-            (click)="navigateToAdjacentCard(nextNavCard())"
-            aria-label="Next card"
-            [matTooltip]="nextNavCard() ? 'Next: ' + nextNavCard()!.cardKey : 'No next card'"
-            data-testid="drawer-next-card-btn"
+            class="compact-icon-btn mobile-only-action"
+            [matMenuTriggerFor]="drawerActionsMenu"
+            aria-label="More card actions"
+            matTooltip="More actions"
+            data-testid="drawer-more-actions-btn"
           >
-            <mat-icon>chevron_right</mat-icon>
+            <mat-icon>more_horiz</mat-icon>
           </button>
-        }
-        @if (canEdit() && (!card().isArchived || card().isFlagged)) {
-          <button
-            mat-icon-button
-            type="button"
-            class="compact-icon-btn desktop-only-action"
-            [class.is-flagged-action]="card().isFlagged"
-            [disabled]="busySubAction()"
-            (click)="toggleFlag()"
-            [attr.aria-label]="card().isFlagged ? 'Remove flag' : 'Add flag'"
-            [matTooltip]="card().isFlagged ? 'Remove flag' : 'Add flag'"
-            data-testid="drawer-flag-btn"
-          >
-            <mat-icon>{{ card().isFlagged ? 'flag' : 'outlined_flag' }}</mat-icon>
-          </button>
-        }
-        @if (canEdit()) {
+          <mat-menu #drawerActionsMenu="matMenu">
+            @if (canEdit() && (!card().isArchived || card().isFlagged)) {
+              <button
+                mat-menu-item
+                type="button"
+                [disabled]="busySubAction()"
+                (click)="toggleFlag()"
+                data-testid="drawer-menu-flag-btn"
+              >
+                <mat-icon [class.is-flagged-action]="card().isFlagged">
+                  {{ card().isFlagged ? 'outlined_flag' : 'flag' }}
+                </mat-icon>
+                <span>{{ card().isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
+              </button>
+            }
+            <button
+              mat-menu-item
+              type="button"
+              (click)="copyPermalink()"
+              data-testid="drawer-menu-copy-link-btn"
+            >
+              <mat-icon>link</mat-icon>
+              <span>Copy Permalink</span>
+            </button>
+          </mat-menu>
           <button
             mat-icon-button
             type="button"
             class="compact-icon-btn"
-            (click)="toggleEditMode()"
-            [attr.aria-label]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
-            [matTooltip]="isEditMode() ? 'Switch to view mode' : 'Switch to edit mode'"
-            data-testid="toggle-card-edit-mode-btn"
+            (click)="requestClose()"
+            aria-label="Close card drawer"
+            data-testid="close-drawer-btn"
           >
-            <mat-icon>{{ isEditMode() ? 'visibility' : 'edit' }}</mat-icon>
+            <mat-icon>close</mat-icon>
           </button>
-        }
-        <button
-          mat-icon-button
-          type="button"
-          class="compact-icon-btn desktop-only-action"
-          (click)="copyPermalink()"
-          aria-label="Copy card permalink"
-          matTooltip="Copy permalink"
-        >
-          <mat-icon>link</mat-icon>
-        </button>
-        <button
-          mat-icon-button
-          type="button"
-          class="compact-icon-btn desktop-only-action"
-          (click)="toggleExpanded()"
-          [attr.aria-label]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
-          [matTooltip]="isExpanded() ? 'Switch to side drawer' : 'Switch to full dialog view'"
-          data-testid="toggle-drawer-expand-btn"
-        >
-          <mat-icon>{{ isExpanded() ? 'close_fullscreen' : 'open_in_full' }}</mat-icon>
-        </button>
-        <button
-          mat-icon-button
-          type="button"
-          class="compact-icon-btn mobile-only-action"
-          [matMenuTriggerFor]="drawerActionsMenu"
-          aria-label="More card actions"
-          matTooltip="More actions"
-          data-testid="drawer-more-actions-btn"
-        >
-          <mat-icon>more_horiz</mat-icon>
-        </button>
-        <mat-menu #drawerActionsMenu="matMenu">
-          @if (canEdit() && (!card().isArchived || card().isFlagged)) {
-            <button
-              mat-menu-item
-              type="button"
+        </div>
+      </div>
+
+      <div class="drawer-meta-bar" data-testid="drawer-meta-bar">
+        @if (isEditMode()) {
+          <mat-form-field
+            appearance="outline"
+            class="column-select compact-mat-field"
+            subscriptSizing="dynamic"
+          >
+            <mat-label>Status</mat-label>
+            <mat-select
+              #statusSelect
+              [value]="card().columnId"
               [disabled]="busySubAction()"
-              (click)="toggleFlag()"
-              data-testid="drawer-menu-flag-btn"
+              (selectionChange)="onColumnChange($event.value, statusSelect)"
+              data-testid="drawer-status-select"
             >
-              <mat-icon [class.is-flagged-action]="card().isFlagged">
-                {{ card().isFlagged ? 'outlined_flag' : 'flag' }}
-              </mat-icon>
-              <span>{{ card().isFlagged ? 'Remove Flag...' : 'Add Flag...' }}</span>
-            </button>
-          }
+              @for (col of allowedColumns(); track col.id) {
+                <mat-option [value]="col.id">{{ col.title }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        } @else if (canEdit()) {
           <button
-            mat-menu-item
+            mat-stroked-button
             type="button"
-            (click)="copyPermalink()"
-            data-testid="drawer-menu-copy-link-btn"
-          >
-            <mat-icon>link</mat-icon>
-            <span>Copy Permalink</span>
-          </button>
-        </mat-menu>
-        <button
-          mat-icon-button
-          type="button"
-          class="compact-icon-btn"
-          (click)="requestClose()"
-          aria-label="Close card drawer"
-          data-testid="close-drawer-btn"
-        >
-          <mat-icon>close</mat-icon>
-        </button>
-      </div>
-    </div>
-
-    <div class="drawer-meta-bar" data-testid="drawer-meta-bar">
-      @if (isEditMode()) {
-        <mat-form-field
-          appearance="outline"
-          class="column-select compact-mat-field"
-          subscriptSizing="dynamic"
-        >
-          <mat-label>Status</mat-label>
-          <mat-select
-            #statusSelect
-            [value]="card().columnId"
+            class="view-status-pill is-interactive"
+            [matMenuTriggerFor]="viewStatusMenu"
             [disabled]="busySubAction()"
-            (selectionChange)="onColumnChange($event.value, statusSelect)"
-            data-testid="drawer-status-select"
+            aria-label="Change status"
+            data-testid="drawer-status-pill"
           >
+            <span>{{ currentColumnTitle() }}</span>
+            <mat-icon aria-hidden="true">expand_more</mat-icon>
+          </button>
+          <mat-menu #viewStatusMenu="matMenu">
             @for (col of allowedColumns(); track col.id) {
-              <mat-option [value]="col.id">{{ col.title }}</mat-option>
+              <button
+                mat-menu-item
+                type="button"
+                [disabled]="col.id === card().columnId"
+                (click)="onColumnChange(col.id)"
+              >
+                <mat-icon aria-hidden="true">
+                  {{ col.id === card().columnId ? 'check' : 'radio_button_unchecked' }}
+                </mat-icon>
+                <span>{{ col.title }}</span>
+              </button>
             }
-          </mat-select>
-        </mat-form-field>
-      } @else if (canEdit()) {
-        <button
-          type="button"
-          class="view-status-pill is-interactive"
-          [matMenuTriggerFor]="viewStatusMenu"
-          [disabled]="busySubAction()"
-          aria-label="Change status"
-          data-testid="drawer-status-pill"
-        >
-          <span>{{ currentColumnTitle() }}</span>
-          <mat-icon aria-hidden="true">expand_more</mat-icon>
-        </button>
-        <mat-menu #viewStatusMenu="matMenu">
-          @for (col of allowedColumns(); track col.id) {
-            <button
-              mat-menu-item
-              type="button"
-              [disabled]="col.id === card().columnId"
-              (click)="onColumnChange(col.id)"
-            >
-              <mat-icon aria-hidden="true">
-                {{ col.id === card().columnId ? 'check' : 'radio_button_unchecked' }}
-              </mat-icon>
-              <span>{{ col.title }}</span>
-            </button>
-          }
-        </mat-menu>
-      } @else {
-        <span class="view-status-pill" data-testid="drawer-status-pill">
-          {{ currentColumnTitle() }}
-        </span>
-      }
-      @if (features().hierarchy && card().parentCardKey) {
-        <button
-          mat-stroked-button
-          type="button"
-          class="drawer-epic-crumb"
-          [style.--epic-color]="card().parentCardColor || '#9333ea'"
-          [matTooltip]="(card().parentCardKey || '') + ' · ' + (card().parentCardTitle || '')"
-          (click)="openLinkedCard.emit(card().parentCardKey!)"
-          data-testid="drawer-parent-epic-crumb"
-        >
-          <span class="crumb-inner">
-            <mat-icon aria-hidden="true">account_tree</mat-icon>
-            <span class="crumb-text"
-              >{{ card().parentCardKey }} · {{ card().parentCardTitle }}</span
-            >
+          </mat-menu>
+        } @else {
+          <span class="view-status-pill" data-testid="drawer-status-pill">
+            {{ currentColumnTitle() }}
           </span>
-        </button>
-      }
-      @if (card().isBlocked) {
-        <span class="drawer-blocked-pill" data-testid="drawer-blocked-badge">
-          <mat-icon aria-hidden="true">block</mat-icon>
-          <span>Blocked ({{ card().activeBlockerCount }})</span>
-        </span>
-      }
-      @if (card().resolution; as res) {
-        <span
-          class="drawer-resolution-pill"
-          [class.is-resolution-warn]="resolutionBadgeTone() === 'warn'"
-          [class.is-resolution-muted]="resolutionBadgeTone() === 'muted'"
-          data-testid="drawer-resolution-badge"
-        >
-          <mat-icon aria-hidden="true">task_alt</mat-icon>
-          <span>{{ res }}</span>
-        </span>
-      }
-      @if (features().columnAge) {
-        <span
-          class="drawer-column-age-pill"
-          [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
-          [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
-          [matTooltip]="columnAgeTooltip()"
-          data-testid="drawer-column-age"
-        >
-          <mat-icon aria-hidden="true">hourglass_top</mat-icon>
-          <span>{{ columnAgeLabel() }} in column</span>
-        </span>
-      }
-    </div>
-  </header>
-
-  <div class="drawer-body">
-    @if (errorMessage()) {
-      <div class="error-banner" role="alert">{{ errorMessage() }}</div>
-    }
-
-    @if (remoteUpdatePending()) {
-      <div
-        class="drawer-notice-banner is-remote"
-        role="status"
-        data-testid="drawer-remote-update-banner"
-      >
-        <mat-icon aria-hidden="true">sync</mat-icon>
-        <span class="notice-text">Updated while you were editing. Your draft was preserved.</span>
-        <div class="notice-actions">
+        }
+        @if (features().hierarchy && card().parentCardKey) {
           <button
             mat-stroked-button
             type="button"
-            class="compact-btn"
-            (click)="reloadLatestFromRemote()"
-            data-testid="drawer-reload-remote-btn"
+            class="drawer-epic-crumb"
+            [style.--epic-color]="card().parentCardColor || '#9333ea'"
+            [matTooltip]="(card().parentCardKey || '') + ' · ' + (card().parentCardTitle || '')"
+            (click)="openLinkedCard.emit(card().parentCardKey!)"
+            data-testid="drawer-parent-epic-crumb"
           >
-            Reload latest
-          </button>
-          <button
-            mat-button
-            type="button"
-            class="compact-btn"
-            (click)="dismissRemoteUpdateBanner()"
-          >
-            Dismiss
-          </button>
-        </div>
-      </div>
-    }
-
-    @if (restoredDraft()) {
-      <div
-        class="drawer-notice-banner is-draft"
-        role="status"
-        data-testid="drawer-local-draft-banner"
-      >
-        <mat-icon aria-hidden="true">edit_note</mat-icon>
-        <span class="notice-text">Unsaved local draft found for this card.</span>
-        <div class="notice-actions">
-          <button
-            mat-stroked-button
-            type="button"
-            class="compact-btn"
-            (click)="restoreLocalDraft()"
-            data-testid="drawer-restore-draft-btn"
-          >
-            Restore draft
-          </button>
-          <button
-            mat-button
-            type="button"
-            class="compact-btn"
-            (click)="discardLocalDraft()"
-            data-testid="drawer-discard-draft-btn"
-          >
-            Discard
-          </button>
-        </div>
-      </div>
-    }
-
-    @if (card().isArchived) {
-      <div class="archive-banner">
-        <mat-icon aria-hidden="true">inventory_2</mat-icon>
-        <span>This card is archived.</span>
-        @if (canEdit()) {
-          <button mat-button type="button" (click)="archiveOrRestore()">Restore</button>
-        }
-      </div>
-    }
-
-    @if (card().isFlagged) {
-      <div class="flag-banner" data-testid="drawer-flag-banner">
-        <mat-icon class="flag-banner-icon" aria-hidden="true">flag</mat-icon>
-        <div class="flag-banner-content">
-          <span class="flag-banner-title">Flagged</span>
-          @if (card().flagNote) {
-            <p class="flag-banner-note" data-testid="drawer-flag-note">{{ card().flagNote }}</p>
-          } @else {
-            <p class="flag-banner-note is-muted">This work item is flagged for attention.</p>
-          }
-        </div>
-        @if (canEdit()) {
-          <button
-            mat-stroked-button
-            type="button"
-            class="flag-banner-action compact-btn"
-            [disabled]="busySubAction()"
-            (click)="toggleFlag()"
-            data-testid="drawer-unflag-btn"
-          >
-            Remove Flag
+            <span class="crumb-inner">
+              <mat-icon aria-hidden="true">account_tree</mat-icon>
+              <span class="crumb-text"
+                >{{ card().parentCardKey }} · {{ card().parentCardTitle }}</span
+              >
+            </span>
           </button>
         }
+        @if (card().isBlocked) {
+          <span class="drawer-blocked-pill" data-testid="drawer-blocked-badge">
+            <mat-icon aria-hidden="true">block</mat-icon>
+            <span>Blocked ({{ card().activeBlockerCount }})</span>
+          </span>
+        }
+        @if (card().resolution; as res) {
+          <span
+            class="drawer-resolution-pill"
+            [class.is-resolution-warn]="resolutionBadgeTone() === 'warn'"
+            [class.is-resolution-muted]="resolutionBadgeTone() === 'muted'"
+            data-testid="drawer-resolution-badge"
+          >
+            <mat-icon aria-hidden="true">task_alt</mat-icon>
+            <span>{{ res }}</span>
+          </span>
+        }
+        @if (features().columnAge) {
+          <span
+            class="drawer-column-age-pill"
+            [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+            [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+            [matTooltip]="columnAgeTooltip()"
+            data-testid="drawer-column-age"
+          >
+            <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+            <span>{{ columnAgeLabel() }} in column</span>
+          </span>
+        }
       </div>
-    }
+    </header>
 
-    @if (isEditMode()) {
-      <form [formGroup]="form" (ngSubmit)="saveCard()" class="card-details-form">
-        <mat-form-field
-          appearance="outline"
-          subscriptSizing="dynamic"
-          class="compact-mat-field full-width"
+    <div class="drawer-body">
+      @if (errorMessage()) {
+        <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+      }
+
+      @if (remoteUpdatePending()) {
+        <div
+          class="drawer-notice-banner is-remote"
+          role="status"
+          data-testid="drawer-remote-update-banner"
         >
-          <mat-label>Card title</mat-label>
-          <input matInput formControlName="title" maxlength="300" />
-        </mat-form-field>
-
-        @if (
-          (features().workItemTypes && workItemTypes().length > 0) ||
-          (features().hierarchy && availableParentCards().length > 0)
-        ) {
-          <div class="jira-classification-grid">
-            @if (features().workItemTypes && workItemTypes().length > 0) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Work item type</mat-label>
-                <mat-select
-                  [value]="selectedWorkItemTypeId() ?? ''"
-                  (selectionChange)="selectedWorkItemTypeId.set($event.value || null)"
-                  data-testid="drawer-work-type-select"
-                >
-                  @for (wit of workItemTypes(); track wit.id) {
-                    <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            }
-
-            @if (features().hierarchy && availableParentCards().length > 0) {
-              <app-searchable-select
-                class="compact-mat-field"
-                label="Parent Work Item"
-                placeholder="None (top-level)"
-                [options]="parentCardSelectOptions()"
-                [ngModel]="selectedParentCardId()"
-                (ngModelChange)="selectedParentCardId.set($event || null)"
-                [ngModelOptions]="{ standalone: true }"
-                data-testid="drawer-parent-epic-select"
-              ></app-searchable-select>
-            }
-          </div>
-          @if (needsStatusTransitionForType() && allowedColumns().length > 0) {
-            <p class="workflow-notice">
-              Saving this work type will transition status to
-              <strong>{{ allowedColumns()[0].title }}</strong> to match project workflow rules.
-            </p>
-          }
-        }
-
-        @if (
-          features().priority ||
-          features().storyPoints ||
-          features().dates ||
-          features().recurrence ||
-          showResolutionField()
-        ) {
-          <div class="metadata-grid">
-            @if (showResolutionField()) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Resolution</mat-label>
-                <mat-select formControlName="resolution" data-testid="drawer-resolution-select">
-                  <mat-option value="">Unresolved</mat-option>
-                  @for (opt of resolutionSelectOptions(); track opt) {
-                    <mat-option [value]="opt">{{ opt }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            }
-            @if (features().priority) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Priority</mat-label>
-                <mat-select formControlName="priority">
-                  @for (opt of priorityOptions; track opt.value) {
-                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            }
-
-            @if (features().storyPoints) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Story points</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  min="0"
-                  max="9999"
-                  step="0.5"
-                  formControlName="storyPoints"
-                />
-              </mat-form-field>
-            }
-
-            @if (features().timeTracking) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Est. minutes</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  min="0"
-                  max="100000"
-                  step="15"
-                  formControlName="estimatedMinutes"
-                  data-testid="drawer-estimated-minutes-input"
-                />
-              </mat-form-field>
-            }
-
-            @if (features().dates) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>Start date</mat-label>
-                <input
-                  matInput
-                  [matDatepicker]="startDatePicker"
-                  formControlName="startDate"
-                  data-testid="drawer-start-date-input"
-                />
-                <mat-datepicker-toggle
-                  matIconSuffix
-                  [for]="startDatePicker"
-                ></mat-datepicker-toggle>
-                <mat-datepicker #startDatePicker></mat-datepicker>
-              </mat-form-field>
-            }
-
-            @if (features().dates || features().recurrence) {
-              <mat-form-field
-                appearance="outline"
-                subscriptSizing="dynamic"
-                class="compact-mat-field"
-              >
-                <mat-label>{{
-                  isFixedScheduleDraft ? 'Due date (first occurrence)' : 'Due date'
-                }}</mat-label>
-                <input
-                  matInput
-                  [matDatepicker]="dueDatePicker"
-                  formControlName="dueDate"
-                  data-testid="drawer-due-date-input"
-                />
-                <mat-datepicker-toggle matIconSuffix [for]="dueDatePicker"></mat-datepicker-toggle>
-                <mat-datepicker #dueDatePicker></mat-datepicker>
-                @if (isRecurringDraft) {
-                  <mat-hint data-testid="drawer-due-date-hint">
-                    @if (isFixedScheduleDraft) {
-                      {{
-                        form.controls.dueDate.value
-                          ? 'Anchors the fixed schedule.'
-                          : 'Set to anchor the first fixed schedule date.'
-                      }}
-                    } @else {
-                      Next occurrence calculates from when this card is completed.
-                    }
-                  </mat-hint>
-                }
-              </mat-form-field>
-            }
-          </div>
-        }
-
-        @if (features().coverBanner) {
-          <section class="chip-section">
-            <span class="section-label">Cover banner</span>
-            <div class="swatch-row">
-              @for (color of coverColors; track color) {
-                <button
-                  type="button"
-                  matRipple
-                  class="color-swatch"
-                  [style.background-color]="color"
-                  [class.selected]="form.controls.coverColor.value === color"
-                  [attr.aria-label]="'Cover color ' + color"
-                  (click)="selectCoverColor(color)"
-                >
-                  @if (form.controls.coverColor.value === color) {
-                    <mat-icon>check</mat-icon>
-                  }
-                </button>
-              }
-              @if (form.controls.coverColor.value) {
-                <button mat-button type="button" (click)="form.controls.coverColor.setValue('')">
-                  Clear
-                </button>
-              }
-            </div>
-          </section>
-        }
-
-        @if (features().labels && board().labels.length > 0) {
-          <section class="chip-section">
-            <span class="section-label">Labels</span>
-            <mat-chip-listbox class="chip-list compact-mat-chips" multiple aria-label="Card labels">
-              @for (label of board().labels; track label.id) {
-                <mat-chip-option
-                  [selected]="selectedLabelIds().includes(label.id)"
-                  [style.--mdc-chip-elevated-selected-container-color]="
-                    'color-mix(in srgb, ' + label.color + ' 18%, var(--mat-sys-surface))'
-                  "
-                  (selectionChange)="setLabelSelected(label.id, $event.selected)"
-                >
-                  <span class="chip-type-content">
-                    <span class="chip-dot" [style.background-color]="label.color"></span>
-                    <span>{{ label.name }}</span>
-                  </span>
-                </mat-chip-option>
-              }
-            </mat-chip-listbox>
-          </section>
-        }
-
-        @if (features().assignees && board().members.length > 0) {
-          <section class="chip-section">
-            <span class="section-label">Assignees</span>
-            <mat-chip-listbox
-              class="chip-list compact-mat-chips"
-              multiple
-              aria-label="Card assignees"
+          <mat-icon aria-hidden="true">sync</mat-icon>
+          <span class="notice-text">Updated while you were editing. Your draft was preserved.</span>
+          <div class="notice-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="reloadLatestFromRemote()"
+              data-testid="drawer-reload-remote-btn"
             >
-              @for (member of board().members; track member.userId) {
-                <mat-chip-option
-                  [selected]="selectedAssigneeIds().includes(member.userId)"
-                  (selectionChange)="setAssigneeSelected(member.userId, $event.selected)"
-                >
-                  <span class="chip-type-content">
-                    <mat-icon class="chip-icon" aria-hidden="true">person</mat-icon>
-                    <span>{{ member.username }}</span>
-                  </span>
-                </mat-chip-option>
-              }
-            </mat-chip-listbox>
-          </section>
-        }
+              Reload latest
+            </button>
+            <button
+              mat-button
+              type="button"
+              class="compact-btn"
+              (click)="dismissRemoteUpdateBanner()"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      }
 
-        @if (showRecurrenceSection()) {
-          <section class="recurrence-section" data-testid="drawer-recurrence-section">
-            <div class="recurrence-header">
-              <span class="section-label">Repeat / Requeue</span>
-              @if (currentColumnStage() === columnStageConstants.Done && canEdit()) {
-                <button
-                  mat-stroked-button
-                  type="button"
-                  class="compact-btn"
-                  [disabled]="busySubAction()"
-                  (click)="requeueNow()"
-                  data-testid="drawer-requeue-now-btn"
-                >
-                  <mat-icon>autorenew</mat-icon>
-                  <span>Requeue Now</span>
-                </button>
-              }
-            </div>
-            <app-recurrence-picker
-              [value]="recurrenceValue()"
-              [anchorDate]="dueDateAnchor()"
-              [compact]="true"
-              [disabled]="!canEdit()"
-              label="Cadence"
-              selectTestId="drawer-recurrence-frequency-select"
-              testIdPrefix="drawer-recurrence"
-              (valueChange)="onRecurrenceChange($event)"
-            />
+      @if (restoredDraft()) {
+        <div
+          class="drawer-notice-banner is-draft"
+          role="status"
+          data-testid="drawer-local-draft-banner"
+        >
+          <mat-icon aria-hidden="true">edit_note</mat-icon>
+          <span class="notice-text">Unsaved local draft found for this card.</span>
+          <div class="notice-actions">
+            <button
+              mat-stroked-button
+              type="button"
+              class="compact-btn"
+              (click)="restoreLocalDraft()"
+              data-testid="drawer-restore-draft-btn"
+            >
+              Restore draft
+            </button>
+            <button
+              mat-button
+              type="button"
+              class="compact-btn"
+              (click)="discardLocalDraft()"
+              data-testid="drawer-discard-draft-btn"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      }
 
-            @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
-              <div class="metadata-grid">
-                <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>Requeue timing</mat-label>
-                  <mat-select
-                    formControlName="recurrenceMode"
-                    data-testid="drawer-recurrence-mode-select"
-                  >
-                    @for (m of recurrenceModeOptions; track m.value) {
-                      <mat-option [value]="m.value">{{ m.label }}</mat-option>
-                    }
-                  </mat-select>
-                </mat-form-field>
+      @if (card().isArchived) {
+        <div class="archive-banner">
+          <mat-icon aria-hidden="true">inventory_2</mat-icon>
+          <span>This card is archived.</span>
+          @if (canEdit()) {
+            <button mat-button type="button" (click)="archiveOrRestore()">Restore</button>
+          }
+        </div>
+      }
 
-                @if (requeueTargetColumns().length > 0) {
-                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                    <mat-label>Requeue to column</mat-label>
-                    <mat-select
-                      formControlName="recurrenceTargetColumnId"
-                      data-testid="drawer-recurrence-target-select"
-                    >
-                      <mat-option [value]="null">First open column (Auto)</mat-option>
-                      @for (col of requeueTargetColumns(); track col.id) {
-                        <mat-option [value]="col.id">{{ col.title }}</mat-option>
-                      }
-                    </mat-select>
-                  </mat-form-field>
-                }
-              </div>
+      @if (card().isFlagged) {
+        <div class="flag-banner" data-testid="drawer-flag-banner">
+          <mat-icon class="flag-banner-icon" aria-hidden="true">flag</mat-icon>
+          <div class="flag-banner-content">
+            <span class="flag-banner-title">Flagged</span>
+            @if (card().flagNote) {
+              <p class="flag-banner-note" data-testid="drawer-flag-note">{{ card().flagNote }}</p>
+            } @else {
+              <p class="flag-banner-note is-muted">This work item is flagged for attention.</p>
             }
-
-            @if (
-              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
-              recurrenceDraftPreviewLabel()
-            ) {
-              <p class="recurrence-status-note" data-testid="drawer-recurrence-preview">
-                Schedule: {{ recurrenceDraftPreviewLabel() }}
-                @if (recurrenceDraftPreviewDetails(); as details) {
-                  · {{ details }}
-                }
-              </p>
-            }
-
-            @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
-              <mat-slide-toggle
-                formControlName="recurrenceRequeueImmediately"
-                data-testid="drawer-recurrence-immediate-toggle"
-              >
-                Create next card immediately on Done
-              </mat-slide-toggle>
-            }
-
-            @if (
-              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
-              features().checklists
-            ) {
-              <mat-checkbox formControlName="recurrenceResetChecklists">
-                Uncheck checklist items when requeued
-              </mat-checkbox>
-            }
-
-            @if (card().nextRequeueAt) {
-              <p class="recurrence-status-note" data-testid="drawer-recurrence-next-run">
-                Next requeue: {{ nextRequeueSummary() }} ({{
-                  card().nextRequeueAt | date: 'medium'
-                }})
-              </p>
-            } @else if (
-              currentColumnStage() === columnStageConstants.Done && card().lastRequeuedAt
-            ) {
-              <p class="recurrence-status-note" data-testid="drawer-recurrence-requeued-note">
-                Already requeued on {{ card().lastRequeuedAt | date: 'medium' }}
-              </p>
-            } @else if (
-              form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
-              form.controls.recurrenceRequeueImmediately.value
-            ) {
-              <p class="recurrence-status-note" data-testid="drawer-recurrence-immediate-note">
-                @if (form.controls.recurrenceMode.value === recurrenceModeConstants.FixedSchedule) {
-                  Moving to Done immediately creates the next copy with its due date set to the next
-                  fixed schedule date.
-                } @else {
-                  Moving to Done immediately creates the next copy with its due date set ahead from
-                  the completion date.
-                }
-              </p>
-            }
-          </section>
-        }
-
-        <section class="description-section" data-testid="description-section">
-          <app-markdown-editor
-            #descEditor
-            formControlName="descriptionMarkdown"
-            label="Description"
-            [minRows]="5"
-            [maxLength]="20000"
-            [mentionCandidates]="mentionCandidates()"
-            [cardRefCandidates]="cardRefCandidates()"
-            [resolvedImageUrls]="resolvedImageUrlMap()"
-            inputTestId="description-input"
-            placeholder="Add notes, checklists, code blocks, or links..."
-            (imagePaste)="onMarkdownImagePaste($event, 'description')"
-            (submitShortcut)="saveCard()"
-          ></app-markdown-editor>
-        </section>
-      </form>
-    } @else {
-      <div class="card-view-container" data-testid="card-view-mode">
-        <div class="card-view-title-header">
-          <h2 class="card-view-title">{{ card().title }}</h2>
+          </div>
           @if (canEdit()) {
             <button
               mat-stroked-button
               type="button"
-              (click)="toggleEditMode()"
-              data-testid="view-mode-edit-btn"
-            >
-              <mat-icon>edit</mat-icon>
-              <span>Edit details</span>
-            </button>
-          }
-        </div>
-
-        @if (
-          features().priority ||
-          card().resolution ||
-          (features().storyPoints && card().storyPoints !== null) ||
-          (features().timeTracking &&
-            card().estimatedMinutes !== null &&
-            card().estimatedMinutes !== undefined) ||
-          (features().dates && card().startDate) ||
-          ((features().dates || features().recurrence) && card().dueDate) ||
-          features().columnAge ||
-          showRecurrenceSection()
-        ) {
-          <div class="card-view-meta-grid">
-            @if (card().resolution; as res) {
-              <div class="view-meta-item" data-testid="view-meta-resolution">
-                <span class="view-meta-label">Resolution</span>
-                <span class="view-meta-value">
-                  <mat-icon aria-hidden="true">task_alt</mat-icon>
-                  <span>{{ res }}</span>
-                </span>
-              </div>
-            }
-            @if (features().priority) {
-              <div class="view-meta-item">
-                <span class="view-meta-label">Priority</span>
-                <span class="view-meta-value" [style.color]="priorityColor(card().priority)">
-                  <mat-icon aria-hidden="true">{{ priorityIcon(card().priority) }}</mat-icon>
-                  <span>{{ priorityLabel(card().priority) }}</span>
-                </span>
-              </div>
-            }
-
-            @if (features().storyPoints && card().storyPoints !== null) {
-              <div class="view-meta-item">
-                <span class="view-meta-label">Story Points</span>
-                <span class="view-meta-value">{{ card().storyPoints }}</span>
-              </div>
-            }
-
-            @if (
-              features().timeTracking &&
-              card().estimatedMinutes !== null &&
-              card().estimatedMinutes !== undefined
-            ) {
-              <div class="view-meta-item" data-testid="view-meta-estimate">
-                <span class="view-meta-label">Estimate</span>
-                <span class="view-meta-value">{{
-                  formatMinutesEstimate(card().estimatedMinutes!)
-                }}</span>
-              </div>
-            }
-
-            @if (features().dates && card().startDate) {
-              <div class="view-meta-item">
-                <span class="view-meta-label">Start Date</span>
-                <span class="view-meta-value">{{ card().startDate | date: 'mediumDate' }}</span>
-              </div>
-            }
-
-            @if ((features().dates || features().recurrence) && card().dueDate) {
-              <div class="view-meta-item" [class.is-overdue]="isOverdue()">
-                <span class="view-meta-label">Due Date</span>
-                <span class="view-meta-value">
-                  <mat-icon aria-hidden="true">event</mat-icon>
-                  <span>{{ card().dueDate | date: 'mediumDate' }}</span>
-                </span>
-              </div>
-            }
-
-            @if (features().columnAge) {
-              <div
-                class="view-meta-item"
-                [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
-                [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
-                [matTooltip]="columnAgeTooltip()"
-                data-testid="view-meta-column-age"
-              >
-                <span class="view-meta-label">In Column</span>
-                <span class="view-meta-value">
-                  <mat-icon aria-hidden="true">hourglass_top</mat-icon>
-                  <span>{{ columnAgeLabel() }}</span>
-                </span>
-              </div>
-            }
-
-            @if (showRecurrenceSection() && recurrenceCadenceSummary()) {
-              <div class="view-meta-item" data-testid="view-meta-recurrence">
-                <span class="view-meta-label">Repeats</span>
-                <span class="view-meta-value">
-                  <mat-icon aria-hidden="true">autorenew</mat-icon>
-                  <span>
-                    {{ recurrenceCadenceSummary() }}
-                    @if (nextRequeueSummary()) {
-                      · {{ nextRequeueSummary() }}
-                    } @else if (viewNextRecurrenceLabel()) {
-                      · {{ card().recurrenceRequeueImmediately ? 'Next due' : 'Next requeue' }}
-                      {{ viewNextRecurrenceLabel() }}
-                    }
-                  </span>
-                </span>
-              </div>
-            }
-          </div>
-        }
-
-        @if (features().labels && assignedLabels().length > 0) {
-          <section class="chip-section">
-            <span class="section-label">Labels</span>
-            <div class="view-pill-list">
-              @for (label of assignedLabels(); track label.id) {
-                <span class="view-label-pill" [style.--pill-color]="label.color">
-                  <span class="chip-dot" [style.background-color]="label.color"></span>
-                  <span>{{ label.name }}</span>
-                </span>
-              }
-            </div>
-          </section>
-        }
-
-        @if (features().assignees && card().assignees.length > 0) {
-          <section class="chip-section">
-            <span class="section-label">Assignees</span>
-            <div class="view-pill-list">
-              @for (assignee of card().assignees; track assignee.userId) {
-                @let c = avatarColors(assignee.username);
-                <span class="view-assignee-pill" [matTooltip]="assignee.username">
-                  <span
-                    class="view-assignee-avatar"
-                    [style.background-color]="c.bg"
-                    [style.color]="c.fg"
-                    aria-hidden="true"
-                  >
-                    <span class="avatar-initials">{{ avatarInitials(assignee.username) }}</span>
-                  </span>
-                  <span>{{ assignee.username }}</span>
-                </span>
-              }
-            </div>
-          </section>
-        }
-
-        <section class="description-section">
-          <span class="section-label">Description</span>
-          @if (card().descriptionMarkdown) {
-            <div class="markdown-preview" [innerHTML]="viewDescriptionHtml()"></div>
-          } @else {
-            <p class="view-empty-text">No description provided.</p>
-          }
-        </section>
-      </div>
-    }
-
-    @if (showChildItemsSection()) {
-      <section class="sub-section" data-testid="drawer-child-items">
-        <div class="sub-section-header">
-          <h3 class="sub-heading">
-            Child Work Items ({{ completedChildrenCount() }}/{{ card().childCards?.length ?? 0 }}
-            done)
-          </h3>
-        </div>
-
-        @if ((card().childCards?.length ?? 0) > 0) {
-          <div class="child-items-list">
-            @for (child of card().childCards ?? []; track child.id) {
-              <button
-                type="button"
-                class="child-item-row"
-                (click)="openLinkedCard.emit(child.cardKey)"
-              >
-                <mat-icon
-                  class="child-type-icon"
-                  [style.color]="child.workItemTypeColor || '#2563eb'"
-                  aria-hidden="true"
-                >
-                  {{ child.workItemTypeIcon || 'check_box' }}
-                </mat-icon>
-                <span class="link-key">{{ child.cardKey }}</span>
-                <span class="child-title">{{ child.title }}</span>
-                <span class="child-status-pill">{{ child.columnTitle }}</span>
-              </button>
-            }
-          </div>
-        } @else {
-          <p class="child-empty">No child work items yet.</p>
-        }
-
-        @if (isEditMode()) {
-          <div class="inline-composer child-composer">
-            @if (workItemTypes().length > 0) {
-              <mat-form-field
-                appearance="outline"
-                class="child-type-field"
-                subscriptSizing="dynamic"
-              >
-                <mat-label>Type</mat-label>
-                <mat-select
-                  [value]="newChildWorkItemTypeId() ?? ''"
-                  (selectionChange)="newChildWorkItemTypeId.set($event.value || null)"
-                  data-testid="drawer-add-child-type-select"
-                >
-                  @for (wit of workItemTypes(); track wit.id) {
-                    <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            }
-            <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
-              <mat-label>Add child work item</mat-label>
-              <input
-                matInput
-                [value]="newChildTitle()"
-                (input)="newChildTitle.set($any($event.target).value)"
-                (keydown.enter)="$event.preventDefault(); addChildWorkItem()"
-                placeholder="e.g. Implement backend handler"
-                data-testid="drawer-add-child-input"
-              />
-            </mat-form-field>
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="!newChildTitle().trim() || busySubAction()"
-              (click)="addChildWorkItem()"
-              data-testid="drawer-add-child-btn"
-            >
-              Add Child
-            </button>
-          </div>
-        }
-      </section>
-    }
-
-    @if (board().customFields.length > 0 && (isEditMode() || customFieldViewItems().length > 0)) {
-      <section class="sub-section" data-testid="card-custom-fields-section">
-        <div class="sub-section-header">
-          <h3 class="sub-heading">Custom Fields</h3>
-          @if (isEditMode()) {
-            <button
-              mat-stroked-button
-              type="button"
+              class="flag-banner-action compact-btn"
               [disabled]="busySubAction()"
-              (click)="saveCustomFields()"
-              data-testid="save-custom-fields-btn"
+              (click)="toggleFlag()"
+              data-testid="drawer-unflag-btn"
             >
-              Save Fields
+              Remove Flag
             </button>
           }
         </div>
+      }
 
-        @if (isEditMode()) {
-          <div class="cf-editor-grid">
-            @for (field of board().customFields; track field.id) {
-              @if (field.fieldType === customFieldTypeConstants.Checkbox) {
-                <div class="cf-checkbox-item">
-                  <mat-checkbox
-                    [checked]="fieldDrafts()[field.id]?.boolValue === true"
-                    (change)="setFieldBool(field.id, $event.checked)"
-                    [attr.data-testid]="'cf-checkbox-' + field.name"
-                  >
-                    {{ field.name }}
-                  </mat-checkbox>
-                </div>
-              } @else if (field.fieldType === customFieldTypeConstants.Dropdown) {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>{{ field.name }}</mat-label>
+      @if (isEditMode()) {
+        <form [formGroup]="form" (ngSubmit)="saveCard()" class="card-details-form">
+          <mat-form-field
+            appearance="outline"
+            subscriptSizing="dynamic"
+            class="compact-mat-field full-width"
+          >
+            <mat-label>Card title</mat-label>
+            <input matInput formControlName="title" maxlength="300" />
+          </mat-form-field>
+
+          @if (
+            (features().workItemTypes && workItemTypes().length > 0) ||
+            (features().hierarchy && availableParentCards().length > 0)
+          ) {
+            <div class="jira-classification-grid">
+              @if (features().workItemTypes && workItemTypes().length > 0) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Work item type</mat-label>
                   <mat-select
-                    [value]="fieldDrafts()[field.id]?.textValue ?? ''"
-                    (selectionChange)="setFieldText(field.id, $event.value)"
-                    [attr.data-testid]="'cf-select-' + field.name"
+                    [value]="selectedWorkItemTypeId() ?? ''"
+                    (selectionChange)="selectedWorkItemTypeId.set($event.value || null)"
+                    data-testid="drawer-work-type-select"
                   >
-                    <mat-option value="">— Unset —</mat-option>
-                    @for (opt of field.options; track opt) {
+                    @for (wit of workItemTypes(); track wit.id) {
+                      <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+
+              @if (features().hierarchy && availableParentCards().length > 0) {
+                <app-searchable-select
+                  class="compact-mat-field"
+                  label="Parent Work Item"
+                  placeholder="None (top-level)"
+                  [options]="parentCardSelectOptions()"
+                  [ngModel]="selectedParentCardId()"
+                  (ngModelChange)="selectedParentCardId.set($event || null)"
+                  [ngModelOptions]="{ standalone: true }"
+                  data-testid="drawer-parent-epic-select"
+                ></app-searchable-select>
+              }
+            </div>
+            @if (needsStatusTransitionForType() && allowedColumns().length > 0) {
+              <p class="workflow-notice">
+                Saving this work type will transition status to
+                <strong>{{ allowedColumns()[0].title }}</strong> to match project workflow rules.
+              </p>
+            }
+          }
+
+          @if (
+            features().priority ||
+            features().storyPoints ||
+            features().dates ||
+            features().recurrence ||
+            showResolutionField()
+          ) {
+            <div class="metadata-grid">
+              @if (showResolutionField()) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Resolution</mat-label>
+                  <mat-select formControlName="resolution" data-testid="drawer-resolution-select">
+                    <mat-option value="">Unresolved</mat-option>
+                    @for (opt of resolutionSelectOptions(); track opt) {
                       <mat-option [value]="opt">{{ opt }}</mat-option>
                     }
                   </mat-select>
                 </mat-form-field>
-              } @else if (field.fieldType === customFieldTypeConstants.Number) {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>{{ field.name }}</mat-label>
+              }
+              @if (features().priority) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Priority</mat-label>
+                  <mat-select formControlName="priority">
+                    @for (opt of priorityOptions; track opt.value) {
+                      <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+
+              @if (features().storyPoints) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Story points</mat-label>
                   <input
                     matInput
                     type="number"
-                    step="any"
-                    [value]="fieldDrafts()[field.id]?.numberValue ?? ''"
-                    (input)="setFieldNumber(field.id, $any($event.target).value)"
-                    [attr.data-testid]="'cf-input-' + field.name"
-                  />
-                </mat-form-field>
-              } @else if (field.fieldType === customFieldTypeConstants.Date) {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>{{ field.name }}</mat-label>
-                  <input
-                    matInput
-                    [matDatepicker]="cfDatePicker"
-                    [value]="fieldDrafts()[field.id]?.dateValue ?? null"
-                    (dateChange)="setFieldDate(field.id, $event.value)"
-                    [attr.data-testid]="'cf-input-' + field.name"
-                  />
-                  <mat-datepicker-toggle matIconSuffix [for]="cfDatePicker"></mat-datepicker-toggle>
-                  <mat-datepicker #cfDatePicker></mat-datepicker>
-                </mat-form-field>
-              } @else {
-                <mat-form-field appearance="outline" subscriptSizing="dynamic">
-                  <mat-label>{{ field.name }}</mat-label>
-                  <input
-                    matInput
-                    [type]="field.fieldType === customFieldTypeConstants.Url ? 'url' : 'text'"
-                    [value]="fieldDrafts()[field.id]?.textValue ?? ''"
-                    (input)="setFieldText(field.id, $any($event.target).value)"
-                    [attr.data-testid]="'cf-input-' + field.name"
+                    min="0"
+                    max="9999"
+                    step="0.5"
+                    formControlName="storyPoints"
                   />
                 </mat-form-field>
               }
-            }
-          </div>
-        } @else {
-          <div class="cf-view-grid">
-            @for (cf of customFieldViewItems(); track cf.id) {
-              <div class="cf-view-item">
-                <span class="view-meta-label">{{ cf.name }}</span>
-                @if (cf.isUrl) {
-                  <a
-                    class="cf-view-link"
-                    [href]="cf.display"
-                    target="_blank"
-                    rel="noopener noreferrer"
+
+              @if (features().timeTracking) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Est. minutes</mat-label>
+                  <input
+                    matInput
+                    type="number"
+                    min="0"
+                    max="100000"
+                    step="15"
+                    formControlName="estimatedMinutes"
+                    data-testid="drawer-estimated-minutes-input"
+                  />
+                </mat-form-field>
+              }
+
+              @if (features().dates) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>Start date</mat-label>
+                  <input
+                    matInput
+                    [matDatepicker]="startDatePicker"
+                    formControlName="startDate"
+                    data-testid="drawer-start-date-input"
+                  />
+                  <mat-datepicker-toggle
+                    matIconSuffix
+                    [for]="startDatePicker"
+                  ></mat-datepicker-toggle>
+                  <mat-datepicker #startDatePicker></mat-datepicker>
+                </mat-form-field>
+              }
+
+              @if (features().dates || features().recurrence) {
+                <mat-form-field
+                  appearance="outline"
+                  subscriptSizing="dynamic"
+                  class="compact-mat-field"
+                >
+                  <mat-label>{{
+                    isFixedScheduleDraft ? 'Due date (first occurrence)' : 'Due date'
+                  }}</mat-label>
+                  <input
+                    matInput
+                    [matDatepicker]="dueDatePicker"
+                    formControlName="dueDate"
+                    data-testid="drawer-due-date-input"
+                  />
+                  <mat-datepicker-toggle
+                    matIconSuffix
+                    [for]="dueDatePicker"
+                  ></mat-datepicker-toggle>
+                  <mat-datepicker #dueDatePicker></mat-datepicker>
+                  @if (isRecurringDraft) {
+                    <mat-hint data-testid="drawer-due-date-hint">
+                      @if (isFixedScheduleDraft) {
+                        {{
+                          form.controls.dueDate.value
+                            ? 'Anchors the fixed schedule.'
+                            : 'Set to anchor the first fixed schedule date.'
+                        }}
+                      } @else {
+                        Next occurrence calculates from when this card is completed.
+                      }
+                    </mat-hint>
+                  }
+                </mat-form-field>
+              }
+            </div>
+          }
+
+          @if (features().coverBanner) {
+            <section class="chip-section">
+              <span class="section-label">Cover banner</span>
+              <div class="swatch-row">
+                @for (color of coverColors; track color) {
+                  <button
+                    type="button"
+                    matRipple
+                    class="color-swatch"
+                    [style.background-color]="color"
+                    [class.selected]="form.controls.coverColor.value === color"
+                    [attr.aria-label]="'Cover color ' + color"
+                    (click)="selectCoverColor(color)"
                   >
-                    {{ cf.display }}
-                  </a>
-                } @else if (cf.isCheckbox) {
-                  <span class="view-meta-value">
-                    <mat-icon
-                      [class.cf-bool-true]="cf.boolValue === true"
-                      [class.icon-filled]="cf.boolValue === true"
-                      aria-hidden="true"
-                    >
-                      {{ cf.boolValue ? 'check_circle' : 'cancel' }}
-                    </mat-icon>
-                    <span>{{ cf.display }}</span>
-                  </span>
-                } @else if (cf.isDate && cf.rawDate) {
-                  <span class="view-meta-value">{{ cf.rawDate | date: 'mediumDate' }}</span>
-                } @else {
-                  <span class="view-meta-value">{{ cf.display }}</span>
+                    @if (form.controls.coverColor.value === color) {
+                      <mat-icon>check</mat-icon>
+                    }
+                  </button>
+                }
+                @if (form.controls.coverColor.value) {
+                  <button mat-button type="button" (click)="form.controls.coverColor.setValue('')">
+                    Clear
+                  </button>
                 }
               </div>
+            </section>
+          }
+
+          @if (features().labels && board().labels.length > 0) {
+            <section class="chip-section">
+              <span class="section-label">Labels</span>
+              <mat-chip-listbox
+                class="chip-list compact-mat-chips"
+                multiple
+                aria-label="Card labels"
+              >
+                @for (label of board().labels; track label.id) {
+                  <mat-chip-option
+                    [selected]="selectedLabelIds().includes(label.id)"
+                    [style.--mdc-chip-elevated-selected-container-color]="
+                      'color-mix(in srgb, ' + label.color + ' 18%, var(--mat-sys-surface))'
+                    "
+                    (selectionChange)="setLabelSelected(label.id, $event.selected)"
+                  >
+                    <span class="chip-type-content">
+                      <span class="chip-dot" [style.background-color]="label.color"></span>
+                      <span>{{ label.name }}</span>
+                    </span>
+                  </mat-chip-option>
+                }
+              </mat-chip-listbox>
+            </section>
+          }
+
+          @if (features().assignees && board().members.length > 0) {
+            <section class="chip-section">
+              <span class="section-label">Assignees</span>
+              <mat-chip-listbox
+                class="chip-list compact-mat-chips"
+                multiple
+                aria-label="Card assignees"
+              >
+                @for (member of board().members; track member.userId) {
+                  <mat-chip-option
+                    [selected]="selectedAssigneeIds().includes(member.userId)"
+                    (selectionChange)="setAssigneeSelected(member.userId, $event.selected)"
+                  >
+                    <span class="chip-type-content">
+                      <mat-icon class="chip-icon" aria-hidden="true">person</mat-icon>
+                      <span>{{ member.username }}</span>
+                    </span>
+                  </mat-chip-option>
+                }
+              </mat-chip-listbox>
+            </section>
+          }
+
+          @if (showRecurrenceSection()) {
+            <section class="recurrence-section" data-testid="drawer-recurrence-section">
+              <div class="recurrence-header">
+                <span class="section-label">Repeat / Requeue</span>
+                @if (currentColumnStage() === columnStageConstants.Done && canEdit()) {
+                  <button
+                    mat-stroked-button
+                    type="button"
+                    class="compact-btn"
+                    [disabled]="busySubAction()"
+                    (click)="requeueNow()"
+                    data-testid="drawer-requeue-now-btn"
+                  >
+                    <mat-icon>autorenew</mat-icon>
+                    <span>Requeue Now</span>
+                  </button>
+                }
+              </div>
+              <app-recurrence-picker
+                [value]="recurrenceValue()"
+                [anchorDate]="dueDateAnchor()"
+                [compact]="true"
+                [disabled]="!canEdit()"
+                label="Cadence"
+                selectTestId="drawer-recurrence-frequency-select"
+                testIdPrefix="drawer-recurrence"
+                (valueChange)="onRecurrenceChange($event)"
+              />
+
+              @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
+                <div class="metadata-grid">
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>Requeue timing</mat-label>
+                    <mat-select
+                      formControlName="recurrenceMode"
+                      data-testid="drawer-recurrence-mode-select"
+                    >
+                      @for (m of recurrenceModeOptions; track m.value) {
+                        <mat-option [value]="m.value">{{ m.label }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+
+                  @if (requeueTargetColumns().length > 0) {
+                    <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                      <mat-label>Requeue to column</mat-label>
+                      <mat-select
+                        formControlName="recurrenceTargetColumnId"
+                        data-testid="drawer-recurrence-target-select"
+                      >
+                        <mat-option [value]="null">First open column (Auto)</mat-option>
+                        @for (col of requeueTargetColumns(); track col.id) {
+                          <mat-option [value]="col.id">{{ col.title }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                </div>
+              }
+
+              @if (
+                form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+                recurrenceDraftPreviewLabel()
+              ) {
+                <p class="recurrence-status-note" data-testid="drawer-recurrence-preview">
+                  Schedule: {{ recurrenceDraftPreviewLabel() }}
+                  @if (recurrenceDraftPreviewDetails(); as details) {
+                    · {{ details }}
+                  }
+                </p>
+              }
+
+              @if (form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None) {
+                <mat-slide-toggle
+                  formControlName="recurrenceRequeueImmediately"
+                  data-testid="drawer-recurrence-immediate-toggle"
+                >
+                  Create next card immediately on Done
+                </mat-slide-toggle>
+              }
+
+              @if (
+                form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+                features().checklists
+              ) {
+                <mat-checkbox formControlName="recurrenceResetChecklists">
+                  Uncheck checklist items when requeued
+                </mat-checkbox>
+              }
+
+              @if (card().nextRequeueAt) {
+                <p class="recurrence-status-note" data-testid="drawer-recurrence-next-run">
+                  Next requeue: {{ nextRequeueSummary() }} ({{
+                    card().nextRequeueAt | date: 'medium'
+                  }})
+                </p>
+              } @else if (
+                currentColumnStage() === columnStageConstants.Done && card().lastRequeuedAt
+              ) {
+                <p class="recurrence-status-note" data-testid="drawer-recurrence-requeued-note">
+                  Already requeued on {{ card().lastRequeuedAt | date: 'medium' }}
+                </p>
+              } @else if (
+                form.controls.recurrenceFrequency.value !== recurrenceFreqConstants.None &&
+                form.controls.recurrenceRequeueImmediately.value
+              ) {
+                <p class="recurrence-status-note" data-testid="drawer-recurrence-immediate-note">
+                  @if (
+                    form.controls.recurrenceMode.value === recurrenceModeConstants.FixedSchedule
+                  ) {
+                    Moving to Done immediately creates the next copy with its due date set to the
+                    next fixed schedule date.
+                  } @else {
+                    Moving to Done immediately creates the next copy with its due date set ahead
+                    from the completion date.
+                  }
+                </p>
+              }
+            </section>
+          }
+
+          <section class="description-section" data-testid="description-section">
+            <app-markdown-editor
+              #descEditor
+              formControlName="descriptionMarkdown"
+              label="Description"
+              [minRows]="5"
+              [maxLength]="20000"
+              [mentionCandidates]="mentionCandidates()"
+              [cardRefCandidates]="cardRefCandidates()"
+              [resolvedImageUrls]="resolvedImageUrlMap()"
+              inputTestId="description-input"
+              placeholder="Add notes, checklists, code blocks, or links..."
+              (imagePaste)="onMarkdownImagePaste($event, 'description')"
+              (submitShortcut)="saveCard()"
+            ></app-markdown-editor>
+          </section>
+        </form>
+      } @else {
+        <div class="card-view-container" data-testid="card-view-mode">
+          <div class="card-view-title-header">
+            <h2 class="card-view-title">{{ card().title }}</h2>
+            @if (canEdit()) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="toggleEditMode()"
+                data-testid="view-mode-edit-btn"
+              >
+                <mat-icon>edit</mat-icon>
+                <span>Edit details</span>
+              </button>
             }
           </div>
-        }
-      </section>
-    }
 
-    @if (features().timeTracking && (canEdit() || card().timeEntries.length > 0)) {
-      <section class="sub-section" data-testid="time-tracking-section">
-        <div class="sub-section-header">
-          <h3 class="sub-heading">
-            Time Tracking
-            <span class="time-total-chip" data-testid="card-total-tracked">
-              Total: {{ totalTrackedFormatted() }}
-            </span>
-          </h3>
-          @if (canEdit()) {
-            <button
-              mat-flat-button
-              [color]="runningEntry() ? 'warn' : 'primary'"
-              type="button"
-              [disabled]="busySubAction()"
-              (click)="toggleCardTimer()"
-              data-testid="card-timer-toggle-btn"
-            >
-              <mat-icon>{{ runningEntry() ? 'stop' : 'play_arrow' }}</mat-icon>
-              <span>
-                @if (runningEntry()) {
-                  Stop ({{ runningElapsedFormatted() }})
-                } @else {
-                  Start Timer
-                }
-              </span>
-            </button>
-          }
-        </div>
+          @if (
+            features().priority ||
+            card().resolution ||
+            (features().storyPoints && card().storyPoints !== null) ||
+            (features().timeTracking &&
+              card().estimatedMinutes !== null &&
+              card().estimatedMinutes !== undefined) ||
+            (features().dates && card().startDate) ||
+            ((features().dates || features().recurrence) && card().dueDate) ||
+            features().columnAge ||
+            showRecurrenceSection()
+          ) {
+            <div class="card-view-meta-grid">
+              @if (card().resolution; as res) {
+                <div class="view-meta-item" data-testid="view-meta-resolution">
+                  <span class="view-meta-label">Resolution</span>
+                  <span class="view-meta-value">
+                    <mat-icon aria-hidden="true">task_alt</mat-icon>
+                    <span>{{ res }}</span>
+                  </span>
+                </div>
+              }
+              @if (features().priority) {
+                <div class="view-meta-item">
+                  <span class="view-meta-label">Priority</span>
+                  <span class="view-meta-value" [style.color]="priorityColor(card().priority)">
+                    <mat-icon aria-hidden="true">{{ priorityIcon(card().priority) }}</mat-icon>
+                    <span>{{ priorityLabel(card().priority) }}</span>
+                  </span>
+                </div>
+              }
 
-        @if (estimateBurnPercent(); as pct) {
-          <div
-            class="time-estimate-progress"
-            [class.is-overrun]="pct > 100"
-            data-testid="time-estimate-progress"
-          >
-            <div class="time-estimate-labels">
-              <span
-                >{{ totalTrackedFormatted() }} /
-                {{ formatMinutesEstimate(card().estimatedMinutes!) }} estimated</span
-              >
-              <strong>{{ pct }}%</strong>
-            </div>
-            <mat-progress-bar
-              mode="determinate"
-              [value]="pct > 100 ? 100 : pct"
-              [color]="pct > 100 ? 'warn' : 'primary'"
-            ></mat-progress-bar>
-          </div>
-        }
+              @if (features().storyPoints && card().storyPoints !== null) {
+                <div class="view-meta-item">
+                  <span class="view-meta-label">Story Points</span>
+                  <span class="view-meta-value">{{ card().storyPoints }}</span>
+                </div>
+              }
 
-        @if (isEditMode()) {
-          <div class="manual-time-row">
-            <mat-form-field appearance="outline" class="mins-field" subscriptSizing="dynamic">
-              <mat-label>Minutes</mat-label>
-              <input
-                matInput
-                type="number"
-                min="1"
-                [value]="manualMinutesDraft()"
-                (input)="manualMinutesDraft.set($any($event.target).value)"
-                placeholder="30"
-                data-testid="manual-time-minutes-input"
-              />
-            </mat-form-field>
-            <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
-              <mat-label>Work note (optional)</mat-label>
-              <input
-                matInput
-                [value]="manualNoteDraft()"
-                (input)="manualNoteDraft.set($any($event.target).value)"
-                placeholder="e.g. Pair debugging"
-                data-testid="manual-time-note-input"
-              />
-            </mat-form-field>
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="!manualMinutesDraft().trim() || busySubAction()"
-              (click)="logManualTime()"
-              data-testid="manual-time-submit-btn"
-            >
-              Log Time
-            </button>
-          </div>
-        }
+              @if (
+                features().timeTracking &&
+                card().estimatedMinutes !== null &&
+                card().estimatedMinutes !== undefined
+              ) {
+                <div class="view-meta-item" data-testid="view-meta-estimate">
+                  <span class="view-meta-label">Estimate</span>
+                  <span class="view-meta-value">{{
+                    formatMinutesEstimate(card().estimatedMinutes!)
+                  }}</span>
+                </div>
+              }
 
-        @if (card().timeEntries.length > 0) {
-          <div class="time-entry-list">
-            @for (entry of card().timeEntries; track entry.id) {
-              <div class="time-entry-row" data-testid="time-entry-row">
-                @if (editingTimeEntryId() === entry.id && isEditMode()) {
-                  <div class="time-entry-edit-row" data-testid="time-entry-edit-form">
-                    <mat-form-field
-                      appearance="outline"
-                      class="mins-field"
-                      subscriptSizing="dynamic"
-                    >
-                      <mat-label>Mins</mat-label>
-                      <input
-                        matInput
-                        type="number"
-                        min="1"
-                        [value]="editTimeEntryMinutes()"
-                        (input)="editTimeEntryMinutes.set($any($event.target).value)"
-                        data-testid="time-entry-edit-minutes"
-                      />
-                    </mat-form-field>
-                    <mat-form-field
-                      appearance="outline"
-                      class="grow-field"
-                      subscriptSizing="dynamic"
-                    >
-                      <mat-label>Note</mat-label>
-                      <input
-                        matInput
-                        [value]="editTimeEntryNote()"
-                        (input)="editTimeEntryNote.set($any($event.target).value)"
-                        data-testid="time-entry-edit-note"
-                      />
-                    </mat-form-field>
-                    <button
-                      mat-flat-button
-                      color="primary"
-                      type="button"
-                      [disabled]="busySubAction() || !editTimeEntryMinutes().trim()"
-                      (click)="saveEditTimeEntry(entry)"
-                      data-testid="time-entry-edit-save-btn"
-                    >
-                      Save
-                    </button>
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="busySubAction()"
-                      (click)="cancelEditTimeEntry()"
-                      data-testid="time-entry-edit-cancel-btn"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                } @else {
-                  <div class="time-entry-main">
-                    <strong>{{ entry.username }}</strong>
-                    <span class="time-entry-duration">
-                      @if (!entry.endedAt) {
-                        Running
-                      } @else {
-                        {{ formatDuration(entry.durationSeconds) }}
+              @if (features().dates && card().startDate) {
+                <div class="view-meta-item">
+                  <span class="view-meta-label">Start Date</span>
+                  <span class="view-meta-value">{{ card().startDate | date: 'mediumDate' }}</span>
+                </div>
+              }
+
+              @if ((features().dates || features().recurrence) && card().dueDate) {
+                <div class="view-meta-item" [class.is-overdue]="isOverdue()">
+                  <span class="view-meta-label">Due Date</span>
+                  <span class="view-meta-value">
+                    <mat-icon aria-hidden="true">event</mat-icon>
+                    <span>{{ card().dueDate | date: 'mediumDate' }}</span>
+                  </span>
+                </div>
+              }
+
+              @if (features().columnAge) {
+                <div
+                  class="view-meta-item"
+                  [class.is-aging-warn]="columnAgeSeverity() === 'warn'"
+                  [class.is-aging-stale]="columnAgeSeverity() === 'stale'"
+                  [matTooltip]="columnAgeTooltip()"
+                  data-testid="view-meta-column-age"
+                >
+                  <span class="view-meta-label">In Column</span>
+                  <span class="view-meta-value">
+                    <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+                    <span>{{ columnAgeLabel() }}</span>
+                  </span>
+                </div>
+              }
+
+              @if (showRecurrenceSection() && recurrenceCadenceSummary()) {
+                <div class="view-meta-item" data-testid="view-meta-recurrence">
+                  <span class="view-meta-label">Repeats</span>
+                  <span class="view-meta-value">
+                    <mat-icon aria-hidden="true">autorenew</mat-icon>
+                    <span>
+                      {{ recurrenceCadenceSummary() }}
+                      @if (nextRequeueSummary()) {
+                        · {{ nextRequeueSummary() }}
+                      } @else if (viewNextRecurrenceLabel()) {
+                        · {{ card().recurrenceRequeueImmediately ? 'Next due' : 'Next requeue' }}
+                        {{ viewNextRecurrenceLabel() }}
                       }
                     </span>
-                    @if (entry.isManual) {
-                      <span class="manual-tag">Manual</span>
-                    }
-                    @if (entry.note) {
-                      <span class="time-entry-note">— {{ entry.note }}</span>
-                    }
-                  </div>
-                  @if (isEditMode() && canDeleteTimeEntry(entry)) {
-                    <div class="time-entry-actions">
-                      @if (entry.endedAt) {
-                        <button
-                          mat-icon-button
-                          type="button"
-                          [disabled]="busySubAction()"
-                          (click)="startEditTimeEntry(entry)"
-                          aria-label="Edit time entry"
-                          data-testid="time-entry-edit-btn"
-                        >
-                          <mat-icon>edit</mat-icon>
-                        </button>
-                      }
-                      <button
-                        mat-icon-button
-                        type="button"
-                        [disabled]="busySubAction()"
-                        (click)="deleteTimeEntry(entry.id)"
-                        aria-label="Delete time entry"
-                      >
-                        <mat-icon>delete</mat-icon>
-                      </button>
-                    </div>
-                  }
-                }
-              </div>
-            }
-          </div>
-        }
-      </section>
-    }
-
-    @if (features().attachments && (isEditMode() || card().attachments.length > 0)) {
-      <section class="sub-section" data-testid="attachments-section">
-        <div class="sub-section-header">
-          <h3 class="sub-heading">Attachments ({{ card().attachments.length }})</h3>
-          @if (isEditMode()) {
-            <input
-              #fileInput
-              type="file"
-              multiple
-              class="sr-file-input"
-              (change)="onAttachmentFilesSelected($event)"
-              data-testid="attachment-file-input"
-            />
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="busySubAction()"
-              (click)="fileInput.click()"
-              data-testid="upload-attachment-btn"
-            >
-              <mat-icon>upload_file</mat-icon>
-              <span>Upload File</span>
-            </button>
+                  </span>
+                </div>
+              }
+            </div>
           }
+
+          @if (features().labels && assignedLabels().length > 0) {
+            <section class="chip-section">
+              <span class="section-label">Labels</span>
+              <mat-chip-set class="compact-mat-chips view-pill-list" aria-label="Labels">
+                @for (label of assignedLabels(); track label.id) {
+                  <mat-chip class="view-label-pill" [style.--pill-color]="label.color">
+                    <span class="chip-dot" [style.background-color]="label.color"></span>
+                    <span>{{ label.name }}</span>
+                  </mat-chip>
+                }
+              </mat-chip-set>
+            </section>
+          }
+
+          @if (features().assignees && card().assignees.length > 0) {
+            <section class="chip-section">
+              <span class="section-label">Assignees</span>
+              <mat-chip-set class="compact-mat-chips view-pill-list" aria-label="Assignees">
+                @for (assignee of card().assignees; track assignee.userId) {
+                  @let c = avatarColors(assignee.username);
+                  <mat-chip class="view-assignee-pill" [matTooltip]="assignee.username">
+                    <span
+                      class="view-assignee-avatar"
+                      [style.background-color]="c.bg"
+                      [style.color]="c.fg"
+                      aria-hidden="true"
+                    >
+                      <span class="avatar-initials">{{ avatarInitials(assignee.username) }}</span>
+                    </span>
+                    <span>{{ assignee.username }}</span>
+                  </mat-chip>
+                }
+              </mat-chip-set>
+            </section>
+          }
+
+          <section class="description-section">
+            <span class="section-label">Description</span>
+            @if (card().descriptionMarkdown) {
+              <div class="markdown-preview" [innerHTML]="viewDescriptionHtml()"></div>
+            } @else {
+              <p class="view-empty-text">No description provided.</p>
+            }
+          </section>
         </div>
+      }
 
-        @if (isEditMode()) {
-          <div
-            class="attachment-dropzone"
-            [class.drag-over]="dragOverAttachments()"
-            (dragover)="onAttachmentDragOver($event)"
-            (dragleave)="onAttachmentDragLeave()"
-            (drop)="onAttachmentDrop($event)"
-          >
-            <mat-icon aria-hidden="true">cloud_upload</mat-icon>
-            <span>Drag and drop files here, click Upload File, or paste an image (Ctrl+V).</span>
+      @if (showChildItemsSection()) {
+        <section class="sub-section" data-testid="drawer-child-items">
+          <div class="sub-section-header">
+            <h3 class="sub-heading">
+              Child Work Items ({{ completedChildrenCount() }}/{{ card().childCards?.length ?? 0 }}
+              done)
+            </h3>
           </div>
-        }
 
-        @if (card().attachments.length > 0) {
-          <div class="attachment-list">
-            @for (att of card().attachments; track att.id) {
-              <div class="attachment-card" data-testid="attachment-item">
-                <div class="attachment-preview">
-                  @if (att.isImage && attachmentThumbUrls()[att.id]) {
-                    <button
-                      type="button"
-                      class="attachment-thumb-btn"
-                      (click)="openAttachmentLightbox(att)"
-                      [attr.aria-label]="'Preview ' + att.originalFileName"
-                      data-testid="attachment-preview-btn"
-                    >
-                      <img
-                        class="attachment-thumb"
-                        [src]="attachmentThumbUrls()[att.id]"
-                        [alt]="att.originalFileName"
-                      />
-                    </button>
-                  } @else {
-                    <mat-icon aria-hidden="true">
-                      {{ att.isImage ? 'image' : 'insert_drive_file' }}
-                    </mat-icon>
-                  }
-                </div>
-
-                <div class="attachment-meta">
-                  <span class="attachment-name">{{ att.originalFileName }}</span>
-                  <span class="attachment-sub">
-                    {{ formatBytes(att.byteSize) }} · {{ att.uploadedByUsername }}
-                    @if (att.isCover) {
-                      · <strong>Cover</strong>
-                    }
-                  </span>
-                </div>
-
-                <div class="attachment-actions">
-                  <button
-                    mat-icon-button
-                    type="button"
-                    (click)="downloadAttachment(att)"
-                    aria-label="Download attachment"
-                    matTooltip="Download"
-                  >
-                    <mat-icon>download</mat-icon>
-                  </button>
-                  @if (isEditMode() && att.isImage) {
-                    <button
-                      mat-stroked-button
-                      type="button"
-                      [disabled]="busySubAction()"
-                      (click)="toggleCoverAttachment(att)"
-                      data-testid="set-cover-btn"
-                    >
-                      {{ att.isCover ? 'Remove Cover' : 'Set Cover' }}
-                    </button>
-                  }
-                  @if (isEditMode()) {
-                    <button
-                      mat-icon-button
-                      type="button"
-                      [disabled]="busySubAction()"
-                      (click)="deleteAttachment(att)"
-                      aria-label="Delete attachment"
-                      data-testid="delete-attachment-btn"
-                    >
-                      <mat-icon>delete</mat-icon>
-                    </button>
-                  }
-                </div>
-              </div>
-            }
-          </div>
-        }
-      </section>
-    }
-
-    @if (features().links && (isEditMode() || card().links.length > 0)) {
-      <section class="sub-section" data-testid="links-section">
-        <h3 class="sub-heading">Links &amp; Dependencies ({{ card().links.length }})</h3>
-
-        @if (isEditMode() && (availableLinkTargets().length > 0 || canLinkCrossBoard())) {
-          <div class="link-composer">
-            <mat-form-field appearance="outline" class="link-dir-field" subscriptSizing="dynamic">
-              <mat-label>Relationship</mat-label>
-              <mat-select
-                [value]="newLinkDirection()"
-                (selectionChange)="newLinkDirection.set($event.value)"
-                data-testid="link-direction-select"
-              >
-                @for (opt of linkDirectionOptions; track opt.value) {
-                  <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
-
-            <app-searchable-select
-              class="link-target-field"
-              label="Target card"
-              placeholder="Search card key or title..."
-              [initialOptions]="linkTargetSelectOptions()"
-              [options]="linkTargetSelectOptions()"
-              [searchFn]="searchLinkTargetsFn"
-              [ngModel]="newLinkTargetId()"
-              (ngModelChange)="newLinkTargetId.set($event || '')"
-              data-testid="link-target-select"
-            ></app-searchable-select>
-
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="!newLinkTargetId() || busySubAction()"
-              (click)="createLink()"
-              data-testid="add-link-btn"
-            >
-              Link
-            </button>
-          </div>
-        }
-
-        @if (card().links.length > 0) {
-          <div class="link-list">
-            @for (link of card().links; track link.id) {
-              <div class="link-row" data-testid="card-link-row">
-                <span class="link-dir-badge">{{ linkDirectionLabel(link.direction) }}</span>
-                @if (link.isRestricted) {
-                  <span class="link-restricted-pill" data-testid="restricted-link-badge">
-                    <mat-icon aria-hidden="true">lock</mat-icon>
-                    <span>RESTRICTED · {{ link.otherBoardTitle || 'Private project' }}</span>
-                  </span>
-                } @else {
-                  <button type="button" class="link-card-btn" (click)="onLinkCardClicked(link)">
-                    <span class="link-key">{{ link.otherCardKey }}</span>
-                    <span>{{ link.otherCardTitle }}</span>
-                    @if (link.otherBoardTitle) {
-                      <span class="link-board-badge" data-testid="cross-board-link-badge">
-                        {{ link.otherBoardTitle }}
-                      </span>
-                    }
-                  </button>
-                }
-                @if (isEditMode()) {
-                  <button
-                    mat-icon-button
-                    type="button"
-                    [disabled]="busySubAction()"
-                    (click)="deleteLink(link.id)"
-                    aria-label="Remove card link"
-                    data-testid="delete-link-btn"
-                  >
-                    <mat-icon>close</mat-icon>
-                  </button>
-                }
-              </div>
-            }
-          </div>
-        }
-      </section>
-    }
-
-    @if (features().checklists && (isEditMode() || card().checklists.length > 0)) {
-      <section class="sub-section">
-        <h3 class="sub-heading">Checklists</h3>
-
-        @if (isEditMode()) {
-          <div class="inline-composer">
-            <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
-              <mat-label>New checklist title</mat-label>
-              <input
-                matInput
-                [value]="newChecklistTitle()"
-                (input)="newChecklistTitle.set($any($event.target).value)"
-                (keydown.enter)="$event.preventDefault(); addChecklist()"
-                data-testid="add-checklist-input"
-              />
-            </mat-form-field>
-            <button
-              mat-stroked-button
-              type="button"
-              [disabled]="!newChecklistTitle().trim() || busySubAction()"
-              (click)="addChecklist()"
-              data-testid="add-checklist-btn"
-            >
-              Add
-            </button>
-          </div>
-        }
-
-        @for (checklist of card().checklists; track checklist.id) {
-          <div class="checklist-box">
-            <div class="checklist-header">
-              <span class="checklist-title">
-                {{ checklist.title }}
-                ({{ checklistCompletedCount(checklist) }}/{{ checklist.items.length }})
-              </span>
-              @if (isEditMode()) {
+          @if ((card().childCards?.length ?? 0) > 0) {
+            <div class="child-items-list">
+              @for (child of card().childCards ?? []; track child.id) {
                 <button
-                  mat-icon-button
                   type="button"
-                  (click)="deleteChecklist(checklist)"
-                  [attr.aria-label]="'Delete checklist ' + checklist.title"
+                  class="child-item-row"
+                  (click)="openLinkedCard.emit(child.cardKey)"
                 >
-                  <mat-icon>delete</mat-icon>
+                  <mat-icon
+                    class="child-type-icon"
+                    [style.color]="child.workItemTypeColor || '#2563eb'"
+                    aria-hidden="true"
+                  >
+                    {{ child.workItemTypeIcon || 'check_box' }}
+                  </mat-icon>
+                  <span class="link-key">{{ child.cardKey }}</span>
+                  <span class="child-title">{{ child.title }}</span>
+                  <span class="child-status-pill">{{ child.columnTitle }}</span>
                 </button>
               }
             </div>
+          } @else {
+            <p class="child-empty">No child work items yet.</p>
+          }
 
-            <mat-progress-bar
-              mode="determinate"
-              [value]="checklistProgress(checklist)"
-            ></mat-progress-bar>
+          @if (isEditMode()) {
+            <div class="inline-composer child-composer">
+              @if (workItemTypes().length > 0) {
+                <mat-form-field
+                  appearance="outline"
+                  class="child-type-field"
+                  subscriptSizing="dynamic"
+                >
+                  <mat-label>Type</mat-label>
+                  <mat-select
+                    [value]="newChildWorkItemTypeId() ?? ''"
+                    (selectionChange)="newChildWorkItemTypeId.set($event.value || null)"
+                    data-testid="drawer-add-child-type-select"
+                  >
+                    @for (wit of workItemTypes(); track wit.id) {
+                      <mat-option [value]="wit.id">{{ wit.name }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+              <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                <mat-label>Add child work item</mat-label>
+                <input
+                  matInput
+                  [value]="newChildTitle()"
+                  (input)="newChildTitle.set($any($event.target).value)"
+                  (keydown.enter)="$event.preventDefault(); addChildWorkItem()"
+                  placeholder="e.g. Implement backend handler"
+                  data-testid="drawer-add-child-input"
+                />
+              </mat-form-field>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="!newChildTitle().trim() || busySubAction()"
+                (click)="addChildWorkItem()"
+                data-testid="drawer-add-child-btn"
+              >
+                Add Child
+              </button>
+            </div>
+          }
+        </section>
+      }
 
-            <div class="checklist-items">
-              @for (item of checklist.items; track item.id) {
-                <div class="checklist-item-row" data-testid="checklist-item-row">
-                  @if (isEditMode() && editingChecklistItemId() === item.id) {
-                    <div class="checklist-item-edit-row" data-testid="checklist-item-edit-form">
+      @if (board().customFields.length > 0 && (isEditMode() || customFieldViewItems().length > 0)) {
+        <section class="sub-section" data-testid="card-custom-fields-section">
+          <div class="sub-section-header">
+            <h3 class="sub-heading">Custom Fields</h3>
+            @if (isEditMode()) {
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busySubAction()"
+                (click)="saveCustomFields()"
+                data-testid="save-custom-fields-btn"
+              >
+                Save Fields
+              </button>
+            }
+          </div>
+
+          @if (isEditMode()) {
+            <div class="cf-editor-grid">
+              @for (field of board().customFields; track field.id) {
+                @if (field.fieldType === customFieldTypeConstants.Checkbox) {
+                  <div class="cf-checkbox-item">
+                    <mat-checkbox
+                      [checked]="fieldDrafts()[field.id]?.boolValue === true"
+                      (change)="setFieldBool(field.id, $event.checked)"
+                      [attr.data-testid]="'cf-checkbox-' + field.name"
+                    >
+                      {{ field.name }}
+                    </mat-checkbox>
+                  </div>
+                } @else if (field.fieldType === customFieldTypeConstants.Dropdown) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ field.name }}</mat-label>
+                    <mat-select
+                      [value]="fieldDrafts()[field.id]?.textValue ?? ''"
+                      (selectionChange)="setFieldText(field.id, $event.value)"
+                      [attr.data-testid]="'cf-select-' + field.name"
+                    >
+                      <mat-option value="">— Unset —</mat-option>
+                      @for (opt of field.options; track opt) {
+                        <mat-option [value]="opt">{{ opt }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                } @else if (field.fieldType === customFieldTypeConstants.Number) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ field.name }}</mat-label>
+                    <input
+                      matInput
+                      type="number"
+                      step="any"
+                      [value]="fieldDrafts()[field.id]?.numberValue ?? ''"
+                      (input)="setFieldNumber(field.id, $any($event.target).value)"
+                      [attr.data-testid]="'cf-input-' + field.name"
+                    />
+                  </mat-form-field>
+                } @else if (field.fieldType === customFieldTypeConstants.Date) {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ field.name }}</mat-label>
+                    <input
+                      matInput
+                      [matDatepicker]="cfDatePicker"
+                      [value]="fieldDrafts()[field.id]?.dateValue ?? null"
+                      (dateChange)="setFieldDate(field.id, $event.value)"
+                      [attr.data-testid]="'cf-input-' + field.name"
+                    />
+                    <mat-datepicker-toggle
+                      matIconSuffix
+                      [for]="cfDatePicker"
+                    ></mat-datepicker-toggle>
+                    <mat-datepicker #cfDatePicker></mat-datepicker>
+                  </mat-form-field>
+                } @else {
+                  <mat-form-field appearance="outline" subscriptSizing="dynamic">
+                    <mat-label>{{ field.name }}</mat-label>
+                    <input
+                      matInput
+                      [type]="field.fieldType === customFieldTypeConstants.Url ? 'url' : 'text'"
+                      [value]="fieldDrafts()[field.id]?.textValue ?? ''"
+                      (input)="setFieldText(field.id, $any($event.target).value)"
+                      [attr.data-testid]="'cf-input-' + field.name"
+                    />
+                  </mat-form-field>
+                }
+              }
+            </div>
+          } @else {
+            <div class="cf-view-grid">
+              @for (cf of customFieldViewItems(); track cf.id) {
+                <div class="cf-view-item">
+                  <span class="view-meta-label">{{ cf.name }}</span>
+                  @if (cf.isUrl) {
+                    <a
+                      class="cf-view-link"
+                      [href]="cf.display"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ cf.display }}
+                    </a>
+                  } @else if (cf.isCheckbox) {
+                    <span class="view-meta-value">
+                      <mat-icon
+                        [class.cf-bool-true]="cf.boolValue === true"
+                        [class.icon-filled]="cf.boolValue === true"
+                        aria-hidden="true"
+                      >
+                        {{ cf.boolValue ? 'check_circle' : 'cancel' }}
+                      </mat-icon>
+                      <span>{{ cf.display }}</span>
+                    </span>
+                  } @else if (cf.isDate && cf.rawDate) {
+                    <span class="view-meta-value">{{ cf.rawDate | date: 'mediumDate' }}</span>
+                  } @else {
+                    <span class="view-meta-value">{{ cf.display }}</span>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().timeTracking && (canEdit() || card().timeEntries.length > 0)) {
+        <section class="sub-section" data-testid="time-tracking-section">
+          <div class="sub-section-header">
+            <h3 class="sub-heading">
+              Time Tracking
+              <span class="time-total-chip" data-testid="card-total-tracked">
+                Total: {{ totalTrackedFormatted() }}
+              </span>
+            </h3>
+            @if (canEdit()) {
+              <button
+                mat-flat-button
+                [color]="runningEntry() ? 'warn' : 'primary'"
+                type="button"
+                [disabled]="busySubAction()"
+                (click)="toggleCardTimer()"
+                data-testid="card-timer-toggle-btn"
+              >
+                <mat-icon>{{ runningEntry() ? 'stop' : 'play_arrow' }}</mat-icon>
+                <span>
+                  @if (runningEntry()) {
+                    Stop ({{ runningElapsedFormatted() }})
+                  } @else {
+                    Start Timer
+                  }
+                </span>
+              </button>
+            }
+          </div>
+
+          @if (estimateBurnPercent(); as pct) {
+            <div
+              class="time-estimate-progress"
+              [class.is-overrun]="pct > 100"
+              data-testid="time-estimate-progress"
+            >
+              <div class="time-estimate-labels">
+                <span
+                  >{{ totalTrackedFormatted() }} /
+                  {{ formatMinutesEstimate(card().estimatedMinutes!) }} estimated</span
+                >
+                <strong>{{ pct }}%</strong>
+              </div>
+              <mat-progress-bar
+                mode="determinate"
+                [value]="pct > 100 ? 100 : pct"
+                [color]="pct > 100 ? 'warn' : 'primary'"
+              ></mat-progress-bar>
+            </div>
+          }
+
+          @if (isEditMode()) {
+            <div class="manual-time-row">
+              <mat-form-field appearance="outline" class="mins-field" subscriptSizing="dynamic">
+                <mat-label>Minutes</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="1"
+                  [value]="manualMinutesDraft()"
+                  (input)="manualMinutesDraft.set($any($event.target).value)"
+                  placeholder="30"
+                  data-testid="manual-time-minutes-input"
+                />
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                <mat-label>Work note (optional)</mat-label>
+                <input
+                  matInput
+                  [value]="manualNoteDraft()"
+                  (input)="manualNoteDraft.set($any($event.target).value)"
+                  placeholder="e.g. Pair debugging"
+                  data-testid="manual-time-note-input"
+                />
+              </mat-form-field>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="!manualMinutesDraft().trim() || busySubAction()"
+                (click)="logManualTime()"
+                data-testid="manual-time-submit-btn"
+              >
+                Log Time
+              </button>
+            </div>
+          }
+
+          @if (card().timeEntries.length > 0) {
+            <div class="time-entry-list">
+              @for (entry of card().timeEntries; track entry.id) {
+                <div class="time-entry-row" data-testid="time-entry-row">
+                  @if (editingTimeEntryId() === entry.id && isEditMode()) {
+                    <div class="time-entry-edit-row" data-testid="time-entry-edit-form">
+                      <mat-form-field
+                        appearance="outline"
+                        class="mins-field"
+                        subscriptSizing="dynamic"
+                      >
+                        <mat-label>Mins</mat-label>
+                        <input
+                          matInput
+                          type="number"
+                          min="1"
+                          [value]="editTimeEntryMinutes()"
+                          (input)="editTimeEntryMinutes.set($any($event.target).value)"
+                          data-testid="time-entry-edit-minutes"
+                        />
+                      </mat-form-field>
                       <mat-form-field
                         appearance="outline"
                         class="grow-field"
                         subscriptSizing="dynamic"
                       >
-                        <mat-label>Item title</mat-label>
+                        <mat-label>Note</mat-label>
                         <input
                           matInput
-                          [value]="editingChecklistItemTitle()"
-                          (input)="editingChecklistItemTitle.set($any($event.target).value)"
-                          (keydown.enter)="
-                            $event.preventDefault(); saveEditChecklistItem(checklist.id, item)
-                          "
-                          data-testid="checklist-item-title-input"
+                          [value]="editTimeEntryNote()"
+                          (input)="editTimeEntryNote.set($any($event.target).value)"
+                          data-testid="time-entry-edit-note"
                         />
                       </mat-form-field>
-                      @if (features().dates) {
-                        <mat-form-field
-                          appearance="outline"
-                          class="checklist-due-field"
-                          subscriptSizing="dynamic"
-                        >
-                          <mat-label>Due</mat-label>
-                          <input
-                            matInput
-                            [matDatepicker]="clDuePicker"
-                            [value]="editingChecklistItemDueDate()"
-                            (dateChange)="editingChecklistItemDueDate.set($event.value)"
-                            data-testid="checklist-item-due-input"
-                          />
-                          <mat-datepicker-toggle
-                            matIconSuffix
-                            [for]="clDuePicker"
-                          ></mat-datepicker-toggle>
-                          <mat-datepicker #clDuePicker></mat-datepicker>
-                        </mat-form-field>
-                      }
-                      @if (features().assignees && board().members.length > 0) {
-                        <mat-form-field
-                          appearance="outline"
-                          class="checklist-assignee-field"
-                          subscriptSizing="dynamic"
-                        >
-                          <mat-label>Assignee</mat-label>
-                          <mat-select
-                            [value]="editingChecklistItemAssigneeId() ?? ''"
-                            (selectionChange)="
-                              editingChecklistItemAssigneeId.set($event.value || null)
-                            "
-                            data-testid="checklist-item-assignee-select"
-                          >
-                            <mat-option value="">Unassigned</mat-option>
-                            @for (member of board().members; track member.userId) {
-                              <mat-option [value]="member.userId">{{ member.username }}</mat-option>
-                            }
-                          </mat-select>
-                        </mat-form-field>
-                      }
                       <button
                         mat-flat-button
                         color="primary"
                         type="button"
-                        [disabled]="!editingChecklistItemTitle().trim() || busySubAction()"
-                        (click)="saveEditChecklistItem(checklist.id, item)"
-                        data-testid="checklist-item-save-btn"
+                        [disabled]="busySubAction() || !editTimeEntryMinutes().trim()"
+                        (click)="saveEditTimeEntry(entry)"
+                        data-testid="time-entry-edit-save-btn"
                       >
                         Save
                       </button>
@@ -1659,439 +1296,838 @@
                         mat-stroked-button
                         type="button"
                         [disabled]="busySubAction()"
-                        (click)="cancelEditChecklistItem()"
+                        (click)="cancelEditTimeEntry()"
+                        data-testid="time-entry-edit-cancel-btn"
                       >
                         Cancel
                       </button>
                     </div>
-                  } @else if (canEdit()) {
-                    <mat-checkbox
-                      [checked]="item.isCompleted"
-                      [disabled]="busySubAction()"
-                      (change)="toggleChecklistItem(checklist.id, item)"
-                    >
-                      <span [class.completed-item]="item.isCompleted">{{ item.title }}</span>
-                    </mat-checkbox>
-                    <div class="checklist-item-meta">
-                      @if (item.dueDate) {
-                        <span class="checklist-item-chip" data-testid="checklist-item-due-chip">
-                          {{ item.dueDate | date: 'MMM d' }}
-                        </span>
-                      }
-                      @if (item.assigneeUsername) {
-                        <span
-                          class="checklist-item-chip"
-                          data-testid="checklist-item-assignee-chip"
-                        >
-                          {{ '@' + item.assigneeUsername }}
-                        </span>
-                      }
-                      @if (isEditMode()) {
-                        <button
-                          mat-icon-button
-                          type="button"
-                          (click)="startEditChecklistItem(item)"
-                          [attr.aria-label]="'Edit ' + item.title"
-                          data-testid="checklist-item-edit-btn"
-                        >
-                          <mat-icon>edit</mat-icon>
-                        </button>
-                        <button
-                          mat-icon-button
-                          type="button"
-                          (click)="deleteChecklistItem(checklist.id, item.id)"
-                          [attr.aria-label]="'Remove ' + item.title"
-                        >
-                          <mat-icon>close</mat-icon>
-                        </button>
-                      }
-                    </div>
                   } @else {
-                    <div class="view-checklist-item">
-                      <mat-icon
-                        [class.view-check-done]="item.isCompleted"
-                        [class.icon-filled]="item.isCompleted"
-                        aria-hidden="true"
-                      >
-                        {{ item.isCompleted ? 'check_circle' : 'radio_button_unchecked' }}
-                      </mat-icon>
-                      <span [class.completed-item]="item.isCompleted">{{ item.title }}</span>
-                      @if (item.dueDate) {
-                        <span class="checklist-item-chip">{{ item.dueDate | date: 'MMM d' }}</span>
-                      }
-                      @if (item.assigneeUsername) {
-                        <span class="checklist-item-chip">{{ '@' + item.assigneeUsername }}</span>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            </div>
-
-            @if (isEditMode()) {
-              <div class="inline-composer">
-                <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
-                  <mat-label>Add checklist item</mat-label>
-                  <input
-                    matInput
-                    [value]="newItemDrafts()[checklist.id] ?? ''"
-                    (input)="setItemDraft(checklist.id, $any($event.target).value)"
-                    (keydown.enter)="$event.preventDefault(); addChecklistItem(checklist.id)"
-                  />
-                </mat-form-field>
-                <button
-                  mat-button
-                  type="button"
-                  [disabled]="!(newItemDrafts()[checklist.id] ?? '').trim() || busySubAction()"
-                  (click)="addChecklistItem(checklist.id)"
-                >
-                  Add Item
-                </button>
-              </div>
-            }
-          </div>
-        }
-      </section>
-    }
-
-    @if (features().comments || card().comments.length > 0) {
-      <section class="sub-section" data-testid="comments-section">
-        <h3 class="sub-heading">Comments ({{ card().comments.length }})</h3>
-
-        @if (features().comments && canEdit()) {
-          <div class="comment-composer">
-            <app-markdown-editor
-              #commentEditor
-              [value]="newCommentBody()"
-              (valueChange)="newCommentBody.set($event)"
-              [compact]="true"
-              [minRows]="3"
-              [maxLength]="10000"
-              [mentionCandidates]="mentionCandidates()"
-              [cardRefCandidates]="cardRefCandidates()"
-              [resolvedImageUrls]="resolvedImageUrlMap()"
-              inputTestId="comment-input"
-              submitHint="Ctrl+Enter to post"
-              placeholder="Write a comment... (@mention teammates, format with Rich Text or Markdown)"
-              (imagePaste)="onMarkdownImagePaste($event, 'comment')"
-              (submitShortcut)="postComment()"
-            ></app-markdown-editor>
-            <div class="save-row">
-              <button
-                mat-stroked-button
-                type="button"
-                [disabled]="!newCommentBody().trim() || busySubAction()"
-                (click)="postComment()"
-                data-testid="post-comment-btn"
-              >
-                Post Comment
-              </button>
-            </div>
-          </div>
-        }
-
-        @if (card().comments.length === 0 && (!features().comments || !canEdit())) {
-          <p class="view-empty-text">No comments yet.</p>
-        }
-
-        @for (comment of card().comments; track comment.id) {
-          <div class="comment-card">
-            <div class="comment-meta">
-              <strong>{{ comment.authorUsername }}</strong>
-              <span>{{ comment.createdAt | date: 'short' }}</span>
-              @if (comment.isEdited) {
-                <span class="edited-tag">(edited)</span>
-              }
-            </div>
-
-            @if (isEditMode() && editingCommentId() === comment.id) {
-              <app-markdown-editor
-                [value]="editingCommentBody()"
-                (valueChange)="editingCommentBody.set($event)"
-                [compact]="true"
-                [minRows]="3"
-                [maxLength]="10000"
-                inputTestId="edit-comment-input"
-                placeholder="Edit comment..."
-                (submitShortcut)="saveCommentEdit(comment.id)"
-              ></app-markdown-editor>
-              <div class="comment-actions">
-                <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
-                <button
-                  mat-flat-button
-                  color="primary"
-                  type="button"
-                  (click)="saveCommentEdit(comment.id)"
-                >
-                  Save
-                </button>
-              </div>
-            } @else {
-              <div
-                class="markdown-preview"
-                [innerHTML]="renderCommentHtml(comment.bodyMarkdown)"
-              ></div>
-              @if (isEditMode() && canManageComment(comment)) {
-                <div class="comment-actions">
-                  <button mat-button type="button" (click)="startEditComment(comment)">Edit</button>
-                  <button mat-button type="button" (click)="deleteComment(comment.id)">
-                    Delete
-                  </button>
-                </div>
-              }
-            }
-          </div>
-        }
-      </section>
-    }
-
-    @if (features().activity) {
-      <section class="sub-section" data-testid="activity-section">
-        <h3 class="sub-heading">
-          Activity ({{ card().totalActivityCount ?? visibleActivities().length }})
-        </h3>
-        @if (visibleActivities().length === 0) {
-          <p class="view-empty-text">No activity recorded yet.</p>
-        } @else {
-          <div class="activity-list">
-            @for (act of visibleActivities(); track act.id) {
-              @let meta = activityVisual(act.eventType);
-              <article class="activity-card" data-testid="activity-card">
-                <div class="activity-icon-badge" [class]="'activity-icon-badge tone-' + meta.tone">
-                  <mat-icon aria-hidden="true">{{ meta.icon }}</mat-icon>
-                </div>
-                <div class="activity-card-body">
-                  <div class="activity-card-header">
-                    <div class="activity-actor-wrap">
-                      @let ac = avatarColors(act.actorUsername);
-                      <span
-                        class="activity-actor-avatar"
-                        [style.background-color]="ac.bg"
-                        [style.color]="ac.fg"
-                        [matTooltip]="act.actorUsername"
-                        aria-hidden="true"
-                      >
-                        <span class="avatar-initials">{{ avatarInitials(act.actorUsername) }}</span>
-                      </span>
-                      <strong class="activity-actor-name">{{ act.actorUsername }}</strong>
-                      <span
-                        class="activity-type-pill"
-                        [class]="'activity-type-pill tone-' + meta.tone"
-                      >
-                        {{ meta.label }}
-                      </span>
-                      @if (act.clientAttribution) {
-                        <span
-                          class="activity-attribution-pill"
-                          data-testid="activity-attribution-pill"
-                        >
-                          {{ act.clientAttribution }}
-                        </span>
-                      }
-                    </div>
-                    <span
-                      class="activity-time"
-                      [matTooltip]="(act.occurredAt | date: 'medium') ?? ''"
-                    >
-                      {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
-                    </span>
-                  </div>
-                  @if (act.changes && act.changes.length > 0) {
-                    <div class="activity-diff-list" data-testid="activity-diff-list">
-                      @for (change of act.changes; track $index) {
-                        @if (change.kind === 'list') {
-                          <div class="activity-diff-row">
-                            <span class="activity-diff-field" data-testid="activity-diff-field">
-                              {{ change.field }}
-                            </span>
-                            <div class="activity-diff-chips">
-                              @for (removedItem of change.removed ?? []; track removedItem) {
-                                <span
-                                  class="activity-diff-pill is-before"
-                                  data-testid="activity-diff-removed"
-                                >
-                                  <mat-icon class="diff-op-icon" aria-hidden="true"
-                                    >remove</mat-icon
-                                  >
-                                  <span>{{ removedItem }}</span>
-                                </span>
-                              }
-                              @for (addedItem of change.added ?? []; track addedItem) {
-                                <span
-                                  class="activity-diff-pill is-after"
-                                  data-testid="activity-diff-added"
-                                >
-                                  <mat-icon class="diff-op-icon" aria-hidden="true">add</mat-icon>
-                                  <span>{{ addedItem }}</span>
-                                </span>
-                              }
-                            </div>
-                          </div>
-                        } @else if (change.kind === 'text') {
-                          <div class="activity-diff-row is-multiline">
-                            <div class="activity-diff-field-row">
-                              <span class="activity-diff-field" data-testid="activity-diff-field">
-                                {{ change.field }}
-                              </span>
-                              @if (isLongTextChange(change)) {
-                                <button
-                                  mat-button
-                                  type="button"
-                                  class="diff-expand-btn"
-                                  (click)="toggleDiffExpanded(act.id, $index)"
-                                  data-testid="activity-diff-toggle-btn"
-                                >
-                                  {{
-                                    isDiffExpanded(act.id, $index) ? 'Show less' : 'Show full text'
-                                  }}
-                                </button>
-                              }
-                            </div>
-                            <div class="activity-diff-text-grid">
-                              <div
-                                class="activity-diff-text-pane"
-                                [class.is-before]="!!change.oldValue"
-                                [class.is-empty]="!change.oldValue"
-                                data-testid="activity-diff-before"
-                              >
-                                <span class="diff-pane-label">Before</span>
-                                <div
-                                  class="diff-pane-content"
-                                  [class.is-clamped]="
-                                    !isDiffExpanded(act.id, $index) && isLongTextChange(change)
-                                  "
-                                >
-                                  {{ change.oldValue ?? 'No description' }}
-                                </div>
-                              </div>
-                              <div
-                                class="activity-diff-text-pane"
-                                [class.is-after]="!!change.newValue"
-                                [class.is-empty]="!change.newValue"
-                                data-testid="activity-diff-after"
-                              >
-                                <span class="diff-pane-label">After</span>
-                                <div
-                                  class="diff-pane-content"
-                                  [class.is-clamped]="
-                                    !isDiffExpanded(act.id, $index) && isLongTextChange(change)
-                                  "
-                                >
-                                  {{ change.newValue ?? 'Cleared' }}
-                                </div>
-                              </div>
-                            </div>
-                          </div>
+                    <div class="time-entry-main">
+                      <strong>{{ entry.username }}</strong>
+                      <span class="time-entry-duration">
+                        @if (!entry.endedAt) {
+                          Running
                         } @else {
-                          <div class="activity-diff-row">
-                            <span class="activity-diff-field" data-testid="activity-diff-field">
-                              {{ change.field }}
-                            </span>
-                            <div class="activity-diff-transition">
-                              <span
-                                class="activity-diff-pill is-before"
-                                [class.is-empty]="!change.oldValue"
-                                data-testid="activity-diff-before"
-                              >
-                                @if (change.kind === 'color' && change.oldValue) {
-                                  <span
-                                    class="diff-color-swatch"
-                                    [style.background-color]="change.oldValue"
-                                    aria-hidden="true"
-                                  ></span>
-                                }
-                                <span>{{ change.oldValue ?? 'Empty' }}</span>
-                              </span>
-                              <mat-icon class="activity-diff-arrow" aria-hidden="true">
-                                arrow_forward
-                              </mat-icon>
-                              <span
-                                class="activity-diff-pill is-after"
-                                [class.is-empty]="!change.newValue"
-                                data-testid="activity-diff-after"
-                              >
-                                @if (change.kind === 'color' && change.newValue) {
-                                  <span
-                                    class="diff-color-swatch"
-                                    [style.background-color]="change.newValue"
-                                    aria-hidden="true"
-                                  ></span>
-                                }
-                                <span>{{ change.newValue ?? 'Empty' }}</span>
-                              </span>
-                            </div>
-                          </div>
+                          {{ formatDuration(entry.durationSeconds) }}
                         }
+                      </span>
+                      @if (entry.isManual) {
+                        <span class="manual-tag">Manual</span>
+                      }
+                      @if (entry.note) {
+                        <span class="time-entry-note">— {{ entry.note }}</span>
                       }
                     </div>
-                  } @else {
-                    @let summaryLines = activitySummaryLines(act.summary);
-                    @if (summaryLines.length > 1) {
-                      <ul class="activity-change-list" data-testid="activity-change-list">
-                        @for (line of summaryLines; track $index) {
-                          <li>{{ line }}</li>
+                    @if (isEditMode() && canDeleteTimeEntry(entry)) {
+                      <div class="time-entry-actions">
+                        @if (entry.endedAt) {
+                          <button
+                            mat-icon-button
+                            type="button"
+                            [disabled]="busySubAction()"
+                            (click)="startEditTimeEntry(entry)"
+                            aria-label="Edit time entry"
+                            data-testid="time-entry-edit-btn"
+                          >
+                            <mat-icon>edit</mat-icon>
+                          </button>
                         }
-                      </ul>
-                    } @else {
-                      <p class="activity-card-summary">{{ act.summary }}</p>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          [disabled]="busySubAction()"
+                          (click)="deleteTimeEntry(entry.id)"
+                          aria-label="Delete time entry"
+                        >
+                          <mat-icon>delete</mat-icon>
+                        </button>
+                      </div>
                     }
                   }
                 </div>
-              </article>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().attachments && (isEditMode() || card().attachments.length > 0)) {
+        <section class="sub-section" data-testid="attachments-section">
+          <div class="sub-section-header">
+            <h3 class="sub-heading">Attachments ({{ card().attachments.length }})</h3>
+            @if (isEditMode()) {
+              <input
+                #fileInput
+                type="file"
+                multiple
+                class="sr-file-input"
+                (change)="onAttachmentFilesSelected($event)"
+                data-testid="attachment-file-input"
+              />
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="busySubAction()"
+                (click)="fileInput.click()"
+                data-testid="upload-attachment-btn"
+              >
+                <mat-icon>upload_file</mat-icon>
+                <span>Upload File</span>
+              </button>
             }
           </div>
-          @if (hasMoreActivities()) {
-            <button
-              mat-stroked-button
-              type="button"
-              class="drawer-load-more-btn"
-              [disabled]="loadingOlderActivities()"
-              (click)="loadOlderActivities()"
-              data-testid="load-older-activity-btn"
-            >
-              {{ loadingOlderActivities() ? 'Loading...' : 'Load older activity' }}
-            </button>
-          }
-        }
-      </section>
-    }
-  </div>
 
-  @if (isEditMode()) {
-    <footer class="drawer-footer">
-      <div class="drawer-footer-secondary">
+          @if (isEditMode()) {
+            <div
+              class="attachment-dropzone"
+              [class.drag-over]="dragOverAttachments()"
+              (dragover)="onAttachmentDragOver($event)"
+              (dragleave)="onAttachmentDragLeave()"
+              (drop)="onAttachmentDrop($event)"
+            >
+              <mat-icon aria-hidden="true">cloud_upload</mat-icon>
+              <span>Drag and drop files here, click Upload File, or paste an image (Ctrl+V).</span>
+            </div>
+          }
+
+          @if (card().attachments.length > 0) {
+            <div class="attachment-list">
+              @for (att of card().attachments; track att.id) {
+                <div class="attachment-card" data-testid="attachment-item">
+                  <div class="attachment-preview">
+                    @if (att.isImage && attachmentThumbUrls()[att.id]) {
+                      <button
+                        type="button"
+                        class="attachment-thumb-btn"
+                        (click)="openAttachmentLightbox(att)"
+                        [attr.aria-label]="'Preview ' + att.originalFileName"
+                        data-testid="attachment-preview-btn"
+                      >
+                        <img
+                          class="attachment-thumb"
+                          [src]="attachmentThumbUrls()[att.id]"
+                          [alt]="att.originalFileName"
+                        />
+                      </button>
+                    } @else {
+                      <mat-icon aria-hidden="true">
+                        {{ att.isImage ? 'image' : 'insert_drive_file' }}
+                      </mat-icon>
+                    }
+                  </div>
+
+                  <div class="attachment-meta">
+                    <span class="attachment-name">{{ att.originalFileName }}</span>
+                    <span class="attachment-sub">
+                      {{ formatBytes(att.byteSize) }} · {{ att.uploadedByUsername }}
+                      @if (att.isCover) {
+                        · <strong>Cover</strong>
+                      }
+                    </span>
+                  </div>
+
+                  <div class="attachment-actions">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      (click)="downloadAttachment(att)"
+                      aria-label="Download attachment"
+                      matTooltip="Download"
+                    >
+                      <mat-icon>download</mat-icon>
+                    </button>
+                    @if (isEditMode() && att.isImage) {
+                      <button
+                        mat-stroked-button
+                        type="button"
+                        [disabled]="busySubAction()"
+                        (click)="toggleCoverAttachment(att)"
+                        data-testid="set-cover-btn"
+                      >
+                        {{ att.isCover ? 'Remove Cover' : 'Set Cover' }}
+                      </button>
+                    }
+                    @if (isEditMode()) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        [disabled]="busySubAction()"
+                        (click)="deleteAttachment(att)"
+                        aria-label="Delete attachment"
+                        data-testid="delete-attachment-btn"
+                      >
+                        <mat-icon>delete</mat-icon>
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().links && (isEditMode() || card().links.length > 0)) {
+        <section class="sub-section" data-testid="links-section">
+          <h3 class="sub-heading">Links &amp; Dependencies ({{ card().links.length }})</h3>
+
+          @if (isEditMode() && (availableLinkTargets().length > 0 || canLinkCrossBoard())) {
+            <div class="link-composer">
+              <mat-form-field appearance="outline" class="link-dir-field" subscriptSizing="dynamic">
+                <mat-label>Relationship</mat-label>
+                <mat-select
+                  [value]="newLinkDirection()"
+                  (selectionChange)="newLinkDirection.set($event.value)"
+                  data-testid="link-direction-select"
+                >
+                  @for (opt of linkDirectionOptions; track opt.value) {
+                    <mat-option [value]="opt.value">{{ opt.label }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+
+              <app-searchable-select
+                class="link-target-field"
+                label="Target card"
+                placeholder="Search card key or title..."
+                [initialOptions]="linkTargetSelectOptions()"
+                [options]="linkTargetSelectOptions()"
+                [searchFn]="searchLinkTargetsFn"
+                [ngModel]="newLinkTargetId()"
+                (ngModelChange)="newLinkTargetId.set($event || '')"
+                data-testid="link-target-select"
+              ></app-searchable-select>
+
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="!newLinkTargetId() || busySubAction()"
+                (click)="createLink()"
+                data-testid="add-link-btn"
+              >
+                Link
+              </button>
+            </div>
+          }
+
+          @if (card().links.length > 0) {
+            <div class="link-list">
+              @for (link of card().links; track link.id) {
+                <div class="link-row" data-testid="card-link-row">
+                  <span class="link-dir-badge">{{ linkDirectionLabel(link.direction) }}</span>
+                  @if (link.isRestricted) {
+                    <span class="link-restricted-pill" data-testid="restricted-link-badge">
+                      <mat-icon aria-hidden="true">lock</mat-icon>
+                      <span>RESTRICTED · {{ link.otherBoardTitle || 'Private project' }}</span>
+                    </span>
+                  } @else {
+                    <button type="button" class="link-card-btn" (click)="onLinkCardClicked(link)">
+                      <span class="link-key">{{ link.otherCardKey }}</span>
+                      <span>{{ link.otherCardTitle }}</span>
+                      @if (link.otherBoardTitle) {
+                        <span class="link-board-badge" data-testid="cross-board-link-badge">
+                          {{ link.otherBoardTitle }}
+                        </span>
+                      }
+                    </button>
+                  }
+                  @if (isEditMode()) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      [disabled]="busySubAction()"
+                      (click)="deleteLink(link.id)"
+                      aria-label="Remove card link"
+                      data-testid="delete-link-btn"
+                    >
+                      <mat-icon>close</mat-icon>
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().checklists && (isEditMode() || card().checklists.length > 0)) {
+        <section class="sub-section">
+          <h3 class="sub-heading">Checklists</h3>
+
+          @if (isEditMode()) {
+            <div class="inline-composer">
+              <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                <mat-label>New checklist title</mat-label>
+                <input
+                  matInput
+                  [value]="newChecklistTitle()"
+                  (input)="newChecklistTitle.set($any($event.target).value)"
+                  (keydown.enter)="$event.preventDefault(); addChecklist()"
+                  data-testid="add-checklist-input"
+                />
+              </mat-form-field>
+              <button
+                mat-stroked-button
+                type="button"
+                [disabled]="!newChecklistTitle().trim() || busySubAction()"
+                (click)="addChecklist()"
+                data-testid="add-checklist-btn"
+              >
+                Add
+              </button>
+            </div>
+          }
+
+          @for (checklist of card().checklists; track checklist.id) {
+            <div class="checklist-box">
+              <div class="checklist-header">
+                <span class="checklist-title">
+                  {{ checklist.title }}
+                  ({{ checklistCompletedCount(checklist) }}/{{ checklist.items.length }})
+                </span>
+                @if (isEditMode()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    (click)="deleteChecklist(checklist)"
+                    [attr.aria-label]="'Delete checklist ' + checklist.title"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </div>
+
+              <mat-progress-bar
+                mode="determinate"
+                [value]="checklistProgress(checklist)"
+              ></mat-progress-bar>
+
+              <div class="checklist-items">
+                @for (item of checklist.items; track item.id) {
+                  <div class="checklist-item-row" data-testid="checklist-item-row">
+                    @if (isEditMode() && editingChecklistItemId() === item.id) {
+                      <div class="checklist-item-edit-row" data-testid="checklist-item-edit-form">
+                        <mat-form-field
+                          appearance="outline"
+                          class="grow-field"
+                          subscriptSizing="dynamic"
+                        >
+                          <mat-label>Item title</mat-label>
+                          <input
+                            matInput
+                            [value]="editingChecklistItemTitle()"
+                            (input)="editingChecklistItemTitle.set($any($event.target).value)"
+                            (keydown.enter)="
+                              $event.preventDefault(); saveEditChecklistItem(checklist.id, item)
+                            "
+                            data-testid="checklist-item-title-input"
+                          />
+                        </mat-form-field>
+                        @if (features().dates) {
+                          <mat-form-field
+                            appearance="outline"
+                            class="checklist-due-field"
+                            subscriptSizing="dynamic"
+                          >
+                            <mat-label>Due</mat-label>
+                            <input
+                              matInput
+                              [matDatepicker]="clDuePicker"
+                              [value]="editingChecklistItemDueDate()"
+                              (dateChange)="editingChecklistItemDueDate.set($event.value)"
+                              data-testid="checklist-item-due-input"
+                            />
+                            <mat-datepicker-toggle
+                              matIconSuffix
+                              [for]="clDuePicker"
+                            ></mat-datepicker-toggle>
+                            <mat-datepicker #clDuePicker></mat-datepicker>
+                          </mat-form-field>
+                        }
+                        @if (features().assignees && board().members.length > 0) {
+                          <mat-form-field
+                            appearance="outline"
+                            class="checklist-assignee-field"
+                            subscriptSizing="dynamic"
+                          >
+                            <mat-label>Assignee</mat-label>
+                            <mat-select
+                              [value]="editingChecklistItemAssigneeId() ?? ''"
+                              (selectionChange)="
+                                editingChecklistItemAssigneeId.set($event.value || null)
+                              "
+                              data-testid="checklist-item-assignee-select"
+                            >
+                              <mat-option value="">Unassigned</mat-option>
+                              @for (member of board().members; track member.userId) {
+                                <mat-option [value]="member.userId">{{
+                                  member.username
+                                }}</mat-option>
+                              }
+                            </mat-select>
+                          </mat-form-field>
+                        }
+                        <button
+                          mat-flat-button
+                          color="primary"
+                          type="button"
+                          [disabled]="!editingChecklistItemTitle().trim() || busySubAction()"
+                          (click)="saveEditChecklistItem(checklist.id, item)"
+                          data-testid="checklist-item-save-btn"
+                        >
+                          Save
+                        </button>
+                        <button
+                          mat-stroked-button
+                          type="button"
+                          [disabled]="busySubAction()"
+                          (click)="cancelEditChecklistItem()"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    } @else if (canEdit()) {
+                      <mat-checkbox
+                        [checked]="item.isCompleted"
+                        [disabled]="busySubAction()"
+                        (change)="toggleChecklistItem(checklist.id, item)"
+                      >
+                        <span [class.completed-item]="item.isCompleted">{{ item.title }}</span>
+                      </mat-checkbox>
+                      <div class="checklist-item-meta">
+                        @if (item.dueDate) {
+                          <span class="checklist-item-chip" data-testid="checklist-item-due-chip">
+                            {{ item.dueDate | date: 'MMM d' }}
+                          </span>
+                        }
+                        @if (item.assigneeUsername) {
+                          <span
+                            class="checklist-item-chip"
+                            data-testid="checklist-item-assignee-chip"
+                          >
+                            {{ '@' + item.assigneeUsername }}
+                          </span>
+                        }
+                        @if (isEditMode()) {
+                          <button
+                            mat-icon-button
+                            type="button"
+                            (click)="startEditChecklistItem(item)"
+                            [attr.aria-label]="'Edit ' + item.title"
+                            data-testid="checklist-item-edit-btn"
+                          >
+                            <mat-icon>edit</mat-icon>
+                          </button>
+                          <button
+                            mat-icon-button
+                            type="button"
+                            (click)="deleteChecklistItem(checklist.id, item.id)"
+                            [attr.aria-label]="'Remove ' + item.title"
+                          >
+                            <mat-icon>close</mat-icon>
+                          </button>
+                        }
+                      </div>
+                    } @else {
+                      <div class="view-checklist-item">
+                        <mat-icon
+                          [class.view-check-done]="item.isCompleted"
+                          [class.icon-filled]="item.isCompleted"
+                          aria-hidden="true"
+                        >
+                          {{ item.isCompleted ? 'check_circle' : 'radio_button_unchecked' }}
+                        </mat-icon>
+                        <span [class.completed-item]="item.isCompleted">{{ item.title }}</span>
+                        @if (item.dueDate) {
+                          <span class="checklist-item-chip">{{
+                            item.dueDate | date: 'MMM d'
+                          }}</span>
+                        }
+                        @if (item.assigneeUsername) {
+                          <span class="checklist-item-chip">{{ '@' + item.assigneeUsername }}</span>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+
+              @if (isEditMode()) {
+                <div class="inline-composer">
+                  <mat-form-field appearance="outline" class="grow-field" subscriptSizing="dynamic">
+                    <mat-label>Add checklist item</mat-label>
+                    <input
+                      matInput
+                      [value]="newItemDrafts()[checklist.id] ?? ''"
+                      (input)="setItemDraft(checklist.id, $any($event.target).value)"
+                      (keydown.enter)="$event.preventDefault(); addChecklistItem(checklist.id)"
+                    />
+                  </mat-form-field>
+                  <button
+                    mat-button
+                    type="button"
+                    [disabled]="!(newItemDrafts()[checklist.id] ?? '').trim() || busySubAction()"
+                    (click)="addChecklistItem(checklist.id)"
+                  >
+                    Add Item
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().comments || card().comments.length > 0) {
+        <section class="sub-section" data-testid="comments-section">
+          <h3 class="sub-heading">Comments ({{ card().comments.length }})</h3>
+
+          @if (features().comments && canEdit()) {
+            <div class="comment-composer">
+              <app-markdown-editor
+                #commentEditor
+                [value]="newCommentBody()"
+                (valueChange)="newCommentBody.set($event)"
+                [compact]="true"
+                [minRows]="3"
+                [maxLength]="10000"
+                [mentionCandidates]="mentionCandidates()"
+                [cardRefCandidates]="cardRefCandidates()"
+                [resolvedImageUrls]="resolvedImageUrlMap()"
+                inputTestId="comment-input"
+                submitHint="Ctrl+Enter to post"
+                placeholder="Write a comment... (@mention teammates, format with Rich Text or Markdown)"
+                (imagePaste)="onMarkdownImagePaste($event, 'comment')"
+                (submitShortcut)="postComment()"
+              ></app-markdown-editor>
+              <div class="save-row">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  [disabled]="!newCommentBody().trim() || busySubAction()"
+                  (click)="postComment()"
+                  data-testid="post-comment-btn"
+                >
+                  Post Comment
+                </button>
+              </div>
+            </div>
+          }
+
+          @if (card().comments.length === 0 && (!features().comments || !canEdit())) {
+            <p class="view-empty-text">No comments yet.</p>
+          }
+
+          @for (comment of card().comments; track comment.id) {
+            <div class="comment-card">
+              <div class="comment-meta">
+                <strong>{{ comment.authorUsername }}</strong>
+                <span>{{ comment.createdAt | date: 'short' }}</span>
+                @if (comment.isEdited) {
+                  <span class="edited-tag">(edited)</span>
+                }
+              </div>
+
+              @if (isEditMode() && editingCommentId() === comment.id) {
+                <app-markdown-editor
+                  [value]="editingCommentBody()"
+                  (valueChange)="editingCommentBody.set($event)"
+                  [compact]="true"
+                  [minRows]="3"
+                  [maxLength]="10000"
+                  inputTestId="edit-comment-input"
+                  placeholder="Edit comment..."
+                  (submitShortcut)="saveCommentEdit(comment.id)"
+                ></app-markdown-editor>
+                <div class="comment-actions">
+                  <button mat-button type="button" (click)="cancelEditComment()">Cancel</button>
+                  <button
+                    mat-flat-button
+                    color="primary"
+                    type="button"
+                    (click)="saveCommentEdit(comment.id)"
+                  >
+                    Save
+                  </button>
+                </div>
+              } @else {
+                <div
+                  class="markdown-preview"
+                  [innerHTML]="renderCommentHtml(comment.bodyMarkdown)"
+                ></div>
+                @if (isEditMode() && canManageComment(comment)) {
+                  <div class="comment-actions">
+                    <button mat-button type="button" (click)="startEditComment(comment)">
+                      Edit
+                    </button>
+                    <button mat-button type="button" (click)="deleteComment(comment.id)">
+                      Delete
+                    </button>
+                  </div>
+                }
+              }
+            </div>
+          }
+        </section>
+      }
+
+      @if (features().activity) {
+        <section class="sub-section" data-testid="activity-section">
+          <h3 class="sub-heading">
+            Activity ({{ card().totalActivityCount ?? visibleActivities().length }})
+          </h3>
+          @if (visibleActivities().length === 0) {
+            <p class="view-empty-text">No activity recorded yet.</p>
+          } @else {
+            <div class="activity-list">
+              @for (act of visibleActivities(); track act.id) {
+                @let meta = activityVisual(act.eventType);
+                <article class="activity-card" data-testid="activity-card">
+                  <div
+                    class="activity-icon-badge"
+                    [class]="'activity-icon-badge tone-' + meta.tone"
+                  >
+                    <mat-icon aria-hidden="true">{{ meta.icon }}</mat-icon>
+                  </div>
+                  <div class="activity-card-body">
+                    <div class="activity-card-header">
+                      <div class="activity-actor-wrap">
+                        @let ac = avatarColors(act.actorUsername);
+                        <span
+                          class="activity-actor-avatar"
+                          [style.background-color]="ac.bg"
+                          [style.color]="ac.fg"
+                          [matTooltip]="act.actorUsername"
+                          aria-hidden="true"
+                        >
+                          <span class="avatar-initials">{{
+                            avatarInitials(act.actorUsername)
+                          }}</span>
+                        </span>
+                        <strong class="activity-actor-name">{{ act.actorUsername }}</strong>
+                        <span
+                          class="activity-type-pill"
+                          [class]="'activity-type-pill tone-' + meta.tone"
+                        >
+                          {{ meta.label }}
+                        </span>
+                        @if (act.clientAttribution) {
+                          <span
+                            class="activity-attribution-pill"
+                            data-testid="activity-attribution-pill"
+                          >
+                            {{ act.clientAttribution }}
+                          </span>
+                        }
+                      </div>
+                      <span
+                        class="activity-time"
+                        [matTooltip]="(act.occurredAt | date: 'medium') ?? ''"
+                      >
+                        {{ act.occurredAt | date: 'MMM d, y, h:mm a' }}
+                      </span>
+                    </div>
+                    @if (act.changes && act.changes.length > 0) {
+                      <div class="activity-diff-list" data-testid="activity-diff-list">
+                        @for (change of act.changes; track $index) {
+                          @if (change.kind === 'list') {
+                            <div class="activity-diff-row">
+                              <span class="activity-diff-field" data-testid="activity-diff-field">
+                                {{ change.field }}
+                              </span>
+                              <div class="activity-diff-chips">
+                                @for (removedItem of change.removed ?? []; track removedItem) {
+                                  <span
+                                    class="activity-diff-pill is-before"
+                                    data-testid="activity-diff-removed"
+                                  >
+                                    <mat-icon class="diff-op-icon" aria-hidden="true"
+                                      >remove</mat-icon
+                                    >
+                                    <span>{{ removedItem }}</span>
+                                  </span>
+                                }
+                                @for (addedItem of change.added ?? []; track addedItem) {
+                                  <span
+                                    class="activity-diff-pill is-after"
+                                    data-testid="activity-diff-added"
+                                  >
+                                    <mat-icon class="diff-op-icon" aria-hidden="true">add</mat-icon>
+                                    <span>{{ addedItem }}</span>
+                                  </span>
+                                }
+                              </div>
+                            </div>
+                          } @else if (change.kind === 'text') {
+                            <div class="activity-diff-row is-multiline">
+                              <div class="activity-diff-field-row">
+                                <span class="activity-diff-field" data-testid="activity-diff-field">
+                                  {{ change.field }}
+                                </span>
+                                @if (isLongTextChange(change)) {
+                                  <button
+                                    mat-button
+                                    type="button"
+                                    class="diff-expand-btn"
+                                    (click)="toggleDiffExpanded(act.id, $index)"
+                                    data-testid="activity-diff-toggle-btn"
+                                  >
+                                    {{
+                                      isDiffExpanded(act.id, $index)
+                                        ? 'Show less'
+                                        : 'Show full text'
+                                    }}
+                                  </button>
+                                }
+                              </div>
+                              <div class="activity-diff-text-grid">
+                                <div
+                                  class="activity-diff-text-pane"
+                                  [class.is-before]="!!change.oldValue"
+                                  [class.is-empty]="!change.oldValue"
+                                  data-testid="activity-diff-before"
+                                >
+                                  <span class="diff-pane-label">Before</span>
+                                  <div
+                                    class="diff-pane-content"
+                                    [class.is-clamped]="
+                                      !isDiffExpanded(act.id, $index) && isLongTextChange(change)
+                                    "
+                                  >
+                                    {{ change.oldValue ?? 'No description' }}
+                                  </div>
+                                </div>
+                                <div
+                                  class="activity-diff-text-pane"
+                                  [class.is-after]="!!change.newValue"
+                                  [class.is-empty]="!change.newValue"
+                                  data-testid="activity-diff-after"
+                                >
+                                  <span class="diff-pane-label">After</span>
+                                  <div
+                                    class="diff-pane-content"
+                                    [class.is-clamped]="
+                                      !isDiffExpanded(act.id, $index) && isLongTextChange(change)
+                                    "
+                                  >
+                                    {{ change.newValue ?? 'Cleared' }}
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          } @else {
+                            <div class="activity-diff-row">
+                              <span class="activity-diff-field" data-testid="activity-diff-field">
+                                {{ change.field }}
+                              </span>
+                              <div class="activity-diff-transition">
+                                <span
+                                  class="activity-diff-pill is-before"
+                                  [class.is-empty]="!change.oldValue"
+                                  data-testid="activity-diff-before"
+                                >
+                                  @if (change.kind === 'color' && change.oldValue) {
+                                    <span
+                                      class="diff-color-swatch"
+                                      [style.background-color]="change.oldValue"
+                                      aria-hidden="true"
+                                    ></span>
+                                  }
+                                  <span>{{ change.oldValue ?? 'Empty' }}</span>
+                                </span>
+                                <mat-icon class="activity-diff-arrow" aria-hidden="true">
+                                  arrow_forward
+                                </mat-icon>
+                                <span
+                                  class="activity-diff-pill is-after"
+                                  [class.is-empty]="!change.newValue"
+                                  data-testid="activity-diff-after"
+                                >
+                                  @if (change.kind === 'color' && change.newValue) {
+                                    <span
+                                      class="diff-color-swatch"
+                                      [style.background-color]="change.newValue"
+                                      aria-hidden="true"
+                                    ></span>
+                                  }
+                                  <span>{{ change.newValue ?? 'Empty' }}</span>
+                                </span>
+                              </div>
+                            </div>
+                          }
+                        }
+                      </div>
+                    } @else {
+                      @let summaryLines = activitySummaryLines(act.summary);
+                      @if (summaryLines.length > 1) {
+                        <ul class="activity-change-list" data-testid="activity-change-list">
+                          @for (line of summaryLines; track $index) {
+                            <li>{{ line }}</li>
+                          }
+                        </ul>
+                      } @else {
+                        <p class="activity-card-summary">{{ act.summary }}</p>
+                      }
+                    }
+                  </div>
+                </article>
+              }
+            </div>
+            @if (hasMoreActivities()) {
+              <button
+                mat-stroked-button
+                type="button"
+                class="drawer-load-more-btn"
+                [disabled]="loadingOlderActivities()"
+                (click)="loadOlderActivities()"
+                data-testid="load-older-activity-btn"
+              >
+                {{ loadingOlderActivities() ? 'Loading...' : 'Load older activity' }}
+              </button>
+            }
+          }
+        </section>
+      }
+    </div>
+
+    @if (isEditMode()) {
+      <footer class="drawer-footer">
+        <div class="drawer-footer-secondary">
+          <button
+            mat-stroked-button
+            type="button"
+            (click)="archiveOrRestore()"
+            [disabled]="busySubAction()"
+            data-testid="drawer-archive-btn"
+          >
+            <mat-icon>{{ card().isArchived ? 'unarchive' : 'archive' }}</mat-icon>
+            <span>{{ card().isArchived ? 'Restore Card' : 'Archive Card' }}</span>
+          </button>
+          <button
+            mat-button
+            color="warn"
+            type="button"
+            (click)="deletePermanently()"
+            [disabled]="busySubAction()"
+            data-testid="drawer-delete-btn"
+          >
+            <mat-icon>delete_forever</mat-icon>
+            <span>Delete</span>
+          </button>
+        </div>
         <button
-          mat-stroked-button
+          mat-flat-button
+          color="primary"
           type="button"
-          (click)="archiveOrRestore()"
-          [disabled]="busySubAction()"
-          data-testid="drawer-archive-btn"
+          [disabled]="saving() || form.invalid"
+          (click)="saveCard()"
+          data-testid="save-card-btn"
         >
-          <mat-icon>{{ card().isArchived ? 'unarchive' : 'archive' }}</mat-icon>
-          <span>{{ card().isArchived ? 'Restore Card' : 'Archive Card' }}</span>
+          {{ saving() ? 'Saving...' : 'Save Card Details' }}
         </button>
-        <button
-          mat-button
-          color="warn"
-          type="button"
-          (click)="deletePermanently()"
-          [disabled]="busySubAction()"
-          data-testid="drawer-delete-btn"
-        >
-          <mat-icon>delete_forever</mat-icon>
-          <span>Delete</span>
-        </button>
-      </div>
-      <button
-        mat-flat-button
-        color="primary"
-        type="button"
-        [disabled]="saving() || form.invalid"
-        (click)="saveCard()"
-        data-testid="save-card-btn"
-      >
-        {{ saving() ? 'Saving...' : 'Save Card Details' }}
-      </button>
-    </footer>
-  }
-</aside>
+      </footer>
+    }
+  </mat-drawer>
+  <mat-drawer-content class="drawer-spacer-content"></mat-drawer-content>
+</mat-drawer-container>

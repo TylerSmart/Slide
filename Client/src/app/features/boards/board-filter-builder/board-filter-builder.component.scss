@@ -63,36 +63,22 @@
 }
 
 .logic-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--mat-sys-surface-container-highest);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-button-toggle-height: 28px;
+  --mat-button-toggle-label-text-size: 0.73rem;
+  --mat-button-toggle-background-color: var(--mat-sys-surface-container-highest);
+  --mat-button-toggle-text-color: var(--mat-sys-on-surface-variant);
+  --mat-button-toggle-selected-state-background-color: var(--mat-sys-primary);
+  --mat-button-toggle-selected-state-text-color: var(--mat-sys-on-primary);
+  --mat-button-toggle-divider-color: var(--mat-sys-outline-variant);
 
-  &.is-compact .logic-seg-btn {
-    padding: 0.18rem 0.55rem;
-    font-size: 0.7rem;
+  &.is-compact {
+    --mat-button-toggle-height: 24px;
+    --mat-button-toggle-label-text-size: 0.7rem;
   }
-}
 
-.logic-seg-btn {
-  border: none;
-  background: transparent;
-  color: var(--mat-sys-on-surface-variant);
-  font: inherit;
-  font-size: 0.73rem;
-  font-weight: 650;
-  padding: 0.24rem 0.68rem;
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-
-  &.is-active {
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
+  ::ng-deep .mat-button-toggle-label-content {
+    padding-inline: 0.65rem;
+    font-weight: 650;
   }
 }
 
@@ -111,40 +97,11 @@
 }
 
 .preset-chip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.28rem;
-  padding: 0.22rem 0.6rem;
-  border-radius: 999px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface);
-  font: inherit;
-  font-size: 0.74rem;
-  font-weight: 550;
-  cursor: pointer;
-  white-space: nowrap;
-
-  mat-icon {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-    color: var(--mat-sys-on-surface-variant);
-  }
-
-  &:hover {
-    background: var(--mat-sys-surface-container-high);
-  }
-
-  &.is-active {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
-    border-color: var(--mat-sys-primary);
-
-    mat-icon {
-      color: var(--mat-sys-on-primary-container);
-    }
-  }
+  --mat-chip-elevated-container-color: var(--mat-sys-surface-container-low);
+  --mat-chip-elevated-selected-container-color: var(--mat-sys-primary-container);
+  --mat-chip-label-text-color: var(--mat-sys-on-surface);
+  --mat-chip-selected-label-text-color: var(--mat-sys-on-primary-container);
+  --mat-chip-outline-color: var(--mat-sys-outline-variant);
 }
 
 .filter-conditions-list {

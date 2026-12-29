@@ -125,23 +125,31 @@
           (submitShortcut)="submit()"
         />
         @if (pendingAttachments().length > 0) {
-          <div class="queued-attachments" data-testid="create-card-queued-attachments">
+          <mat-chip-set
+            class="queued-attachments compact-mat-chips"
+            aria-label="Queued attachments"
+            data-testid="create-card-queued-attachments"
+          >
             @for (file of pendingAttachments(); track $index; let idx = $index) {
-              <span class="queued-att-chip" data-testid="queued-attachment-chip">
-                <mat-icon aria-hidden="true">image</mat-icon>
+              <mat-chip
+                class="queued-att-chip"
+                [removable]="true"
+                (removed)="removePendingAttachment(idx)"
+                data-testid="queued-attachment-chip"
+              >
+                <mat-icon matChipAvatar aria-hidden="true">image</mat-icon>
                 <span>{{ file.name }}</span>
                 <button
-                  mat-icon-button
+                  matChipRemove
                   type="button"
-                  class="compact-icon-btn"
                   (click)="removePendingAttachment(idx)"
                   aria-label="Remove pasted image"
                 >
-                  <mat-icon>close</mat-icon>
+                  <mat-icon>cancel</mat-icon>
                 </button>
-              </span>
+              </mat-chip>
             }
-          </div>
+          </mat-chip-set>
         }
       </div>
 

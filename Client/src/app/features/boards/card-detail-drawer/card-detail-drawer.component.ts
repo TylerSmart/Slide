@@ -1,4 +1,3 @@
-import { A11yModule } from '@angular/cdk/a11y';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { catchError, map, of, startWith, switchMap } from 'rxjs';
@@ -28,6 +27,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelect, MatSelectModule } from '@angular/material/select';
+import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -248,7 +248,6 @@ function clearCardLocalDraft(cardId: string): void {
   selector: 'app-card-detail-drawer',
   providers: [provideNativeDateAdapter()],
   imports: [
-    A11yModule,
     DatePipe,
     FormsModule,
     ReactiveFormsModule,
@@ -263,6 +262,7 @@ function clearCardLocalDraft(cardId: string): void {
     MatProgressBarModule,
     MatRippleModule,
     MatSelectModule,
+    MatSidenavModule,
     MatSlideToggleModule,
     MatTooltipModule,
     MarkdownEditorComponent,

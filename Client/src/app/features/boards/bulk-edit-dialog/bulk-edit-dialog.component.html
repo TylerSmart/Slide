@@ -375,15 +375,17 @@
         </div>
       </div>
       <div class="color-swatches">
+        @let noneSelected =
+          coverColorMode() === 'clear' ||
+          (coverColorMode() === 'untouched' &&
+            !coverColorAnalysis.isMixed &&
+            !coverColorAnalysis.commonValue);
         <button
           type="button"
+          matRipple
           class="swatch none-swatch"
-          [class.selected]="
-            coverColorMode() === 'clear' ||
-            (coverColorMode() === 'untouched' &&
-              !coverColorAnalysis.isMixed &&
-              !coverColorAnalysis.commonValue)
-          "
+          [class.selected]="noneSelected"
+          [attr.aria-pressed]="noneSelected"
           (click)="selectCoverColor('')"
           aria-label="Clear cover color"
           matTooltip="None"
@@ -391,15 +393,17 @@
           <mat-icon>block</mat-icon>
         </button>
         @for (color of coverColors; track color) {
+          @let colorSelected =
+            coverColorMode() === 'set'
+              ? coverColorValue() === color
+              : !coverColorAnalysis.isMixed && coverColorAnalysis.commonValue === color;
           <button
             type="button"
+            matRipple
             class="swatch"
             [style.background-color]="color"
-            [class.selected]="
-              coverColorMode() === 'set'
-                ? coverColorValue() === color
-                : !coverColorAnalysis.isMixed && coverColorAnalysis.commonValue === color
-            "
+            [class.selected]="colorSelected"
+            [attr.aria-pressed]="colorSelected"
             (click)="selectCoverColor(color)"
             [attr.aria-label]="'Set cover color ' + color"
           ></button>

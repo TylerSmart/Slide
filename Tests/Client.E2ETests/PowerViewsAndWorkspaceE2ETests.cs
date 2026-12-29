@@ -913,14 +913,20 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
         var rule1 = builder.GetByTestId("filter-rule-row").Nth(0);
         await rule1.GetByTestId("filter-rule-value").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "Done", Exact = true })
+            .ClickAsync();
 
         await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
         var rule2 = builder.GetByTestId("filter-rule-row").Nth(1);
         await rule2.GetByTestId("filter-rule-field").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Priority" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "Priority", Exact = true })
+            .ClickAsync();
         await rule2.GetByTestId("filter-rule-value").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "High", Exact = true })
+            .ClickAsync();
 
         await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(2);
         await Expect(
@@ -938,21 +944,29 @@ public sealed class PowerViewsAndWorkspaceE2ETests : E2ETestBase
         await builder.GetByTestId("filter-add-rule-btn").ClickAsync();
         var rootRule = builder.GetByTestId("filter-rule-row").Nth(0);
         await rootRule.GetByTestId("filter-rule-operator").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "is not" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "is not", Exact = true })
+            .ClickAsync();
         await rootRule.GetByTestId("filter-rule-value").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Done" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "Done", Exact = true })
+            .ClickAsync();
 
         await builder.GetByTestId("filter-add-group-btn").ClickAsync();
         var nested = builder.GetByTestId("filter-nested-group");
         await Expect(nested).ToBeVisibleAsync();
         var nRule1 = nested.GetByTestId("filter-rule-row").Nth(0);
         await nRule1.GetByTestId("filter-rule-value").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "High" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "High", Exact = true })
+            .ClickAsync();
 
         await nested.GetByTestId("filter-group-add-rule").ClickAsync();
         var nRule2 = nested.GetByTestId("filter-rule-row").Nth(1);
         await nRule2.GetByTestId("filter-rule-value").ClickAsync();
-        await Page.GetByRole(AriaRole.Option, new() { Name = "Backend" }).ClickAsync();
+        await Page.Locator(".cdk-overlay-pane")
+            .GetByRole(AriaRole.Option, new() { Name = "Backend", Exact = true })
+            .ClickAsync();
         await Page.Keyboard.PressAsync("Escape");
 
         await Expect(listView.GetByTestId("list-view-row")).ToHaveCountAsync(2);

@@ -14,28 +14,30 @@
     </div>
 
     <div class="filter-builder-header-actions">
-      <div class="logic-segmented" role="group" aria-label="Combine top-level rules with">
-        <button
-          type="button"
+      <mat-button-toggle-group
+        class="logic-segmented compact-button-toggles"
+        hideSingleSelectionIndicator
+        [value]="filterGroup().logic"
+        (change)="setRootLogic($event.value)"
+        aria-label="Combine top-level rules with"
+      >
+        <mat-button-toggle
+          value="and"
           class="logic-seg-btn"
-          [class.is-active]="filterGroup().logic === 'and'"
-          [attr.aria-pressed]="filterGroup().logic === 'and'"
           (click)="setRootLogic('and')"
           data-testid="filter-root-logic-and"
         >
           Match ALL (AND)
-        </button>
-        <button
-          type="button"
+        </mat-button-toggle>
+        <mat-button-toggle
+          value="or"
           class="logic-seg-btn"
-          [class.is-active]="filterGroup().logic === 'or'"
-          [attr.aria-pressed]="filterGroup().logic === 'or'"
           (click)="setRootLogic('or')"
           data-testid="filter-root-logic-or"
         >
           Match ANY (OR)
-        </button>
-      </div>
+        </mat-button-toggle>
+      </mat-button-toggle-group>
 
       <button
         mat-icon-button
@@ -53,19 +55,19 @@
 
   <div class="quick-presets-row" role="group" aria-label="Quick filter presets">
     <span class="presets-label">Quick:</span>
-    @for (preset of quickPresets(); track preset.id) {
-      <button
-        type="button"
-        class="preset-chip-btn"
-        [class.is-active]="isPresetActive(preset)"
-        [attr.aria-pressed]="isPresetActive(preset)"
-        (click)="togglePreset(preset)"
-        [attr.data-testid]="'filter-preset-' + preset.id"
-      >
-        <mat-icon aria-hidden="true">{{ preset.icon }}</mat-icon>
-        <span>{{ preset.label }}</span>
-      </button>
-    }
+    <mat-chip-listbox multiple class="compact-mat-chips" aria-label="Quick filter presets">
+      @for (preset of quickPresets(); track preset.id) {
+        <mat-chip-option
+          class="preset-chip-btn"
+          [selected]="isPresetActive(preset)"
+          (click)="togglePreset(preset)"
+          [attr.data-testid]="'filter-preset-' + preset.id"
+        >
+          <mat-icon matChipAvatar aria-hidden="true">{{ preset.icon }}</mat-icon>
+          <span>{{ preset.label }}</span>
+        </mat-chip-option>
+      }
+    </mat-chip-listbox>
   </div>
 
   <div class="filter-conditions-list">
@@ -93,8 +95,9 @@
                 <span class="connector-where">Where</span>
               } @else {
                 <button
+                  mat-stroked-button
                   type="button"
-                  class="connector-toggle-btn"
+                  class="connector-toggle-btn compact-btn"
                   [class.is-or]="filterGroup().logic === 'or'"
                   (click)="toggleRootLogic()"
                   [attr.aria-label]="
@@ -108,32 +111,30 @@
 
             <div class="nested-group-card" data-testid="filter-nested-group">
               <div class="nested-group-header">
-                <div
-                  class="logic-segmented is-compact"
-                  role="group"
+                <mat-button-toggle-group
+                  class="logic-segmented is-compact compact-button-toggles"
+                  hideSingleSelectionIndicator
+                  [value]="subGroup.logic"
+                  (change)="setNestedGroupLogic(subGroup.id, $event.value)"
                   aria-label="Nested group logic"
                 >
-                  <button
-                    type="button"
+                  <mat-button-toggle
+                    value="and"
                     class="logic-seg-btn"
-                    [class.is-active]="subGroup.logic === 'and'"
-                    [attr.aria-pressed]="subGroup.logic === 'and'"
                     (click)="setNestedGroupLogic(subGroup.id, 'and')"
                     data-testid="filter-group-logic-and"
                   >
                     ALL (AND)
-                  </button>
-                  <button
-                    type="button"
+                  </mat-button-toggle>
+                  <mat-button-toggle
+                    value="or"
                     class="logic-seg-btn"
-                    [class.is-active]="subGroup.logic === 'or'"
-                    [attr.aria-pressed]="subGroup.logic === 'or'"
                     (click)="setNestedGroupLogic(subGroup.id, 'or')"
                     data-testid="filter-group-logic-or"
                   >
                     ANY (OR)
-                  </button>
-                </div>
+                  </mat-button-toggle>
+                </mat-button-toggle-group>
 
                 <div class="nested-group-actions">
                   <button
@@ -240,8 +241,9 @@
         <span class="connector-where">Where</span>
       } @else {
         <button
+          mat-stroked-button
           type="button"
-          class="connector-toggle-btn"
+          class="connector-toggle-btn compact-btn"
           [class.is-or]="logic === 'or'"
           (click)="parentGroupId ? toggleNestedGroupLogic(parentGroupId) : toggleRootLogic()"
           [attr.aria-label]="'Switch logic from ' + logic.toUpperCase()"

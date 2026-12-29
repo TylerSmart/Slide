@@ -71,23 +71,27 @@
       @if (resolvedSchedule().unit === unitConstants.Weeks) {
         <div class="weekday-row" role="group" aria-label="Repeat on days of week">
           <span class="row-label">Repeat on</span>
-          <div class="weekday-pills">
+          <mat-button-toggle-group
+            class="weekday-pills compact-button-toggles"
+            multiple
+            hideSingleSelectionIndicator
+            [disabled]="disabled()"
+            aria-label="Repeat on days of week"
+          >
             @for (day of weekdays; track day.index) {
-              <button
-                type="button"
+              <mat-button-toggle
                 class="weekday-pill"
-                [class.selected]="isWeekdaySelected(day.bit)"
-                [disabled]="disabled()"
-                [attr.aria-label]="day.fullLabel"
-                [attr.aria-pressed]="isWeekdaySelected(day.bit)"
+                [value]="day.bit"
+                [checked]="isWeekdaySelected(day.bit)"
+                [aria-label]="day.fullLabel"
                 [matTooltip]="day.fullLabel"
                 [attr.data-testid]="testIdPrefix() + '-weekday-' + day.index"
                 (click)="toggleWeekday(day.bit)"
               >
                 {{ day.initial }}
-              </button>
+              </mat-button-toggle>
             }
-          </div>
+          </mat-button-toggle-group>
         </div>
       }
 

@@ -1,4 +1,5 @@
 import { CdkDrag, CdkDragDrop, CdkDropList, CdkDropListGroup } from '@angular/cdk/drag-drop';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
@@ -12,7 +13,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { MatBadgeModule } from '@angular/material/badge';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatRippleModule, provideNativeDateAdapter } from '@angular/material/core';
@@ -22,17 +25,22 @@ import {
   MatDatepickerModule,
 } from '@angular/material/datepicker';
 import { MatDialog } from '@angular/material/dialog';
+import { MatDividerModule } from '@angular/material/divider';
+import { MatExpansionModule } from '@angular/material/expansion';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSidenavModule } from '@angular/material/sidenav';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
-import { EMPTY, debounceTime, fromEvent, of, switchMap } from 'rxjs';
+import { EMPTY, debounceTime, fromEvent, map, of, switchMap } from 'rxjs';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import {
   fromIsoDateString,
@@ -337,17 +345,24 @@ const PRIORITY_ICONS: Record<CardPriority, string> = {
     CdkDropListGroup,
     CdkDropList,
     CdkDrag,
+    MatBadgeModule,
     MatButtonModule,
+    MatCardModule,
     MatCheckboxModule,
     MatChipsModule,
     MatDatepickerModule,
+    MatDividerModule,
+    MatExpansionModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatListModule,
     MatMenuModule,
+    MatProgressBarModule,
     MatProgressSpinnerModule,
     MatRippleModule,
     MatSelectModule,
+    MatSidenavModule,
     MatTabsModule,
     MatTooltipModule,
     CardDetailDrawerComponent,
@@ -376,7 +391,13 @@ export class BoardWorkspaceComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly snackBar = inject(MatSnackBar);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly breakpointObserver = inject(BreakpointObserver);
   private readonly hierarchyView = viewChild(BoardHierarchyViewComponent);
+
+  protected readonly isMobileSidebar = toSignal(
+    this.breakpointObserver.observe('(max-width: 899px)').pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
 
   private readonly paramMap = toSignal(this.route.paramMap, {
     initialValue: this.route.snapshot?.paramMap ?? convertToParamMap({}),
@@ -1119,6 +1140,12 @@ export class BoardWorkspaceComponent implements OnInit {
       this.route.snapshot?.paramMap?.get('boardId') ?? null,
     );
     this.prevNavKey = this.currentNavKey();
+
+    effect(() => {
+      if (!this.isMobileSidebar()) {
+        untracked(() => this.mobileSidebarOpen.set(false));
+      }
+    });
 
     effect(() => {
       const counts = this.swimlaneRowCounts();
@@ -2204,6 +2231,18 @@ export class BoardWorkspaceComponent implements OnInit {
           return next;
         });
       }
+    }
+  }
+
+  protected onSwimlanePanelOpened(row: SwimlaneRowView): void {
+    if (this.isSwimlaneRowCollapsed(row)) {
+      this.toggleSwimlaneRow(row);
+    }
+  }
+
+  protected onSwimlanePanelClosed(row: SwimlaneRowView): void {
+    if (!this.isSwimlaneRowCollapsed(row)) {
+      this.toggleSwimlaneRow(row);
     }
   }
 

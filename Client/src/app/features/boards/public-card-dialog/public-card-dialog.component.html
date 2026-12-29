@@ -1,0 +1,50 @@
+@let card = data().card;
+<div class="modal-header">
+  <div class="modal-title-group">
+    <span class="card-key">{{ card.cardKey }}</span>
+    <h2 mat-dialog-title>{{ card.title }}</h2>
+  </div>
+  <button mat-icon-button type="button" mat-dialog-close aria-label="Close card preview">
+    <mat-icon>close</mat-icon>
+  </button>
+</div>
+
+<mat-dialog-content class="modal-body">
+  @if (data().coverUrl; as coverUrl) {
+    <img class="modal-cover-img" [src]="coverUrl" [alt]="'Cover for ' + card.cardKey" />
+  }
+
+  <div class="modal-meta-row">
+    <span
+      >Priority: <strong>{{ priorityLabel(card.priority) }}</strong></span
+    >
+    @if (card.isBlocked) {
+      <mat-chip-set class="compact-mat-chips">
+        <mat-chip class="blocked-badge" data-testid="modal-blocked-badge">
+          Blocked ({{ card.activeBlockerCount }})
+        </mat-chip>
+      </mat-chip-set>
+    }
+    @if (card.dueDate) {
+      <span
+        >Due: <strong>{{ card.dueDate | date: 'mediumDate' }}</strong></span
+      >
+    }
+    @if (card.storyPoints !== null) {
+      <span
+        >Effort: <strong>{{ card.storyPoints }} pts</strong></span
+      >
+    }
+  </div>
+
+  @if (card.assigneeUsernames.length > 0) {
+    <div class="modal-assignees">
+      Assignees: <strong>{{ card.assigneeUsernames.join(', ') }}</strong>
+    </div>
+  }
+
+  <div
+    class="markdown-preview"
+    [innerHTML]="renderDescription(card.descriptionMarkdown) || '<p>No description provided.</p>'"
+  ></div>
+</mat-dialog-content>

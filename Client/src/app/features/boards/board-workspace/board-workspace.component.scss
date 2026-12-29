@@ -24,10 +24,28 @@
   width: 100%;
   max-width: 100%;
   position: relative;
-}
+  overflow: visible;
+  background: transparent;
+  --mat-sidenav-container-background-color: var(--mat-sys-surface-container-low);
+  --mat-sidenav-container-text-color: var(--mat-sys-on-surface-variant);
+  --mat-sidenav-container-divider-color: var(--mat-sys-outline-variant);
+  --mat-sidenav-container-shape: 0px;
+  --mat-sidenav-content-background-color: transparent;
+  --mat-sidenav-scrim-color: color-mix(in srgb, #000000 45%, transparent);
 
-.sidebar-mobile-backdrop {
-  display: none;
+  > ::ng-deep .mat-drawer-backdrop {
+    z-index: 150;
+  }
+
+  > ::ng-deep .mat-drawer-content {
+    flex: 1 1 0%;
+    min-width: 0;
+    margin-left: 0 !important;
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
 }
 
 .project-sidebar {
@@ -38,26 +56,32 @@
   max-height: calc(100dvh - var(--app-top-bar-height, 66px));
   width: 244px;
   flex: 0 0 244px;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.85rem 0.7rem 1rem;
   background: var(--mat-sys-surface-container-low);
   border-right: 1px solid var(--mat-sys-outline-variant);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   transition:
     width 0.16s ease,
     flex-basis 0.16s ease;
+
+  ::ng-deep .mat-drawer-inner-container {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.85rem 0.7rem 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
 }
 
 .jira-workspace-shell.sidebar-collapsed {
   .project-sidebar {
     width: 60px;
     flex-basis: 60px;
-    padding-inline: 0.45rem;
-    align-items: center;
-    overflow-x: hidden;
+
+    ::ng-deep .mat-drawer-inner-container {
+      padding-inline: 0.45rem;
+      align-items: center;
+      overflow-x: hidden;
+    }
   }
 
   .sidebar-project-head {
@@ -87,15 +111,19 @@
 
   .sidebar-nav-btn {
     flex: 0 0 auto;
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
+    width: 36px !important;
+    height: 36px !important;
+    min-width: 36px !important;
+    min-height: 36px !important;
     aspect-ratio: 1 / 1;
-    border-radius: 50%;
-    gap: 0;
-    padding: 0;
+    border-radius: 50% !important;
+    padding: 0 !important;
     justify-content: center;
+
+    .sidebar-nav-inner {
+      justify-content: center;
+      gap: 0;
+    }
   }
 }
 
@@ -186,6 +214,11 @@
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  padding: 0 !important;
+  --mat-list-list-item-one-line-container-height: 36px;
+  --mat-list-list-item-container-shape: 0.5rem;
+  --mat-list-list-item-leading-space: 0.55rem;
+  --mat-list-list-item-trailing-space: 0.55rem;
 }
 
 .sidebar-subboard-row {
@@ -195,24 +228,32 @@
 }
 
 .sidebar-nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
   flex: 1;
   min-width: 0;
-  padding: 0.4rem 0.55rem;
-  border-radius: 0.5rem;
+  height: 36px !important;
+  padding: 0 0.55rem !important;
   border: none;
   background: transparent;
+  border-radius: 0.5rem !important;
   color: var(--mat-sys-on-surface-variant);
-  font: inherit;
-  font-size: 0.84rem;
-  font-weight: 550;
-  text-align: left;
-  cursor: pointer;
   transition:
     background-color 0.12s ease,
     color 0.12s ease;
+
+  ::ng-deep .mdc-list-item__content {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .sidebar-nav-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    width: 100%;
+    font-size: 0.84rem;
+    font-weight: 550;
+  }
 
   mat-icon {
     font-size: 18px;
@@ -233,8 +274,8 @@
   }
 
   &.active {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
+    background: var(--mat-sys-primary-container) !important;
+    color: var(--mat-sys-on-primary-container) !important;
     font-weight: 650;
   }
 }
@@ -532,30 +573,19 @@
 }
 
 .active-filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.18rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--mat-sys-primary) 40%, var(--mat-sys-outline-variant));
-  background: var(--mat-sys-primary-container);
-  color: var(--mat-sys-on-primary-container);
-  font: inherit;
-  font-size: 0.74rem;
+  --mat-chip-elevated-container-color: var(--mat-sys-primary-container);
+  --mat-chip-label-text-color: var(--mat-sys-on-primary-container);
+  --mat-chip-outline-color: color-mix(
+    in srgb,
+    var(--mat-sys-primary) 40%,
+    var(--mat-sys-outline-variant)
+  );
   font-weight: 550;
-  cursor: pointer;
   max-width: 100%;
 
   span {
     overflow-wrap: anywhere;
     text-align: left;
-  }
-
-  mat-icon {
-    font-size: 14px;
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
   }
 }
 
@@ -567,13 +597,23 @@
 }
 
 .archive-drawer {
-  padding: 0.85rem 1rem;
-  border-radius: 0.85rem;
+  border-radius: 0.85rem !important;
   background: var(--mat-sys-surface-container);
   border: 1px solid var(--mat-sys-outline-variant);
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+  box-shadow: none !important;
+  --mat-expansion-container-shape: 0.85rem;
+  --mat-expansion-container-background-color: var(--mat-sys-surface-container);
+
+  &::before {
+    display: none;
+  }
+
+  ::ng-deep .mat-expansion-panel-body {
+    padding: 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
 }
 
 .archive-drawer-header {
@@ -595,13 +635,15 @@
 
 .archive-item {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
-  border-radius: 0.6rem;
-  background: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-container-shape: 0.6rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
 }
 
 .archive-item-info {
@@ -1117,17 +1159,45 @@
   margin-bottom: 0.45rem;
 }
 
-.swimlane-row {
+.swimlane-accordion {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.75rem;
-  border-radius: 0.75rem;
+  gap: 0.9rem;
+}
+
+.swimlane-row {
+  border-radius: 0.75rem !important;
   background: var(--mat-sys-surface-container);
   border: 1px solid var(--mat-sys-outline-variant);
+  box-shadow: none !important;
+  --mat-expansion-container-shape: 0.75rem;
+  --mat-expansion-container-background-color: var(--mat-sys-surface-container);
+  --mat-expansion-header-collapsed-state-height: 44px;
+  --mat-expansion-header-expanded-state-height: 48px;
+  --mat-expansion-header-hover-state-layer-color: color-mix(
+    in srgb,
+    var(--mat-sys-on-surface) 4%,
+    transparent
+  );
 
-  &.is-collapsed {
-    padding: 0.45rem 0.75rem;
+  &::before {
+    display: none;
+  }
+
+  ::ng-deep .mat-expansion-panel-content,
+  ::ng-deep .mat-expansion-panel-body {
+    overflow: visible;
+  }
+
+  ::ng-deep .mat-expansion-panel-body {
+    padding: 0 0.75rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  &.is-collapsed ::ng-deep .mat-expansion-panel-body {
+    padding: 0;
   }
 
   &.is-empty.is-collapsed {
@@ -1141,17 +1211,24 @@
 }
 
 .swimlane-row-header {
+  padding: 0 0.75rem !important;
+}
+
+.swimlane-row-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.swimlane-chevron {
+  color: var(--mat-sys-on-surface-variant);
+  flex-shrink: 0;
 }
 
 .swimlane-row-title {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  cursor: pointer;
   user-select: none;
 
   h2 {
@@ -1310,6 +1387,14 @@
 }
 
 @media (max-width: 899px) {
+  .jira-workspace-shell {
+    display: block;
+
+    &.mobile-sidebar-open {
+      z-index: 150;
+    }
+  }
+
   .mobile-sidebar-trigger {
     display: inline-flex !important;
   }
@@ -1318,30 +1403,17 @@
     display: inline-flex !important;
   }
 
-  .sidebar-mobile-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: 149;
-    background: color-mix(in srgb, #000000 45%, transparent);
-  }
-
   .project-sidebar {
-    position: fixed;
+    position: fixed !important;
+    flex: none !important;
     top: 0;
     bottom: 0;
     left: 0;
     height: 100dvh;
     max-height: 100dvh;
-    z-index: 155;
-    width: 264px;
-    transform: translateX(-105%);
-    transition: transform 0.18s ease;
+    z-index: 155 !important;
+    width: 264px !important;
     box-shadow: var(--mat-sys-level4);
-  }
-
-  .jira-workspace-shell.mobile-sidebar-open .project-sidebar {
-    transform: translateX(0);
   }
 
   .sidebar-collapse-btn {
@@ -1413,28 +1485,28 @@
   .mobile-filter-toggle-btn {
     display: inline-flex !important;
     position: relative;
+    isolation: isolate;
+    --mat-badge-background-color: var(--mat-sys-primary);
+    --mat-badge-text-color: var(--mat-sys-on-primary);
+    --mat-badge-container-size: 16px;
+    --mat-badge-text-size: 0.65rem;
+    --mat-badge-line-height: 16px;
+    --mat-badge-container-padding: 0 4px;
+    --mat-badge-container-overlap-offset: -8px;
+
+    > mat-icon {
+      overflow: visible;
+    }
+
+    ::ng-deep .mat-badge-content {
+      z-index: 2;
+      font-weight: 700;
+    }
 
     &.is-active {
       background: var(--mat-sys-primary-container);
       color: var(--mat-sys-on-primary-container);
     }
-  }
-
-  .mobile-filter-count {
-    position: absolute;
-    top: -2px;
-    right: -2px;
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--mat-sys-primary);
-    color: var(--mat-sys-on-primary);
-    font-size: 0.65rem;
-    font-weight: 700;
-    line-height: 16px;
-    text-align: center;
-    pointer-events: none;
   }
 
   .header-create-btn {
@@ -1477,17 +1549,13 @@
   }
 
   .mobile-active-filters-summary {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0;
-    border: none;
-    background: transparent;
-    color: var(--mat-sys-on-surface);
-    font: inherit;
-    font-size: 0.78rem;
-    font-weight: 650;
-    cursor: pointer;
+    --mat-button-text-container-height: 28px;
+    --mat-button-text-horizontal-padding: 4px;
+    --mat-button-text-label-text-size: 0.78rem;
+    --mat-button-text-label-text-weight: 650;
+    --mat-button-text-label-text-color: var(--mat-sys-on-surface);
+    --mat-button-text-touch-target-display: none;
+    min-width: 0;
 
     mat-icon {
       font-size: 16px;

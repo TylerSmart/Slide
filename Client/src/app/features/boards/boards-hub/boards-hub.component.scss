@@ -112,35 +112,44 @@
 .work-item-list {
   display: flex;
   flex-direction: column;
+  padding: 0 !important;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 0.75rem;
   overflow: hidden;
   background: var(--mat-sys-surface-container-low);
   min-width: 0;
   max-width: 100%;
+  --mat-list-list-item-one-line-container-height: auto;
+  --mat-list-list-item-leading-space: 0px;
+  --mat-list-list-item-trailing-space: 0px;
 }
 
 .work-item-row {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.7rem 0.95rem;
-  text-decoration: none;
-  color: var(--mat-sys-on-surface);
+  height: auto !important;
+  min-height: 44px;
+  padding: 0 !important;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
-  font-size: 0.88rem;
-  transition: background-color 0.12s ease;
 
   &:last-child {
     border-bottom: none;
   }
 
-  &:hover {
-    background: var(--mat-sys-surface-container);
-  }
-
   &.is-overdue {
     border-left: 3px solid var(--mat-sys-error);
+  }
+
+  ::ng-deep .mdc-list-item__content {
+    padding: 0;
+    overflow: visible;
+  }
+
+  .work-item-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    width: 100%;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.88rem;
   }
 }
 
@@ -293,10 +302,10 @@
   min-width: 0;
   max-width: 100%;
   padding: 0.85rem 0.9rem 0.85rem 1rem;
-  border-radius: 0.75rem;
   overflow: hidden;
-  background: var(--mat-sys-surface-container-low);
-  border: 1px solid var(--mat-sys-outline-variant);
+  --mat-card-outlined-container-shape: 0.75rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
   border-left: 4px solid var(--project-accent, var(--mat-sys-primary));
   transition:
     transform 0.14s ease,
@@ -306,7 +315,7 @@
   &:hover {
     transform: translateY(-1px);
     box-shadow: var(--mat-sys-level2);
-    border-color: color-mix(
+    --mat-card-outlined-outline-color: color-mix(
       in srgb,
       var(--project-accent, var(--mat-sys-primary)) 45%,
       var(--mat-sys-outline-variant)
@@ -460,17 +469,24 @@
 
 .overdue-pill.is-interactive,
 .due-today-pill.is-interactive {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  border: 1px solid transparent;
-  font: inherit;
-  font-weight: 600;
+  --mat-button-outlined-container-height: 24px;
+  --mat-button-outlined-container-shape: 999px;
+  --mat-button-outlined-horizontal-padding: 8px;
+  --mat-button-outlined-label-text-size: 0.76rem;
+  --mat-button-outlined-label-text-weight: 600;
+  --mat-button-outlined-outline-color: transparent;
+  --mat-button-outlined-touch-target-display: none;
+  min-height: 24px;
+  height: 24px;
   line-height: 1.25;
-  cursor: pointer;
-  transition:
-    filter 120ms ease,
-    border-color 120ms ease;
+
+  &.overdue-pill {
+    --mat-button-outlined-label-text-color: var(--mat-sys-on-error-container);
+  }
+
+  &.due-today-pill {
+    --mat-button-outlined-label-text-color: var(--app-on-warning-container);
+  }
 
   mat-icon {
     font-size: 14px;
@@ -481,7 +497,7 @@
 
   &:hover {
     filter: brightness(0.95);
-    border-color: currentColor;
+    --mat-button-outlined-outline-color: currentColor;
   }
 }
 
@@ -570,7 +586,7 @@
 }
 
 @media (max-width: 600px) {
-  .work-item-row {
+  .work-item-row .work-item-inner {
     flex-wrap: wrap;
     gap: 0.35rem 0.5rem;
     padding: 0.65rem 0.75rem;

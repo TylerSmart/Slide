@@ -25,6 +25,8 @@
         </mat-form-field>
 
         <mat-button-toggle-group
+          class="compact-button-toggles"
+          hideSingleSelectionIndicator
           [value]="weightMode()"
           (change)="weightMode.set($event.value)"
           aria-label="Analytics metric weight"
@@ -119,33 +121,33 @@
         }
       }
 
-      <button
-        mat-stroked-button
-        type="button"
-        class="analytics-toggle-btn"
-        [class.is-active]="excludeWeekends()"
-        [attr.aria-pressed]="excludeWeekends()"
-        matTooltip="Exclude Saturday and Sunday hours from cycle, lead, and aging times"
-        (click)="excludeWeekends.update((v) => !v)"
-        data-testid="analytics-exclude-weekends"
+      <mat-chip-listbox
+        multiple
+        class="compact-mat-chips"
+        aria-label="Analytics calculation options"
       >
-        <mat-icon aria-hidden="true">weekend</mat-icon>
-        <span>Exclude weekends</span>
-      </button>
+        <mat-chip-option
+          class="analytics-toggle-chip"
+          [selected]="excludeWeekends()"
+          matTooltip="Exclude Saturday and Sunday hours from cycle, lead, and aging times"
+          (click)="excludeWeekends.update((v) => !v)"
+          data-testid="analytics-exclude-weekends"
+        >
+          <mat-icon matChipAvatar aria-hidden="true">weekend</mat-icon>
+          <span>Exclude weekends</span>
+        </mat-chip-option>
 
-      <button
-        mat-stroked-button
-        type="button"
-        class="analytics-toggle-btn"
-        [class.is-active]="windowRelativeCfd()"
-        [attr.aria-pressed]="windowRelativeCfd()"
-        matTooltip="Subtract historical Done items completed before the window start"
-        (click)="windowRelativeCfd.update((v) => !v)"
-        data-testid="analytics-window-relative-cfd"
-      >
-        <mat-icon aria-hidden="true">stacked_line_chart</mat-icon>
-        <span>Window-only Done</span>
-      </button>
+        <mat-chip-option
+          class="analytics-toggle-chip"
+          [selected]="windowRelativeCfd()"
+          matTooltip="Subtract historical Done items completed before the window start"
+          (click)="windowRelativeCfd.update((v) => !v)"
+          data-testid="analytics-window-relative-cfd"
+        >
+          <mat-icon matChipAvatar aria-hidden="true">stacked_line_chart</mat-icon>
+          <span>Window-only Done</span>
+        </mat-chip-option>
+      </mat-chip-listbox>
 
       @if (hasActiveFilters()) {
         <button
@@ -169,19 +171,19 @@
     <div class="analytics-error" role="alert">{{ error }}</div>
   } @else if (analytics(); as data) {
     <div class="kpi-grid" data-testid="analytics-kpi-grid">
-      <article class="kpi-card">
+      <mat-card appearance="outlined" class="kpi-card">
         <span class="kpi-label">Avg Cycle Time</span>
         <strong class="kpi-value">{{ formatHours(data.averageCycleTimeHours) }}</strong>
         <span class="kpi-sub">Median: {{ formatHours(data.medianCycleTimeHours) }}</span>
-      </article>
+      </mat-card>
 
-      <article class="kpi-card">
+      <mat-card appearance="outlined" class="kpi-card">
         <span class="kpi-label">Avg Lead Time</span>
         <strong class="kpi-value">{{ formatHours(data.averageLeadTimeHours) }}</strong>
         <span class="kpi-sub">Median: {{ formatHours(data.medianLeadTimeHours) }}</span>
-      </article>
+      </mat-card>
 
-      <article class="kpi-card" data-testid="analytics-efficiency-kpi">
+      <mat-card appearance="outlined" class="kpi-card" data-testid="analytics-efficiency-kpi">
         <span class="kpi-label">Flow Efficiency</span>
         <strong class="kpi-value">{{ formatEfficiency(data.flowEfficiencyPercent) }}</strong>
         <span class="kpi-sub">
@@ -190,9 +192,9 @@
             · {{ data.excludedNonDeliveryCount }} non-delivery excl.
           }
         </span>
-      </article>
+      </mat-card>
 
-      <article class="kpi-card">
+      <mat-card appearance="outlined" class="kpi-card">
         <span class="kpi-label">Completed ({{ data.windowDays }}d)</span>
         <strong class="kpi-value">
           @if (weightMode() === 'points') {
@@ -204,9 +206,9 @@
         <span class="kpi-sub">
           {{ data.completedInWindowCount }} cards · {{ data.completedInWindowPoints }} pts
         </span>
-      </article>
+      </mat-card>
 
-      <article class="kpi-card">
+      <mat-card appearance="outlined" class="kpi-card">
         <span class="kpi-label">Open &amp; Risk</span>
         <strong class="kpi-value">
           @if (weightMode() === 'points') {
@@ -218,11 +220,11 @@
         <span class="kpi-sub">
           {{ data.blockedCardCount }} blocked · {{ data.overdueCardCount }} overdue
         </span>
-      </article>
+      </mat-card>
     </div>
 
     <div class="charts-grid">
-      <section class="chart-card">
+      <mat-card appearance="outlined" class="chart-card">
         <div class="chart-card-header">
           <h3>Cumulative Flow Diagram</h3>
           <span class="chart-sub">
@@ -248,9 +250,9 @@
         } @else {
           <p class="chart-empty">No card history in window.</p>
         }
-      </section>
+      </mat-card>
 
-      <section class="chart-card">
+      <mat-card appearance="outlined" class="chart-card">
         <div class="chart-card-header">
           <h3>Weekly Throughput</h3>
           <span class="chart-sub">
@@ -272,11 +274,15 @@
         } @else {
           <p class="chart-empty">No throughput weeks yet.</p>
         }
-      </section>
+      </mat-card>
     </div>
 
     <div class="charts-grid">
-      <section class="chart-card" data-testid="analytics-column-distribution">
+      <mat-card
+        appearance="outlined"
+        class="chart-card"
+        data-testid="analytics-column-distribution"
+      >
         <div class="chart-card-header">
           <h3>Current Column Distribution</h3>
         </div>
@@ -297,22 +303,22 @@
                   }
                 </span>
               </div>
-              <div class="dist-track">
-                <div
-                  class="dist-fill"
-                  [style.width.%]="columnPercentage(col.cardCount, col.storyPoints)"
-                  [style.background-color]="
-                    col.isOverWip ? 'var(--mat-sys-error)' : col.color || 'var(--app-chart-1)'
-                  "
-                ></div>
-              </div>
+              <mat-progress-bar
+                mode="determinate"
+                class="dist-progress-bar"
+                [value]="columnPercentage(col.cardCount, col.storyPoints)"
+                [style.--mat-progress-bar-active-indicator-color]="
+                  col.isOverWip ? 'var(--mat-sys-error)' : col.color || 'var(--app-chart-1)'
+                "
+                aria-hidden="true"
+              ></mat-progress-bar>
             </div>
           }
         </div>
-      </section>
+      </mat-card>
 
       @if ((data.agingWip?.length ?? 0) > 0) {
-        <section class="chart-card" data-testid="analytics-aging-wip">
+        <mat-card appearance="outlined" class="chart-card" data-testid="analytics-aging-wip">
           <div class="chart-card-header">
             <h3>Aging Work in Progress</h3>
             <span class="chart-sub">
@@ -349,12 +355,12 @@
               </button>
             }
           </div>
-        </section>
+        </mat-card>
       }
     </div>
 
     @if ((data.epicBurnup?.length ?? 0) > 0) {
-      <section class="chart-card" data-testid="analytics-epic-burnup">
+      <mat-card appearance="outlined" class="chart-card" data-testid="analytics-epic-burnup">
         <div class="chart-card-header">
           <h3>Epic Burnup Progress</h3>
           <span class="chart-sub">Scope &amp; completed work across active parent epics</span>
@@ -381,13 +387,16 @@
                   · <strong>{{ epic.completionPercent }}%</strong>
                 </span>
               </div>
-              <div class="dist-track">
-                <div class="dist-fill is-burnup" [style.width.%]="epic.completionPercent"></div>
-              </div>
+              <mat-progress-bar
+                mode="determinate"
+                class="dist-progress-bar is-burnup"
+                [value]="epic.completionPercent"
+                aria-hidden="true"
+              ></mat-progress-bar>
             </button>
           }
         </div>
-      </section>
+      </mat-card>
     }
   }
 </section>

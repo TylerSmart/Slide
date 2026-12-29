@@ -123,14 +123,15 @@
 
 .focus-card-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.85rem;
   padding: 0.75rem 0.9rem 0.75rem 0.65rem;
-  border-radius: 0.8rem;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-container-shape: 0.8rem;
+  --mat-card-outlined-container-color: var(--mat-sys-surface-container-low);
+  --mat-card-outlined-outline-color: var(--mat-sys-outline-variant);
   position: relative;
   overflow: hidden;
 }

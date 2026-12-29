@@ -117,8 +117,9 @@ describe('RecurrencePickerComponent (Slide)', () => {
 
     const sunBtn = fixture.nativeElement.querySelector(
       '[data-testid="recurrence-weekday-0"]',
-    ) as HTMLButtonElement;
-    expect(sunBtn.getAttribute('aria-label')).toBe('Sunday');
+    ) as HTMLElement;
+    const sunAccessibleBtn = sunBtn.querySelector('button') ?? sunBtn;
+    expect(sunAccessibleBtn.getAttribute('aria-label')).toBe('Sunday');
 
     // Feb 24 is Tuesday (bit 4). Trying to toggle Tue off when it's the only selected day does nothing.
     picker['toggleWeekday'](4);

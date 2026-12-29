@@ -1,3 +1,4 @@
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { Component } from '@angular/core';
@@ -183,6 +184,7 @@ describe('MarkdownEditorComponent', () => {
   });
 
   it('triggers @mention and #CARD-KEY autocomplete, inserts selection via Enter, and emits imagePaste on pasted images', () => {
+    const overlayContainer = TestBed.inject(OverlayContainer);
     const fixture = TestBed.createComponent(MarkdownEditorComponent);
     fixture.componentRef.setInput('value', 'Ask ');
     fixture.componentRef.setInput('inputTestId', 'ac-editor');
@@ -213,7 +215,9 @@ describe('MarkdownEditorComponent', () => {
     textarea.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    let options = fixture.nativeElement.querySelectorAll('[data-testid="md-autocomplete-option"]');
+    let options = overlayContainer
+      .getContainerElement()
+      .querySelectorAll('[data-testid="md-autocomplete-option"]');
     expect(options.length).toBe(1);
     expect(options[0].textContent).toContain('@alice');
 
@@ -229,7 +233,9 @@ describe('MarkdownEditorComponent', () => {
     textarea.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    options = fixture.nativeElement.querySelectorAll('[data-testid="md-autocomplete-option"]');
+    options = overlayContainer
+      .getContainerElement()
+      .querySelectorAll('[data-testid="md-autocomplete-option"]');
     expect(options.length).toBe(1);
     expect(options[0].textContent).toContain('#SLD-20');
 

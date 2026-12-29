@@ -1,3 +1,4 @@
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -150,17 +151,26 @@ describe('PublicBoardComponent', () => {
     ).toBeTruthy();
   });
 
-  it('hydrates open public card modal from card query parameter and closes on Escape', () => {
+  it('hydrates open public card modal from card query parameter and closes on Escape', async () => {
+    const overlayContainer = TestBed.inject(OverlayContainer);
     queryParamMap$.next(convertToParamMap({ card: 'PUB-1' }));
     fixture.detectChanges();
 
-    const modal = fixture.nativeElement.querySelector('[data-testid="public-card-modal"]');
+    const modal = overlayContainer
+      .getContainerElement()
+      .querySelector('[data-testid="public-card-modal"]');
     expect(modal).toBeTruthy();
     expect(modal?.textContent).toContain('Ship Collaboration');
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }),
+    );
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[data-testid="public-card-modal"]')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    fixture.detectChanges();
+    expect(
+      overlayContainer.getContainerElement().querySelector('[data-testid="public-card-modal"]'),
+    ).toBeNull();
   });
 
   it('renders configured brand mark SVG with CSS mask container or icon fallback', () => {

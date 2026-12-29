@@ -1,5 +1,5 @@
 <div class="public-shell">
-  <header class="public-topbar">
+  <mat-toolbar class="public-topbar">
     <div class="brand-group">
       <span
         class="brand-icon-wrap"
@@ -40,7 +40,7 @@
       </button>
       <a mat-stroked-button routerLink="/login">Sign In</a>
     </div>
-  </header>
+  </mat-toolbar>
 
   @if (loading() && !board()) {
     <div class="state-card">
@@ -251,70 +251,3 @@
     </div>
   }
 </div>
-
-@if (selectedCard(); as card) {
-  <div class="modal-backdrop" role="presentation" (click)="closeCard()"></div>
-  <aside
-    class="public-card-modal"
-    cdkTrapFocus
-    cdkTrapFocusAutoCapture
-    role="dialog"
-    aria-modal="true"
-    [attr.aria-label]="'Card ' + card.cardKey"
-    data-testid="public-card-modal"
-  >
-    <header class="modal-header">
-      <div class="modal-title-group">
-        <span class="card-key">{{ card.cardKey }}</span>
-        <h2>{{ card.title }}</h2>
-      </div>
-      <button mat-icon-button type="button" (click)="closeCard()" aria-label="Close card preview">
-        <mat-icon>close</mat-icon>
-      </button>
-    </header>
-
-    <div class="modal-body">
-      @if (card.coverAttachmentId) {
-        <img
-          class="modal-cover-img"
-          [src]="coverThumbnailUrl(card.id, card.coverAttachmentId)"
-          [alt]="'Cover for ' + card.cardKey"
-        />
-      }
-
-      <div class="modal-meta-row">
-        <span
-          >Priority: <strong>{{ priorityLabel(card.priority) }}</strong></span
-        >
-        @if (card.isBlocked) {
-          <span class="blocked-badge" data-testid="modal-blocked-badge">
-            Blocked ({{ card.activeBlockerCount }})
-          </span>
-        }
-        @if (card.dueDate) {
-          <span
-            >Due: <strong>{{ card.dueDate | date: 'mediumDate' }}</strong></span
-          >
-        }
-        @if (card.storyPoints !== null) {
-          <span
-            >Effort: <strong>{{ card.storyPoints }} pts</strong></span
-          >
-        }
-      </div>
-
-      @if (card.assigneeUsernames.length > 0) {
-        <div class="modal-assignees">
-          Assignees: <strong>{{ card.assigneeUsernames.join(', ') }}</strong>
-        </div>
-      }
-
-      <div
-        class="markdown-preview"
-        [innerHTML]="
-          renderDescription(card.descriptionMarkdown) || '<p>No description provided.</p>'
-        "
-      ></div>
-    </div>
-  </aside>
-}

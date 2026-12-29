@@ -443,7 +443,7 @@ describe('BoardWorkspaceComponent', () => {
     ) as HTMLElement;
     (typePill.querySelector('button') ?? typePill).click();
     fixture.detectChanges();
-    expect(toggleBtn.querySelector('.mobile-filter-count')?.textContent?.trim()).toBe('1');
+    expect(toggleBtn.querySelector('.mat-badge-content')?.textContent?.trim()).toBe('1');
 
     (
       fixture.nativeElement.querySelector(
@@ -2052,8 +2052,9 @@ describe('BoardWorkspaceComponent', () => {
     ) as HTMLElement;
     expect(badge).toBeTruthy();
     expect(badge.textContent).toContain('2/4');
-    const fill = badge.querySelector('.epic-progress-fill') as HTMLElement;
-    expect(fill.style.width).toBe('50%');
+    const progressBar = badge.querySelector('.epic-progress-bar') as HTMLElement;
+    expect(progressBar).toBeTruthy();
+    expect(progressBar.getAttribute('aria-valuenow')).toBe('50');
   });
 
   it('redirects active timeline view and ignores timeline selection/saved view when timelineView is disabled', () => {

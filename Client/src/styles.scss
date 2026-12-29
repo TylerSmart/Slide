@@ -234,6 +234,24 @@ select {
   }
 }
 
+.compact-button-toggles {
+  --mat-button-toggle-height: 36px;
+  --mat-button-toggle-label-text-size: 0.8125rem;
+  --mat-button-toggle-shape: 9999px;
+  max-width: 100%;
+}
+
+mat-toolbar:is(.top-bar, .auth-header, .legal-header, .consent-header, .public-topbar) {
+  --mat-toolbar-container-background-color: transparent;
+  --mat-toolbar-container-text-color: var(--mat-sys-on-surface);
+  --mat-toolbar-standard-height: auto;
+  --mat-toolbar-mobile-height: auto;
+  height: auto;
+  min-height: 0;
+  white-space: normal;
+  font: inherit;
+}
+
 .mat-select-type-option,
 .chip-type-content {
   display: inline-flex;
@@ -504,6 +522,13 @@ mat-icon.mat-accent,
   line-height: 1;
 }
 
+.mat-mdc-button-base {
+  .mat-icon,
+  .mat-badge-content {
+    pointer-events: none;
+  }
+}
+
 .mat-mdc-button .mdc-button__label,
 .mat-mdc-unelevated-button .mdc-button__label,
 .mat-mdc-raised-button .mdc-button__label,
@@ -523,7 +548,9 @@ mat-icon.mat-accent,
     display: inline-block;
   }
 
-  span:not(:has(*)):not(.inbox-count-badge):not(.cart-pill-badge):not(.alert-pill-badge) {
+  span:not(:has(*)):not(.inbox-count-badge):not(.cart-pill-badge):not(.alert-pill-badge):not(
+      .inline-select-label
+    ):not(.parent-link-title) {
     text-box-trim: trim-both;
     text-box-edge: cap alphabetic;
   }
@@ -1474,21 +1501,14 @@ button.mat-mdc-chip-remove.mat-mdc-chip-trailing-icon {
   align-items: center;
   gap: 0.3rem;
 
-  .epic-progress-track {
+  .epic-progress-bar {
     width: 34px;
     height: 4px;
     border-radius: 999px;
-    background: var(--mat-sys-surface-container-highest);
     overflow: hidden;
     flex-shrink: 0;
-  }
-
-  .epic-progress-fill {
-    display: block;
-    height: 100%;
-    border-radius: 999px;
-    background: var(--mat-sys-primary);
-    transition: width 160ms ease;
+    --mat-progress-bar-active-indicator-height: 4px;
+    --mat-progress-bar-track-height: 4px;
   }
 }
 
@@ -1582,6 +1602,19 @@ button.mat-mdc-chip-remove.mat-mdc-chip-trailing-icon {
   }
 }
 
+:where(button.mat-mdc-list-item) {
+  border: none;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mat-mdc-form-field .mdc-notched-outline,
+.mat-mdc-form-field .mdc-floating-label {
+  pointer-events: none;
+}
+
 .offline-snapshot-banner {
   display: flex;
   align-items: center;
@@ -1606,38 +1639,39 @@ button.mat-mdc-chip-remove.mat-mdc-chip-trailing-icon {
 }
 
 .inline-select-trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem;
+  --mat-button-outlined-container-height: 34px;
+  --mat-button-outlined-container-shape: 6px;
+  --mat-button-outlined-horizontal-padding: 8px;
+  --mat-button-outlined-outline-color: var(--mat-sys-outline-variant);
+  --mat-button-outlined-label-text-color: var(--mat-sys-on-surface);
+  --mat-button-outlined-label-text-size: 0.8125rem;
+  --mat-button-outlined-label-text-line-height: 1.4;
+  --mat-button-outlined-label-text-weight: 400;
+  --mat-button-outlined-touch-target-display: none;
   width: 100%;
   min-width: 88px;
-  min-height: 30px;
-  padding: 0.2rem 0.35rem 0.2rem 0.55rem;
-  border-radius: 6px;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: transparent;
-  color: var(--mat-sys-on-surface);
-  font: inherit;
-  font-size: 0.8125rem;
-  line-height: 1.25;
+  min-height: 34px;
+  height: 34px;
+  padding-block: 0;
+  justify-content: space-between;
   text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
 
-  &:hover,
-  &:focus-visible {
-    background: var(--mat-sys-surface-container-high);
-    border-color: var(--mat-sys-outline);
-    outline: none;
+  > .mdc-button__label {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.25rem;
+    line-height: 1.4;
+    text-box-trim: none;
+    text-box-edge: auto;
   }
 
   .inline-select-label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.4;
+    text-box-trim: none;
+    text-box-edge: auto;
   }
 
   mat-icon {

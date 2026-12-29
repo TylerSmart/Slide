@@ -2,6 +2,8 @@
   <header class="timeline-toolbar">
     <div class="timeline-toolbar-left">
       <mat-button-toggle-group
+        class="compact-button-toggles"
+        hideSingleSelectionIndicator
         [value]="zoom()"
         (change)="setZoom($event.value)"
         aria-label="Timeline zoom scale"
@@ -192,7 +194,7 @@
                     <span
                       class="bar-resize-handle start"
                       (pointerdown)="onBarPointerDown($event, row, 'resize-start')"
-                      title="Drag to change start date"
+                      matTooltip="Drag to change start date"
                       data-testid="timeline-resize-start"
                     ></span>
                   }
@@ -201,7 +203,7 @@
                     <span
                       class="bar-resize-handle end"
                       (pointerdown)="onBarPointerDown($event, row, 'resize-end')"
-                      title="Drag to change due date"
+                      matTooltip="Drag to change due date"
                       data-testid="timeline-resize-end"
                     ></span>
                   }
@@ -232,6 +234,7 @@
               <button
                 mat-stroked-button
                 type="button"
+                class="unscheduled-schedule-btn"
                 (click)="scheduleCardToday(card)"
                 data-testid="timeline-schedule-today-btn"
               >

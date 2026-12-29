@@ -95,7 +95,7 @@ public sealed class PwaE2ETests : E2ETestBase
 
         await Page.Locator("a[aria-label='Back to boards']").ClickAsync();
         await Expect(Page).ToHaveURLAsync(new Regex(".*/boards$"));
-        await Expect(Page.Locator("article.board-card", new() { HasText = boardTitle }))
+        await Expect(Page.Locator("mat-card.board-card", new() { HasText = boardTitle }))
             .ToBeVisibleAsync();
 
         await Context.SetOfflineAsync(true);

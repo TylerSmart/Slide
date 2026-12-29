@@ -154,28 +154,31 @@
                     <span class="folder-count">({{ assignedWorkRows().overdue.length }})</span>
                   </h2>
                 </div>
-                <div class="work-item-list">
+                <mat-nav-list class="work-item-list" aria-label="Overdue work items">
                   @for (item of assignedWorkRows().overdue; track item.cardId) {
                     <a
+                      mat-list-item
                       class="work-item-row is-overdue"
                       [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
                     >
-                      <span
-                        class="work-project-dot"
-                        [style.background-color]="item.boardAccentColor"
-                      ></span>
-                      <span class="work-item-key">{{ item.cardKey }}</span>
-                      <span class="work-item-title">{{ item.title }}</span>
-                      <span class="work-project-pill">{{ item.boardTitle }}</span>
-                      <span class="work-status-pill">{{ item.columnTitle }}</span>
-                      @if (item.dueDate) {
-                        <span class="work-due overdue">
-                          Due {{ item.dueDate | date: 'MMM d' }}
-                        </span>
-                      }
+                      <span class="work-item-inner">
+                        <span
+                          class="work-project-dot"
+                          [style.background-color]="item.boardAccentColor"
+                        ></span>
+                        <span class="work-item-key">{{ item.cardKey }}</span>
+                        <span class="work-item-title">{{ item.title }}</span>
+                        <span class="work-project-pill">{{ item.boardTitle }}</span>
+                        <span class="work-status-pill">{{ item.columnTitle }}</span>
+                        @if (item.dueDate) {
+                          <span class="work-due overdue">
+                            Due {{ item.dueDate | date: 'MMM d' }}
+                          </span>
+                        }
+                      </span>
                     </a>
                   }
-                </div>
+                </mat-nav-list>
               </section>
             }
 
@@ -192,29 +195,32 @@
                     <mat-icon iconPositionEnd>open_in_new</mat-icon>
                   </a>
                 </div>
-                <div class="work-item-list">
+                <mat-nav-list class="work-item-list" aria-label="Assigned and active work items">
                   @for (item of assignedWorkRows().upcoming; track item.cardId) {
                     <a
+                      mat-list-item
                       class="work-item-row"
                       [routerLink]="['/boards', item.boardId, 'cards', item.cardKey]"
                     >
-                      <span
-                        class="work-project-dot"
-                        [style.background-color]="item.boardAccentColor"
-                      ></span>
-                      <span class="work-item-key">{{ item.cardKey }}</span>
-                      <span class="work-item-title">{{ item.title }}</span>
-                      <span class="work-project-pill">{{ item.boardTitle }}</span>
-                      <span class="work-status-pill">{{ item.columnTitle }}</span>
-                      @if (item.priority > 0) {
-                        <span class="work-priority-pill">{{ priorityLabel(item.priority) }}</span>
-                      }
-                      @if (item.dueDate) {
-                        <span class="work-due">{{ item.dueDate | date: 'MMM d' }}</span>
-                      }
+                      <span class="work-item-inner">
+                        <span
+                          class="work-project-dot"
+                          [style.background-color]="item.boardAccentColor"
+                        ></span>
+                        <span class="work-item-key">{{ item.cardKey }}</span>
+                        <span class="work-item-title">{{ item.title }}</span>
+                        <span class="work-project-pill">{{ item.boardTitle }}</span>
+                        <span class="work-status-pill">{{ item.columnTitle }}</span>
+                        @if (item.priority > 0) {
+                          <span class="work-priority-pill">{{ priorityLabel(item.priority) }}</span>
+                        }
+                        @if (item.dueDate) {
+                          <span class="work-due">{{ item.dueDate | date: 'MMM d' }}</span>
+                        }
+                      </span>
                     </a>
                   }
-                </div>
+                </mat-nav-list>
               </section>
             }
           } @else if (activeBoards().length === 0) {
@@ -450,7 +456,12 @@
 </section>
 
 <ng-template #projectCardTpl let-board>
-  <article class="board-card" [style.--project-accent]="board.accentColor" data-testid="board-card">
+  <mat-card
+    appearance="outlined"
+    class="board-card"
+    [style.--project-accent]="board.accentColor"
+    data-testid="board-card"
+  >
     <div class="board-card-top">
       <a class="board-link" [routerLink]="['/boards', board.id]">
         <span
@@ -554,8 +565,9 @@
       }
       @if (board.overdueCardCount > 0) {
         <button
+          mat-stroked-button
           type="button"
-          class="overdue-pill is-interactive"
+          class="overdue-pill is-interactive compact-btn"
           [matMenuTriggerFor]="overdueMenu"
           (click)="$event.stopPropagation()"
           matTooltip="View overdue items"
@@ -599,8 +611,9 @@
       }
       @if ((board.dueTodayCardCount ?? 0) > 0) {
         <button
+          mat-stroked-button
           type="button"
-          class="due-today-pill is-interactive"
+          class="due-today-pill is-interactive compact-btn"
           [matMenuTriggerFor]="dueTodayMenu"
           (click)="$event.stopPropagation()"
           matTooltip="View items due today"
@@ -641,5 +654,5 @@
         </mat-menu>
       }
     </div>
-  </article>
+  </mat-card>
 </ng-template>

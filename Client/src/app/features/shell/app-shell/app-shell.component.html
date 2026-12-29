@@ -1,7 +1,7 @@
 <div class="shell-layout">
   <a class="skip-link" href="#main-content">Skip to content</a>
 
-  <header class="top-bar">
+  <mat-toolbar class="top-bar">
     <a class="brand-section" routerLink="/boards" [attr.aria-label]="appName + ' home'">
       <span
         class="brand-badge"
@@ -253,7 +253,7 @@
         </button>
       </mat-menu>
     </div>
-  </header>
+  </mat-toolbar>
 
   <!-- Server Reconnection Banner -->
   @if (authService.isBackendUnreachable()) {
@@ -295,6 +295,7 @@
       routerLinkActive="active-mobile-link"
       [routerLinkActiveOptions]="{ exact: true }"
       class="mobile-nav-tab"
+      matRipple
       data-testid="mobile-nav-your-work-link"
     >
       <mat-icon>home_work</mat-icon>
@@ -304,6 +305,7 @@
       routerLink="/projects"
       routerLinkActive="active-mobile-link"
       class="mobile-nav-tab"
+      matRipple
       data-testid="mobile-nav-projects-link"
     >
       <mat-icon>view_kanban</mat-icon>
@@ -313,6 +315,7 @@
       routerLink="/focus"
       routerLinkActive="active-mobile-link"
       class="mobile-nav-tab"
+      matRipple
       data-testid="mobile-nav-focus-link"
     >
       <mat-icon>center_focus_strong</mat-icon>

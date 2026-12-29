@@ -9,21 +9,20 @@
     <a mat-stroked-button routerLink="/boards">Back to Projects</a>
   </div>
 } @else if (board(); as b) {
-  <div
+  <mat-sidenav-container
     class="jira-workspace-shell"
     [class.sidebar-collapsed]="sidebarCollapsed()"
     [class.mobile-sidebar-open]="mobileSidebarOpen()"
+    [hasBackdrop]="isMobileSidebar()"
   >
-    @if (mobileSidebarOpen()) {
-      <div
-        class="sidebar-mobile-backdrop"
-        role="presentation"
-        (click)="mobileSidebarOpen.set(false)"
-      ></div>
-    }
-
-    <aside
+    <mat-sidenav
       class="project-sidebar"
+      position="start"
+      [mode]="isMobileSidebar() ? 'over' : 'side'"
+      [opened]="!isMobileSidebar() || mobileSidebarOpen()"
+      [fixedInViewport]="isMobileSidebar()"
+      [disableClose]="!isMobileSidebar()"
+      (closedStart)="mobileSidebarOpen.set(false)"
       [attr.aria-label]="b.title + ' navigation'"
       data-testid="project-sidebar"
     >
@@ -93,23 +92,26 @@
           }
         </div>
 
-        <div class="sidebar-nav-list">
+        <mat-nav-list class="sidebar-nav-list">
           @for (sb of availableSubBoards(); track sb.id) {
             <div class="sidebar-subboard-row">
               <button
+                mat-list-item
                 type="button"
-                matRipple
                 class="sidebar-nav-btn"
                 [class.active]="activeSubBoard()?.id === sb.id && viewMode() === 'board'"
+                [activated]="activeSubBoard()?.id === sb.id && viewMode() === 'board'"
                 (click)="selectSubBoard(sb)"
                 [matTooltip]="sb.name"
                 matTooltipPosition="right"
                 data-testid="sub-board-nav-item"
               >
-                <mat-icon>{{ sb.icon }}</mat-icon>
-                @if (!sidebarCollapsed()) {
-                  <span class="nav-label">{{ sb.name }}</span>
-                }
+                <span class="sidebar-nav-inner">
+                  <mat-icon>{{ sb.icon }}</mat-icon>
+                  @if (!sidebarCollapsed()) {
+                    <span class="nav-label">{{ sb.name }}</span>
+                  }
+                </span>
               </button>
               @if (
                 !sidebarCollapsed() &&
@@ -132,217 +134,247 @@
               }
             </div>
           }
-        </div>
+        </mat-nav-list>
       </div>
 
       <div class="sidebar-section">
         @if (!sidebarCollapsed()) {
           <span class="sidebar-section-label">Planning Views</span>
         }
-        <div class="sidebar-nav-list">
+        <mat-nav-list class="sidebar-nav-list">
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'board'"
+            [activated]="viewMode() === 'board'"
             (click)="selectViewMode('board')"
             matTooltip="Board View"
             matTooltipPosition="right"
             data-testid="view-mode-board"
           >
-            <mat-icon>view_kanban</mat-icon>
-            @if (!sidebarCollapsed()) {
-              <span class="nav-label">Board</span>
-            }
+            <span class="sidebar-nav-inner">
+              <mat-icon>view_kanban</mat-icon>
+              @if (!sidebarCollapsed()) {
+                <span class="nav-label">Board</span>
+              }
+            </span>
           </button>
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="sidebar-nav-btn"
             [class.active]="viewMode() === 'list'"
+            [activated]="viewMode() === 'list'"
             (click)="selectViewMode('list')"
             matTooltip="List View"
             matTooltipPosition="right"
             data-testid="view-mode-list"
           >
-            <mat-icon>table_rows</mat-icon>
-            @if (!sidebarCollapsed()) {
-              <span class="nav-label">List / Issues</span>
-            }
+            <span class="sidebar-nav-inner">
+              <mat-icon>table_rows</mat-icon>
+              @if (!sidebarCollapsed()) {
+                <span class="nav-label">List / Issues</span>
+              }
+            </span>
           </button>
           @if (features().treeView) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               [class.active]="viewMode() === 'tree'"
+              [activated]="viewMode() === 'tree'"
               (click)="selectViewMode('tree')"
               matTooltip="Backlog / Tree View"
               matTooltipPosition="right"
               data-testid="view-mode-tree"
             >
-              <mat-icon>account_tree</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Backlog / Tree</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>account_tree</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Backlog / Tree</span>
+                }
+              </span>
             </button>
           }
           @if (features().calendarView) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               [class.active]="viewMode() === 'calendar'"
+              [activated]="viewMode() === 'calendar'"
               (click)="selectViewMode('calendar')"
               matTooltip="Calendar View"
               matTooltipPosition="right"
               data-testid="view-mode-calendar"
             >
-              <mat-icon>calendar_month</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Calendar</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>calendar_month</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Calendar</span>
+                }
+              </span>
             </button>
           }
           @if (features().timelineView) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               [class.active]="viewMode() === 'timeline'"
+              [activated]="viewMode() === 'timeline'"
               (click)="selectViewMode('timeline')"
               matTooltip="Timeline / Gantt View"
               matTooltipPosition="right"
               data-testid="view-mode-timeline"
             >
-              <mat-icon>view_timeline</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Timeline</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>view_timeline</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Timeline</span>
+                }
+              </span>
             </button>
           }
           @if (features().analyticsView) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               [class.active]="viewMode() === 'analytics'"
+              [activated]="viewMode() === 'analytics'"
               (click)="selectViewMode('analytics')"
               matTooltip="Flow Analytics"
               matTooltipPosition="right"
               data-testid="view-mode-analytics"
             >
-              <mat-icon>insights</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Analytics</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>insights</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Analytics</span>
+                }
+              </span>
             </button>
           }
-        </div>
+        </mat-nav-list>
       </div>
 
       <div class="sidebar-section sidebar-settings-section">
         @if (!sidebarCollapsed()) {
           <span class="sidebar-section-label">Project Setup</span>
         }
-        <div class="sidebar-nav-list">
+        <mat-nav-list class="sidebar-nav-list">
           @if (features().workItemTypes) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               (click)="openWorkItemTypesDialog()"
               matTooltip="Work Types & Workflows"
               matTooltipPosition="right"
               data-testid="manage-work-types-btn"
             >
-              <mat-icon>category</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Work Types &amp; Workflows</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>category</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Work Types &amp; Workflows</span>
+                }
+              </span>
             </button>
           }
           @if (isOwner()) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               (click)="openCustomFieldManager()"
               matTooltip="Custom Fields"
               matTooltipPosition="right"
               data-testid="manage-custom-fields-btn"
             >
-              <mat-icon>tune</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Custom Fields</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>tune</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Custom Fields</span>
+                }
+              </span>
             </button>
           }
           @if (features().labels) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               (click)="openLabelManager()"
               matTooltip="Labels"
               matTooltipPosition="right"
               data-testid="labels-btn"
             >
-              <mat-icon>label</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Labels</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>label</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Labels</span>
+                }
+              </span>
             </button>
           }
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="sidebar-nav-btn"
             (click)="openAutomations()"
             matTooltip="Automations & Templates"
             matTooltipPosition="right"
             data-testid="board-automations-btn"
           >
-            <mat-icon>bolt</mat-icon>
-            @if (!sidebarCollapsed()) {
-              <span class="nav-label">Automations</span>
-            }
+            <span class="sidebar-nav-inner">
+              <mat-icon>bolt</mat-icon>
+              @if (!sidebarCollapsed()) {
+                <span class="nav-label">Automations</span>
+              }
+            </span>
           </button>
           <button
+            mat-list-item
             type="button"
-            matRipple
             class="sidebar-nav-btn"
             (click)="openPortability()"
             matTooltip="Import & Export"
             matTooltipPosition="right"
             data-testid="board-portability-btn"
           >
-            <mat-icon>import_export</mat-icon>
-            @if (!sidebarCollapsed()) {
-              <span class="nav-label">Import &amp; Export</span>
-            }
+            <span class="sidebar-nav-inner">
+              <mat-icon>import_export</mat-icon>
+              @if (!sidebarCollapsed()) {
+                <span class="nav-label">Import &amp; Export</span>
+              }
+            </span>
           </button>
           @if (isOwner()) {
             <button
+              mat-list-item
               type="button"
-              matRipple
               class="sidebar-nav-btn"
               (click)="openBoardSettings()"
               matTooltip="Project Settings"
               matTooltipPosition="right"
               data-testid="board-settings-btn"
             >
-              <mat-icon>settings</mat-icon>
-              @if (!sidebarCollapsed()) {
-                <span class="nav-label">Project Settings</span>
-              }
+              <span class="sidebar-nav-inner">
+                <mat-icon>settings</mat-icon>
+                @if (!sidebarCollapsed()) {
+                  <span class="nav-label">Project Settings</span>
+                }
+              </span>
             </button>
           }
-        </div>
+        </mat-nav-list>
       </div>
-    </aside>
+    </mat-sidenav>
 
-    <div class="workspace-main">
+    <mat-sidenav-content class="workspace-main">
       <div
         class="board-surface"
         [class]="'board-surface bg-' + backgroundClass()"
@@ -459,10 +491,14 @@
               (click)="toggleMobileFilters()"
               data-testid="mobile-filter-toggle-btn"
             >
-              <mat-icon>tune</mat-icon>
-              @if (activeFilterCount() > 0) {
-                <span class="mobile-filter-count">{{ activeFilterCount() }}</span>
-              }
+              <mat-icon
+                aria-hidden="false"
+                [matBadge]="activeFilterCount()"
+                [matBadgeHidden]="activeFilterCount() === 0"
+                matBadgeColor="primary"
+              >
+                tune
+              </mat-icon>
             </button>
 
             @if (canEdit()) {
@@ -533,7 +569,7 @@
                   <span>{{ selectionMode() ? 'Exit Multi-Select' : 'Select Work Items' }}</span>
                 </button>
               }
-              <hr class="mobile-menu-divider mobile-only-menu-item" />
+              <mat-divider class="mobile-menu-divider mobile-only-menu-item"></mat-divider>
               @if (
                 canEdit() && activeSubBoard() && !activeSubBoard()!.id.startsWith('virtual-main-')
               ) {
@@ -651,8 +687,9 @@
         @if (!mobileFiltersOpen() && activeFilterCount() > 0) {
           <div class="mobile-active-filters-strip" data-testid="mobile-active-filters-strip">
             <button
+              mat-button
               type="button"
-              class="mobile-active-filters-summary"
+              class="mobile-active-filters-summary compact-btn"
               (click)="mobileFiltersOpen.set(true)"
             >
               <mat-icon aria-hidden="true">tune</mat-icon>
@@ -912,7 +949,7 @@
                     </button>
                   }
                   @if (isBoardSorted()) {
-                    <div class="board-sort-menu-divider" role="separator"></div>
+                    <mat-divider class="board-sort-menu-divider"></mat-divider>
                     <button
                       mat-menu-item
                       type="button"
@@ -1071,18 +1108,27 @@
                 {{ filterGroup().logic === 'or' ? 'ANY (OR)' : 'ALL (AND)' }}
               </span>
             }
-            @for (chip of activeConditionChips(); track chip.id) {
-              <button
-                type="button"
-                class="active-filter-chip"
-                (click)="removeActiveFilterChip(chip)"
-                [matTooltip]="'Remove filter: ' + chip.label"
-                data-testid="active-filter-chip"
-              >
-                <span>{{ chip.label }}</span>
-                <mat-icon aria-hidden="true">close</mat-icon>
-              </button>
-            }
+            <mat-chip-set class="compact-mat-chips" aria-label="Active filters">
+              @for (chip of activeConditionChips(); track chip.id) {
+                <mat-chip
+                  class="active-filter-chip"
+                  [removable]="true"
+                  (removed)="removeActiveFilterChip(chip)"
+                  [matTooltip]="'Remove filter: ' + chip.label"
+                  data-testid="active-filter-chip"
+                >
+                  <span>{{ chip.label }}</span>
+                  <button
+                    matChipRemove
+                    type="button"
+                    (click)="removeActiveFilterChip(chip)"
+                    [attr.aria-label]="'Remove filter: ' + chip.label"
+                  >
+                    <mat-icon>cancel</mat-icon>
+                  </button>
+                </mat-chip>
+              }
+            </mat-chip-set>
             <button
               mat-button
               type="button"
@@ -1374,7 +1420,12 @@
         }
 
         @if (showArchivePanel()) {
-          <section class="archive-drawer" aria-label="Archived cards">
+          <mat-expansion-panel
+            class="archive-drawer"
+            [expanded]="true"
+            hideToggle
+            aria-label="Archived cards"
+          >
             <div class="archive-drawer-header">
               <h2>Archived Items ({{ archivedCards().length }})</h2>
               <button
@@ -1391,7 +1442,7 @@
             } @else {
               <div class="archive-list">
                 @for (ac of archivedCards(); track ac.id) {
-                  <div class="archive-item">
+                  <mat-card appearance="outlined" class="archive-item">
                     <div class="archive-item-info">
                       <span class="card-key">{{ ac.cardKey }}</span>
                       <span>{{ ac.title }}</span>
@@ -1411,11 +1462,11 @@
                         </button>
                       </div>
                     }
-                  </div>
+                  </mat-card>
                 }
               </div>
             }
-          </section>
+          </mat-expansion-panel>
         }
 
         @if (viewMode() === 'list') {
@@ -1764,173 +1815,172 @@
                 </button>
               </div>
             }
-            @for (row of swimlaneRows(); track row.id) {
-              @let rowCount = swimlaneRowCardCount(row);
-              @let collapsed = isSwimlaneRowCollapsed(row);
-              <section
-                class="swimlane-row"
-                [class.is-collapsed]="collapsed"
-                [class.is-empty]="rowCount === 0"
-                data-testid="swimlane-row"
-              >
-                <header class="swimlane-row-header">
-                  <div
-                    class="swimlane-row-title"
-                    role="button"
-                    tabindex="0"
-                    [attr.aria-expanded]="!collapsed"
-                    (click)="toggleSwimlaneRow(row)"
-                    (keydown.enter)="toggleSwimlaneRow(row)"
-                    (keydown.space)="$event.preventDefault(); toggleSwimlaneRow(row)"
+            <mat-accordion multi class="swimlane-accordion">
+              @for (row of swimlaneRows(); track row.id) {
+                @let rowCount = swimlaneRowCardCount(row);
+                @let collapsed = isSwimlaneRowCollapsed(row);
+                <mat-expansion-panel
+                  hideToggle
+                  [expanded]="!collapsed"
+                  (opened)="onSwimlanePanelOpened(row)"
+                  (closed)="onSwimlanePanelClosed(row)"
+                  class="swimlane-row"
+                  [class.is-collapsed]="collapsed"
+                  [class.is-empty]="rowCount === 0"
+                  data-testid="swimlane-row"
+                >
+                  <mat-expansion-panel-header
+                    class="swimlane-row-header"
+                    [attr.aria-label]="(collapsed ? 'Expand ' : 'Collapse ') + row.title"
+                    data-testid="swimlane-collapse-btn"
                   >
-                    <button
-                      mat-icon-button
-                      type="button"
-                      class="compact-icon-btn swimlane-collapse-btn"
-                      [attr.aria-label]="(collapsed ? 'Expand ' : 'Collapse ') + row.title"
-                      [attr.aria-expanded]="!collapsed"
-                      (click)="$event.stopPropagation(); toggleSwimlaneRow(row)"
-                      data-testid="swimlane-collapse-btn"
-                    >
-                      <mat-icon>{{ collapsed ? 'chevron_right' : 'expand_more' }}</mat-icon>
-                    </button>
-                    @if (row.icon) {
-                      <mat-icon [style.color]="row.color" aria-hidden="true">
-                        {{ row.icon }}
+                    <div class="swimlane-row-title">
+                      <mat-icon class="swimlane-chevron" aria-hidden="true">
+                        {{ collapsed ? 'chevron_right' : 'expand_more' }}
                       </mat-icon>
-                    } @else if (row.color) {
-                      <span class="lane-dot" [style.background-color]="row.color"></span>
-                    }
-                    <h2>{{ row.title }}</h2>
-                    <span class="swimlane-count-badge" data-testid="swimlane-row-count">
-                      {{ rowCount }}
-                    </span>
-                  </div>
-                  @if (row.isCustom && row.customLane && canEdit()) {
-                    <div class="swimlane-row-actions">
-                      <button
-                        mat-icon-button
-                        type="button"
-                        class="compact-icon-btn"
-                        (click)="openEditSwimlane(row.customLane)"
-                        [attr.aria-label]="'Edit swimlane ' + row.title"
-                      >
-                        <mat-icon>edit</mat-icon>
-                      </button>
-                      <button
-                        mat-icon-button
-                        type="button"
-                        class="compact-icon-btn"
-                        (click)="deleteSwimlane(row.customLane)"
-                        [attr.aria-label]="'Delete swimlane ' + row.title"
-                      >
-                        <mat-icon>delete</mat-icon>
-                      </button>
+                      @if (row.icon) {
+                        <mat-icon [style.color]="row.color" aria-hidden="true">
+                          {{ row.icon }}
+                        </mat-icon>
+                      } @else if (row.color) {
+                        <span class="lane-dot" [style.background-color]="row.color"></span>
+                      }
+                      <h2>{{ row.title }}</h2>
+                      <span class="swimlane-count-badge" data-testid="swimlane-row-count">
+                        {{ rowCount }}
+                      </span>
                     </div>
-                  }
-                </header>
+                  </mat-expansion-panel-header>
 
-                @if (!collapsed) {
-                  <div class="swimlane-cells">
-                    @for (col of visibleBoardColumns(); track col.id) {
-                      <div
-                        class="swimlane-cell"
-                        [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
-                      >
-                        <div class="cell-column-label">
-                          <span>{{ col.title }}</span>
-                          <span>({{ getBoardColumnCards(col, row).length }})</span>
-                        </div>
-
-                        <div
-                          class="card-drop-zone"
-                          cdkDropList
-                          [cdkDropListData]="dropTarget(col.id, row.swimlaneId, row.dynamicValue)"
-                          [cdkDropListSortingDisabled]="isBoardSorted()"
-                          (cdkDropListDropped)="onCardDrop($event)"
+                  @if (!collapsed) {
+                    @if (row.isCustom && row.customLane && canEdit()) {
+                      <div class="swimlane-row-actions">
+                        <button
+                          mat-button
+                          type="button"
+                          class="compact-btn"
+                          (click)="openEditSwimlane(row.customLane)"
+                          [attr.aria-label]="'Edit swimlane ' + row.title"
                         >
-                          @for (card of getBoardColumnCards(col, row); track card.id) {
-                            <article
-                              class="kanban-card"
-                              [class.density-compact]="density() === cardDensityConstants.Compact"
-                              [class.density-detailed]="density() === cardDensityConstants.Detailed"
-                              [class.is-selected]="selectedCardIds().has(card.id)"
-                              [class.is-keyboard-focused]="focusedCardId() === card.id"
-                              [class.is-flagged]="card.isFlagged"
-                              cdkDrag
-                              [cdkDragData]="card"
-                              [cdkDragDisabled]="!canEdit()"
-                              (cdkDragStarted)="draggingCard.set(card)"
-                              (cdkDragEnded)="draggingCard.set(null)"
-                              data-testid="kanban-card"
-                              [attr.data-card-id]="card.id"
-                              [attr.data-card-key]="card.cardKey"
-                            >
-                              <ng-container
-                                [ngTemplateOutlet]="kanbanCardBodyTpl"
-                                [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
-                              />
-                            </article>
-                          }
-                        </div>
+                          <mat-icon>edit</mat-icon>
+                          <span>Edit lane</span>
+                        </button>
+                        <button
+                          mat-button
+                          color="warn"
+                          type="button"
+                          class="compact-btn"
+                          (click)="deleteSwimlane(row.customLane)"
+                          [attr.aria-label]="'Delete swimlane ' + row.title"
+                        >
+                          <mat-icon>delete</mat-icon>
+                          <span>Delete lane</span>
+                        </button>
+                      </div>
+                    }
+                    <div class="swimlane-cells">
+                      @for (col of visibleBoardColumns(); track col.id) {
+                        <div
+                          class="swimlane-cell"
+                          [class.workflow-disallowed]="isColumnWorkflowDisallowedForDrag(col)"
+                        >
+                          <div class="cell-column-label">
+                            <span>{{ col.title }}</span>
+                            <span>({{ getBoardColumnCards(col, row).length }})</span>
+                          </div>
 
-                        @if (hiddenDoneCountForBoardColumn(col) > 0 && !hasActiveFilters()) {
                           <div
-                            class="column-expired-done-footer"
-                            data-testid="column-expired-done-footer"
+                            class="card-drop-zone"
+                            cdkDropList
+                            [cdkDropListData]="dropTarget(col.id, row.swimlaneId, row.dynamicValue)"
+                            [cdkDropListSortingDisabled]="isBoardSorted()"
+                            (cdkDropListDropped)="onCardDrop($event)"
                           >
+                            @for (card of getBoardColumnCards(col, row); track card.id) {
+                              <article
+                                class="kanban-card"
+                                [class.density-compact]="density() === cardDensityConstants.Compact"
+                                [class.density-detailed]="
+                                  density() === cardDensityConstants.Detailed
+                                "
+                                [class.is-selected]="selectedCardIds().has(card.id)"
+                                [class.is-keyboard-focused]="focusedCardId() === card.id"
+                                [class.is-flagged]="card.isFlagged"
+                                cdkDrag
+                                [cdkDragData]="card"
+                                [cdkDragDisabled]="!canEdit()"
+                                (cdkDragStarted)="draggingCard.set(card)"
+                                (cdkDragEnded)="draggingCard.set(null)"
+                                data-testid="kanban-card"
+                                [attr.data-card-id]="card.id"
+                                [attr.data-card-key]="card.cardKey"
+                              >
+                                <ng-container
+                                  [ngTemplateOutlet]="kanbanCardBodyTpl"
+                                  [ngTemplateOutletContext]="{ card: card, col: col, boardRef: b }"
+                                />
+                              </article>
+                            }
+                          </div>
+
+                          @if (hiddenDoneCountForBoardColumn(col) > 0 && !hasActiveFilters()) {
+                            <div
+                              class="column-expired-done-footer"
+                              data-testid="column-expired-done-footer"
+                            >
+                              <button
+                                mat-button
+                                type="button"
+                                class="compact-btn"
+                                (click)="toggleShowExpiredDoneCards()"
+                                data-testid="toggle-expired-done-btn"
+                              >
+                                <mat-icon>{{
+                                  showExpiredDoneCards() ? 'visibility_off' : 'history'
+                                }}</mat-icon>
+                                <span>
+                                  {{
+                                    showExpiredDoneCards()
+                                      ? 'Hide ' +
+                                        hiddenDoneCountForBoardColumn(col) +
+                                        ' older (> ' +
+                                        doneRetentionDays() +
+                                        'd)'
+                                      : 'Show ' +
+                                        hiddenDoneCountForBoardColumn(col) +
+                                        ' older (> ' +
+                                        doneRetentionDays() +
+                                        'd)'
+                                  }}
+                                </span>
+                              </button>
+                            </div>
+                          }
+
+                          @if (canCreateInBoardColumn(col)) {
                             <button
                               mat-button
                               type="button"
-                              class="compact-btn"
-                              (click)="toggleShowExpiredDoneCards()"
-                              data-testid="toggle-expired-done-btn"
+                              class="quick-add-trigger"
+                              (click)="openCreateCardDialog(col, row)"
+                              data-testid="quick-add-trigger"
                             >
-                              <mat-icon>{{
-                                showExpiredDoneCards() ? 'visibility_off' : 'history'
-                              }}</mat-icon>
-                              <span>
-                                {{
-                                  showExpiredDoneCards()
-                                    ? 'Hide ' +
-                                      hiddenDoneCountForBoardColumn(col) +
-                                      ' older (> ' +
-                                      doneRetentionDays() +
-                                      'd)'
-                                    : 'Show ' +
-                                      hiddenDoneCountForBoardColumn(col) +
-                                      ' older (> ' +
-                                      doneRetentionDays() +
-                                      'd)'
-                                }}
-                              </span>
+                              <mat-icon>add</mat-icon>
+                              <span>Create</span>
                             </button>
-                          </div>
-                        }
-
-                        @if (canCreateInBoardColumn(col)) {
-                          <button
-                            mat-button
-                            type="button"
-                            class="quick-add-trigger"
-                            (click)="openCreateCardDialog(col, row)"
-                            data-testid="quick-add-trigger"
-                          >
-                            <mat-icon>add</mat-icon>
-                            <span>Create</span>
-                          </button>
-                        }
-                      </div>
-                    }
-                  </div>
-                }
-              </section>
-            }
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </mat-expansion-panel>
+              }
+            </mat-accordion>
           </div>
         }
       </div>
-    </div>
-  </div>
+    </mat-sidenav-content>
+  </mat-sidenav-container>
 }
 
 <ng-template #kanbanCardBodyTpl let-card="card" let-col="col" let-boardRef="boardRef">
@@ -2119,14 +2169,12 @@
           >
             <mat-icon aria-hidden="true">account_tree</mat-icon>
             <span>{{ card.completedChildCardCount }}/{{ card.childCardCount }}</span>
-            <span class="epic-progress-track" aria-hidden="true">
-              <span
-                class="epic-progress-fill"
-                [style.width.%]="
-                  ((card.completedChildCardCount ?? 0) / (card.childCardCount || 1)) * 100
-                "
-              ></span>
-            </span>
+            <mat-progress-bar
+              mode="determinate"
+              class="epic-progress-bar"
+              [value]="((card.completedChildCardCount ?? 0) / (card.childCardCount || 1)) * 100"
+              aria-hidden="true"
+            ></mat-progress-bar>
           </span>
         }
         @if (features().comments && card.commentCount > 0) {

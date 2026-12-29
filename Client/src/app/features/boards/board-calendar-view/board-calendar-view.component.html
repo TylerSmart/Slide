@@ -61,26 +61,24 @@
         <span>{{ completedToggleLabel() }}</span>
       </button>
 
-      <div class="cal-mode-toggle" role="group" aria-label="Calendar granularity">
-        <button
-          mat-stroked-button
-          type="button"
-          [class.active-mode]="mode() === 'month'"
+      <mat-button-toggle-group
+        class="cal-mode-toggle compact-button-toggles"
+        hideSingleSelectionIndicator
+        [value]="mode()"
+        (change)="setMode($event.value)"
+        aria-label="Calendar granularity"
+      >
+        <mat-button-toggle
+          value="month"
           (click)="setMode('month')"
           data-testid="calendar-mode-month"
         >
           Month
-        </button>
-        <button
-          mat-stroked-button
-          type="button"
-          [class.active-mode]="mode() === 'week'"
-          (click)="setMode('week')"
-          data-testid="calendar-mode-week"
-        >
+        </mat-button-toggle>
+        <mat-button-toggle value="week" (click)="setMode('week')" data-testid="calendar-mode-week">
           Week
-        </button>
-      </div>
+        </mat-button-toggle>
+      </mat-button-toggle-group>
     </div>
   </header>
 
@@ -164,8 +162,9 @@
                     }
                     @if (canEdit()) {
                       <button
+                        mat-icon-button
                         type="button"
-                        class="day-add-btn"
+                        class="compact-icon-btn day-add-btn"
                         [attr.aria-label]="'Create card for ' + day.isoDate"
                         [matTooltip]="'Create card for ' + day.isoDate"
                         (click)="onCreateForDay(day.isoDate, $event)"

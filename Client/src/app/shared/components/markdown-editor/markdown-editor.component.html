@@ -63,7 +63,7 @@
         <mat-icon>code</mat-icon>
       </button>
 
-      <span class="md-toolbar-divider" aria-hidden="true"></span>
+      <mat-divider [vertical]="true" class="md-toolbar-divider"></mat-divider>
 
       <button
         mat-icon-button
@@ -105,7 +105,7 @@
         <mat-icon>data_object</mat-icon>
       </button>
 
-      <span class="md-toolbar-divider" aria-hidden="true"></span>
+      <mat-divider [vertical]="true" class="md-toolbar-divider"></mat-divider>
 
       <button
         mat-icon-button
@@ -147,7 +147,7 @@
         <mat-icon>checklist</mat-icon>
       </button>
 
-      <span class="md-toolbar-divider" aria-hidden="true"></span>
+      <mat-divider [vertical]="true" class="md-toolbar-divider"></mat-divider>
 
       <button
         mat-icon-button
@@ -195,27 +195,41 @@
 
   @if (linkBarOpen()) {
     <div class="md-link-bar" data-testid="md-link-bar">
-      <input
-        type="text"
-        class="md-link-input"
-        [value]="linkTextDraft()"
-        (input)="linkTextDraft.set($any($event.target).value)"
-        (keydown)="onLinkBarKeydown($event)"
-        placeholder="Link text (optional)"
-        aria-label="Link text"
-        data-testid="md-link-text-input"
-      />
-      <input
-        #linkUrlInput
-        type="url"
-        class="md-link-input md-link-url"
-        [value]="linkUrlDraft()"
-        (input)="linkUrlDraft.set($any($event.target).value); linkError.set(null)"
-        (keydown)="onLinkBarKeydown($event)"
-        placeholder="https://example.com"
-        aria-label="Link URL"
-        data-testid="md-link-url-input"
-      />
+      <mat-form-field
+        appearance="outline"
+        subscriptSizing="dynamic"
+        class="compact-mat-field md-link-field"
+      >
+        <input
+          matInput
+          type="text"
+          class="md-link-input"
+          [value]="linkTextDraft()"
+          (input)="linkTextDraft.set($any($event.target).value)"
+          (keydown)="onLinkBarKeydown($event)"
+          placeholder="Link text (optional)"
+          aria-label="Link text"
+          data-testid="md-link-text-input"
+        />
+      </mat-form-field>
+      <mat-form-field
+        appearance="outline"
+        subscriptSizing="dynamic"
+        class="compact-mat-field md-link-url-field"
+      >
+        <input
+          #linkUrlInput
+          matInput
+          type="url"
+          class="md-link-input md-link-url"
+          [value]="linkUrlDraft()"
+          (input)="linkUrlDraft.set($any($event.target).value); linkError.set(null)"
+          (keydown)="onLinkBarKeydown($event)"
+          placeholder="https://example.com"
+          aria-label="Link URL"
+          data-testid="md-link-url-input"
+        />
+      </mat-form-field>
       <div class="md-link-bar-actions">
         <button
           mat-flat-button
@@ -239,12 +253,12 @@
         </button>
       </div>
       @if (linkError()) {
-        <span class="md-link-error" data-testid="md-link-error">{{ linkError() }}</span>
+        <mat-error class="md-link-error" data-testid="md-link-error">{{ linkError() }}</mat-error>
       }
     </div>
   }
 
-  <div class="md-surface-wrap">
+  <div class="md-surface-wrap" cdkOverlayOrigin #acOrigin="cdkOverlayOrigin">
     @if (mode() === 'rich') {
       <div
         #richSurface
@@ -268,6 +282,9 @@
       <textarea
         #markdownTextarea
         class="md-markdown-textarea"
+        cdkTextareaAutosize
+        [cdkAutosizeMinRows]="minRows()"
+        [cdkAutosizeMaxRows]="18"
         [rows]="minRows()"
         [attr.maxlength]="maxLength()"
         [disabled]="isDisabled()"
@@ -294,8 +311,14 @@
       ></div>
     }
 
-    @if (autocompleteSuggestions().length > 0 && autocompleteContext()) {
-      <div
+    <ng-template
+      cdkConnectedOverlay
+      [cdkConnectedOverlayOrigin]="acOrigin"
+      [cdkConnectedOverlayOpen]="autocompleteSuggestions().length > 0 && !!autocompleteContext()"
+      [cdkConnectedOverlayPositions]="autocompletePositions"
+      [cdkConnectedOverlayMinWidth]="260"
+    >
+      <mat-action-list
         class="md-autocomplete-popup"
         role="listbox"
         aria-label="Autocomplete suggestions"
@@ -303,22 +326,26 @@
       >
         @for (item of autocompleteSuggestions(); track item.insertText; let idx = $index) {
           <button
+            mat-list-item
             type="button"
             class="md-autocomplete-option"
             role="option"
             [class.is-active]="autocompleteActiveIndex() === idx"
+            [activated]="autocompleteActiveIndex() === idx"
             [attr.aria-selected]="autocompleteActiveIndex() === idx"
             (mousedown)="$event.preventDefault()"
             (click)="selectAutocompleteSuggestion(item)"
             data-testid="md-autocomplete-option"
           >
-            <span class="md-ac-primary">{{ item.primary }}</span>
-            @if (item.secondary) {
-              <span class="md-ac-secondary">{{ item.secondary }}</span>
-            }
+            <span class="md-ac-row">
+              <span class="md-ac-primary">{{ item.primary }}</span>
+              @if (item.secondary) {
+                <span class="md-ac-secondary">{{ item.secondary }}</span>
+              }
+            </span>
           </button>
         }
-      </div>
-    }
+      </mat-action-list>
+    </ng-template>
   </div>
 </div>

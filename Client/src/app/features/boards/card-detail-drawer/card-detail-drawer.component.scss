@@ -2,28 +2,38 @@
   display: contents;
 }
 
-.drawer-backdrop {
+.drawer-overlay-container {
   position: fixed;
   inset: 0;
   z-index: 150;
-  background: color-mix(in srgb, #000000 45%, transparent);
+  background: transparent;
+  --mat-sidenav-scrim-color: color-mix(in srgb, #000000 45%, transparent);
+  --mat-sidenav-container-background-color: var(--mat-sys-surface);
+  --mat-sidenav-container-text-color: var(--mat-sys-on-surface);
+  --mat-sidenav-container-shape: 0px;
+}
+
+.drawer-spacer-content {
+  display: block;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .drawer-panel {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 160;
   width: min(580px, 100vw);
   max-width: 100vw;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
   background: var(--mat-sys-surface);
   color: var(--mat-sys-on-surface);
   border-left: 1px solid var(--mat-sys-outline-variant);
   box-shadow: var(--mat-sys-level4);
+
+  ::ng-deep .mat-drawer-inner-container {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
 
   &.is-expanded {
     width: min(920px, 96vw);
@@ -31,7 +41,7 @@
     right: auto;
     top: 1.5rem;
     bottom: 1.5rem;
-    transform: translateX(-50%);
+    transform: translateX(-50%) !important;
     border-radius: 1rem;
     border: none;
     box-shadow:
@@ -1178,14 +1188,20 @@
   border: 1px solid transparent;
 
   &.is-interactive {
+    --mat-button-outlined-container-height: 28px;
+    --mat-button-outlined-horizontal-padding: 10px;
+    --mat-button-outlined-label-text-size: 0.78rem;
+    --mat-button-outlined-label-text-weight: 650;
+    --mat-button-outlined-container-shape: 999px;
+    --mat-button-outlined-outline-color: transparent;
+    --mat-button-outlined-label-text-color: var(--mat-sys-on-secondary-container);
+    --mat-button-outlined-touch-target-display: none;
+    min-height: 28px;
+    height: 28px;
     cursor: pointer;
-    font-family: inherit;
-    transition:
-      background-color 140ms ease,
-      border-color 140ms ease;
 
     &:hover:not(:disabled) {
-      border-color: var(--mat-sys-primary);
+      --mat-button-outlined-outline-color: var(--mat-sys-primary);
       background: color-mix(
         in srgb,
         var(--mat-sys-secondary-container) 82%,
@@ -1371,42 +1387,32 @@
 }
 
 .view-label-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.28rem 0.6rem;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  line-height: 1;
-  border: 1px solid color-mix(in srgb, var(--pill-color, #64748b) 35%, transparent);
-  background: color-mix(in srgb, var(--pill-color, #64748b) 14%, var(--mat-sys-surface));
-  color: var(--mat-sys-on-surface);
+  --mat-chip-elevated-container-color: color-mix(
+    in srgb,
+    var(--pill-color, #64748b) 14%,
+    var(--mat-sys-surface)
+  );
+  --mat-chip-outline-color: color-mix(in srgb, var(--pill-color, #64748b) 35%, transparent);
+  --mat-chip-label-text-color: var(--mat-sys-on-surface);
+  --mat-chip-label-text-weight: 600;
 
-  > span:not(.chip-dot) {
-    display: block;
-    text-box-trim: trim-both;
-    text-box-edge: cap alphabetic;
+  ::ng-deep .mdc-evolution-chip__text-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
 }
 
 .view-assignee-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.2rem 0.6rem 0.2rem 0.25rem;
-  border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 550;
-  line-height: 1;
-  border: 1px solid var(--mat-sys-outline-variant);
-  background: var(--mat-sys-surface-container-low);
-  color: var(--mat-sys-on-surface);
+  --mat-chip-elevated-container-color: var(--mat-sys-surface-container-low);
+  --mat-chip-outline-color: var(--mat-sys-outline-variant);
+  --mat-chip-label-text-color: var(--mat-sys-on-surface);
+  --mat-chip-label-text-weight: 550;
 
-  > span:not(.view-assignee-avatar) {
-    display: block;
-    text-box-trim: trim-both;
-    text-box-edge: cap alphabetic;
+  ::ng-deep .mdc-evolution-chip__text-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
   }
 }
 
@@ -1496,7 +1502,7 @@
   .drawer-panel.is-expanded {
     inset: 0;
     width: 100vw;
-    transform: none;
+    transform: none !important;
     border-radius: 0;
     box-shadow: none;
   }

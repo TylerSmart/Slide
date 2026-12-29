@@ -8,6 +8,7 @@ import {
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
@@ -63,6 +64,7 @@ const PRIORITY_LABELS: Record<CardPriority, string> = {
     NgTemplateOutlet,
     RouterLink,
     MatButtonModule,
+    MatCardModule,
     MatIconModule,
     MatMenuModule,
     MatProgressSpinnerModule,

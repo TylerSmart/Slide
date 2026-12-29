@@ -1,16 +1,10 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  DestroyRef,
-  OnInit,
-  computed,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
 import { MatChipsModule } from '@angular/material/chips';
+import { provideNativeDateAdapter } from '@angular/material/core';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -18,6 +12,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTimepickerModule } from '@angular/material/timepicker';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { apiErrorMessage } from '../../../core/api/api-error';
 import { formatApiTime } from '../../../core/api/iso-date';
@@ -46,6 +41,7 @@ const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
   imports: [
     ReactiveFormsModule,
     MatButtonModule,
+    MatCardModule,
     MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
@@ -53,11 +49,12 @@ const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
     MatProgressSpinnerModule,
     MatSelectModule,
     MatSlideToggleModule,
+    MatTimepickerModule,
     MatTooltipModule,
   ],
+  providers: [provideNativeDateAdapter()],
   templateUrl: './notification-preferences-panel.component.html',
   styleUrl: './notification-preferences-panel.component.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NotificationPreferencesPanelComponent implements OnInit {
   private readonly fb = inject(FormBuilder);
@@ -75,6 +72,9 @@ export class NotificationPreferencesPanelComponent implements OnInit {
   protected readonly utcHours = Array.from({ length: 24 }, (_, idx) => idx);
   private readonly detectedTimeZone = detectBrowserTimeZone();
   protected readonly timeZoneOptions = signal<string[]>(buildTimeZoneOptions());
+  protected readonly draftReminderDate = computed<Date | null>(() =>
+    this.timeStringToDate(this.draftReminderTime()),
+  );
 
   protected readonly canAddDraftReminderTime = computed(() => {
     const normalized = this.normalizeTimeValue(this.draftReminderTime());
@@ -130,9 +130,14 @@ export class NotificationPreferencesPanelComponent implements OnInit {
       });
   }
 
-  protected onDraftReminderTimeInput(event: Event): void {
-    const input = event.target as HTMLInputElement | null;
-    this.draftReminderTime.set(input?.value ?? '');
+  protected onDraftReminderDateChange(value: Date | null): void {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+      const hours = value.getHours().toString().padStart(2, '0');
+      const minutes = value.getMinutes().toString().padStart(2, '0');
+      this.draftReminderTime.set(`${hours}:${minutes}`);
+      return;
+    }
+    this.draftReminderTime.set('');
   }
 
   protected addReminderTime(): void {
@@ -233,6 +238,19 @@ export class NotificationPreferencesPanelComponent implements OnInit {
       dueTodayReminderTime: times[0],
       timeZoneId: tz,
     });
+  }
+
+  private timeStringToDate(raw: string | null | undefined): Date | null {
+    const normalized = this.normalizeTimeValue(raw);
+    if (!normalized) {
+      return null;
+    }
+    const [hoursText, minutesText] = normalized.split(':');
+    const hours = Number.parseInt(hoursText, 10);
+    const minutes = Number.parseInt(minutesText, 10);
+    const date = new Date();
+    date.setHours(hours, minutes, 0, 0);
+    return date;
   }
 
   private normalizeTimeValue(raw: string | null | undefined): string | null {

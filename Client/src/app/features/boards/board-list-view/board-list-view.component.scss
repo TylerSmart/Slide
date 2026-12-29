@@ -271,18 +271,15 @@ td.col-flagged {
 }
 
 .list-flag-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.24rem;
+  --mat-button-outlined-container-height: 26px;
+  --mat-button-outlined-container-shape: 999px;
+  --mat-button-outlined-horizontal-padding: 8px;
+  --mat-button-outlined-label-text-size: 0.74rem;
+  --mat-button-outlined-label-text-weight: 600;
+  --mat-button-outlined-touch-target-display: none;
   max-width: 100%;
-  padding: 0.14rem 0.5rem;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  font: inherit;
-  font-size: 0.74rem;
-  font-weight: 600;
+  min-width: 0;
   white-space: nowrap;
-  cursor: pointer;
 
   mat-icon {
     font-size: 14px;
@@ -293,14 +290,13 @@ td.col-flagged {
 
   &.is-flagged {
     background: var(--app-warning-container);
-    color: var(--app-on-warning-container);
-    border-color: color-mix(in srgb, var(--app-warning) 35%, transparent);
+    --mat-button-outlined-label-text-color: var(--app-on-warning-container);
+    --mat-button-outlined-outline-color: color-mix(in srgb, var(--app-warning) 35%, transparent);
   }
 
   &.is-unflagged {
-    background: transparent;
-    color: var(--mat-sys-on-surface-variant);
-    border-color: var(--mat-sys-outline-variant);
+    --mat-button-outlined-label-text-color: var(--mat-sys-on-surface-variant);
+    --mat-button-outlined-outline-color: var(--mat-sys-outline-variant);
     opacity: 0.55;
     transition: opacity 120ms ease;
   }
@@ -456,11 +452,19 @@ td.col-cf {
 }
 
 .parent-link-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
+  --mat-button-text-container-height: 28px;
+  --mat-button-text-horizontal-padding: 4px;
+  --mat-button-text-label-text-color: var(--mat-sys-on-surface);
+  --mat-button-text-touch-target-display: none;
+  min-width: 0;
   max-width: 240px;
   white-space: nowrap;
+  justify-content: flex-start;
+
+  &:hover {
+    --mat-button-text-label-text-color: var(--mat-sys-primary);
+    text-decoration: underline;
+  }
 }
 
 .parent-link-title {

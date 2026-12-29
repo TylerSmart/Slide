@@ -11,9 +11,15 @@ import {
   viewChild,
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
+import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
+import { TextFieldModule } from '@angular/cdk/text-field';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDividerModule } from '@angular/material/divider';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatListModule } from '@angular/material/list';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   MarkdownEditorMode,
@@ -84,7 +90,18 @@ interface PendingLinkSelection {
 
 @Component({
   selector: 'app-markdown-editor',
-  imports: [MatButtonModule, MatButtonToggleModule, MatIconModule, MatTooltipModule],
+  imports: [
+    OverlayModule,
+    TextFieldModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatDividerModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatListModule,
+    MatTooltipModule,
+  ],
   providers: [
     {
       provide: NG_VALUE_ACCESSOR,
@@ -120,6 +137,22 @@ export class MarkdownEditorComponent implements ControlValueAccessor {
   private readonly cvaDisabled = signal(false);
   protected readonly isDisabled = computed(() => this.disabled() || this.cvaDisabled());
   protected readonly mode = signal<MarkdownEditorMode>(readStoredEditorMode());
+  protected readonly autocompletePositions: ConnectedPosition[] = [
+    {
+      originX: 'start',
+      originY: 'top',
+      overlayX: 'start',
+      overlayY: 'bottom',
+      offsetY: -4,
+    },
+    {
+      originX: 'start',
+      originY: 'bottom',
+      overlayX: 'start',
+      overlayY: 'top',
+      offsetY: 4,
+    },
+  ];
   protected readonly previewHtml = computed(() =>
     renderMarkdownPreview(this.value(), { resolvedUrls: this.resolvedImageUrls() }),
   );

@@ -337,8 +337,10 @@
 .unscheduled-chip {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.45rem;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
   border-radius: 0.55rem;
   border: 1px solid var(--mat-sys-outline-variant);
   background: var(--mat-sys-surface-container);
@@ -348,11 +350,14 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 140px;
   border: none;
   background: transparent;
   padding: 0;
   font: inherit;
   font-size: 0.8rem;
+  text-align: left;
   color: var(--mat-sys-on-surface);
   cursor: pointer;
 
@@ -361,11 +366,26 @@
     font-size: 0.72rem;
     font-weight: 700;
     color: var(--mat-sys-on-surface-variant);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
+}
+
+.unscheduled-schedule-btn {
+  --mat-button-outlined-container-height: 32px;
+  --mat-button-outlined-horizontal-padding: 0.7rem;
+  --mat-button-outlined-touch-target-display: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 @media (max-width: 720px) {
   .timeline-split {
     grid-template-columns: 165px 1fr;
+  }
+
+  .unscheduled-chip {
+    width: 100%;
+    justify-content: space-between;
   }
 }

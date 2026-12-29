@@ -1,4 +1,4 @@
-<section class="prefs-card" data-testid="notification-preferences-panel">
+<mat-card appearance="outlined" class="prefs-card" data-testid="notification-preferences-panel">
   <div class="prefs-header">
     <div>
       <h3>Alert Preferences & Quiet Hours</h3>
@@ -61,12 +61,14 @@
                 <mat-label>Add reminder time</mat-label>
                 <input
                   matInput
-                  type="time"
-                  [value]="draftReminderTime()"
-                  (input)="onDraftReminderTimeInput($event)"
+                  [matTimepicker]="reminderTimePicker"
+                  [value]="draftReminderDate()"
+                  (valueChange)="onDraftReminderDateChange($event)"
                   (keydown.enter)="$event.preventDefault(); addReminderTime()"
                   data-testid="pref-due-today-time"
                 />
+                <mat-timepicker-toggle matIconSuffix [for]="reminderTimePicker" />
+                <mat-timepicker #reminderTimePicker />
               </mat-form-field>
               <button
                 mat-stroked-button
@@ -169,4 +171,4 @@
       </div>
     </form>
   }
-</section>
+</mat-card>

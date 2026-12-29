@@ -1,11 +1,12 @@
-import { A11yModule } from '@angular/cdk/a11y';
 import { DatePipe } from '@angular/common';
 import { DestroyRef, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTabsModule } from '@angular/material/tabs';
+import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, ParamMap, Router, RouterLink, convertToParamMap } from '@angular/router';
 import { EMPTY, debounceTime } from 'rxjs';
@@ -39,7 +40,10 @@ import {
   getColumnAgeSeverity,
   hasColumnAge,
 } from '../../../core/utils/column-age';
-import { renderMarkdownPreview } from '../../../core/utils/markdown-preview';
+import {
+  PublicCardDialogComponent,
+  PublicCardDialogData,
+} from '../public-card-dialog/public-card-dialog.component';
 
 const PRIORITY_LABELS: Record<CardPriority, string> = {
   0: 'None',
@@ -60,18 +64,15 @@ const PRIORITY_COLORS: Record<CardPriority, string> = {
 @Component({
   selector: 'app-public-board',
   imports: [
-    A11yModule,
     DatePipe,
     RouterLink,
     MatButtonModule,
     MatIconModule,
     MatProgressSpinnerModule,
     MatTabsModule,
+    MatToolbarModule,
     MatTooltipModule,
   ],
-  host: {
-    '(document:keydown.escape)': 'onEscapeKey($event)',
-  },
   templateUrl: './public-board.component.html',
   styleUrl: './public-board.component.scss',
 })
@@ -81,6 +82,7 @@ export class PublicBoardComponent {
   private readonly sharingService = inject(BoardSharingService);
   private readonly realtimeService = inject(BoardRealtimeService);
   private readonly themeService = inject(ThemeService);
+  private readonly dialog = inject(MatDialog);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly paramMap = toSignal(this.route.paramMap, {
@@ -93,6 +95,8 @@ export class PublicBoardComponent {
   private isHydratingFromRoute = false;
   private pendingQuerySignature: string | null = null;
   private prevSelectedCardKey: string | null = null;
+  private cardDialogRef: MatDialogRef<PublicCardDialogComponent> | null = null;
+  private openedCardId: string | null = null;
 
   protected readonly brandName = APP_NAME;
   protected readonly brandIcon = APP_BRAND_ICON;
@@ -235,6 +239,11 @@ export class PublicBoardComponent {
       });
     });
 
+    effect(() => {
+      const card = this.selectedCard();
+      untracked(() => this.syncCardDialog(card));
+    });
+
     this.realtimeService.events$
       .pipe(debounceTime(180), takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
@@ -261,6 +270,9 @@ export class PublicBoardComponent {
       });
 
     this.destroyRef.onDestroy(() => {
+      this.cardDialogRef?.close();
+      this.cardDialogRef = null;
+      this.openedCardId = null;
       void this.realtimeService.disconnect();
     });
   }
@@ -334,15 +346,56 @@ export class PublicBoardComponent {
     this.selectedCard.set(null);
   }
 
-  protected onEscapeKey(event?: Event): void {
-    if (event?.defaultPrevented || !this.selectedCard()) {
+  private syncCardDialog(card: PublicCardSummaryDto | null): void {
+    if (!card) {
+      if (this.cardDialogRef) {
+        const ref = this.cardDialogRef;
+        this.cardDialogRef = null;
+        this.openedCardId = null;
+        ref.close();
+      }
       return;
     }
-    this.closeCard();
-  }
 
-  protected renderDescription(markdown: string | null): string {
-    return renderMarkdownPreview(markdown);
+    const data: PublicCardDialogData = {
+      card,
+      coverUrl: card.coverAttachmentId
+        ? this.coverThumbnailUrl(card.id, card.coverAttachmentId)
+        : null,
+    };
+
+    if (this.cardDialogRef && this.openedCardId === card.id) {
+      this.cardDialogRef.componentInstance?.updateData(data);
+      return;
+    }
+
+    if (this.cardDialogRef) {
+      const prev = this.cardDialogRef;
+      this.cardDialogRef = null;
+      this.openedCardId = null;
+      prev.close();
+    }
+
+    const ref = this.dialog.open(PublicCardDialogComponent, {
+      data,
+      width: 'min(560px, 94vw)',
+      maxWidth: '94vw',
+      maxHeight: '85dvh',
+      panelClass: 'public-card-dialog-panel',
+    });
+    this.cardDialogRef = ref;
+    this.openedCardId = card.id;
+
+    ref
+      .afterClosed()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.cardDialogRef === ref) {
+          this.cardDialogRef = null;
+          this.openedCardId = null;
+          this.closeCard();
+        }
+      });
   }
 
   private loadPublicBoard(token: string, showLoadingSpinner = true): void {
