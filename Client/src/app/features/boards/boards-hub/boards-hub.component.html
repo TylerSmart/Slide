@@ -154,8 +154,8 @@
                     <span class="folder-count">({{ assignedWorkRows().overdue.length }})</span>
                   </h2>
                 </div>
-                <mat-nav-list class="work-item-list" aria-label="Overdue work items">
-                  @for (item of assignedWorkRows().overdue; track item.cardId) {
+                <mat-nav-list class="work-item-list is-overdue" aria-label="Overdue work items">
+                  @for (item of assignedWorkRows().overdue; track item.cardId; let last = $last) {
                     <a
                       mat-list-item
                       class="work-item-row is-overdue"
@@ -177,6 +177,9 @@
                         }
                       </span>
                     </a>
+                    @if (!last) {
+                      <mat-divider class="work-item-divider" />
+                    }
                   }
                 </mat-nav-list>
               </section>
@@ -196,7 +199,7 @@
                   </a>
                 </div>
                 <mat-nav-list class="work-item-list" aria-label="Assigned and active work items">
-                  @for (item of assignedWorkRows().upcoming; track item.cardId) {
+                  @for (item of assignedWorkRows().upcoming; track item.cardId; let last = $last) {
                     <a
                       mat-list-item
                       class="work-item-row"
@@ -219,6 +222,9 @@
                         }
                       </span>
                     </a>
+                    @if (!last) {
+                      <mat-divider class="work-item-divider" />
+                    }
                   }
                 </mat-nav-list>
               </section>

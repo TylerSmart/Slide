@@ -8,6 +8,8 @@ import {
   BoardHubSummaryDto,
   BoardRoles,
   CardDensities,
+  CardPriorities,
+  ColumnStages,
 } from '../../../core/models/board.models';
 import { BoardService } from '../../../core/services/board/board.service';
 import { WorkspaceQueryService } from '../../../core/services/workspace-query/workspace-query.service';
@@ -251,5 +253,118 @@ describe('BoardsHubComponent', () => {
     ) as HTMLAnchorElement;
     expect(dueTodayFilterLink).toBeTruthy();
     expect(dueTodayFilterLink.getAttribute('href')).toContain('due=dueToday');
+  });
+
+  it('renders flat work-item rows separated by mat-divider in overdue and assigned lists', () => {
+    mockWorkspaceQuery.getMyFocus.mockReturnValueOnce(
+      of({
+        overdue: [
+          {
+            cardId: 'c-od-1',
+            boardId: 'b-1',
+            boardTitle: 'Household Chores',
+            boardAccentColor: '#7c3aed',
+            cardKey: 'CHORE-1',
+            title: 'Pay utility bill',
+            columnId: 'col-1',
+            columnTitle: 'To Do',
+            columnStage: ColumnStages.Backlog,
+            doneColumnId: 'col-done',
+            priority: CardPriorities.High,
+            startDate: null,
+            dueDate: '2026-12-15T12:00:00Z',
+            storyPoints: null,
+            isBlocked: false,
+            totalTrackedSeconds: 0,
+            hasRunningTimer: false,
+            timeTrackingEnabled: false,
+          },
+          {
+            cardId: 'c-od-2',
+            boardId: 'b-1',
+            boardTitle: 'Household Chores',
+            boardAccentColor: '#7c3aed',
+            cardKey: 'CHORE-2',
+            title: 'Take out recycling',
+            columnId: 'col-1',
+            columnTitle: 'To Do',
+            columnStage: ColumnStages.Backlog,
+            doneColumnId: 'col-done',
+            priority: CardPriorities.Medium,
+            startDate: null,
+            dueDate: '2026-12-16T12:00:00Z',
+            storyPoints: null,
+            isBlocked: false,
+            totalTrackedSeconds: 0,
+            hasRunningTimer: false,
+            timeTrackingEnabled: false,
+          },
+        ],
+        dueToday: [],
+        upcoming: [
+          {
+            cardId: 'c-up-1',
+            boardId: 'b-1',
+            boardTitle: 'Household Chores',
+            boardAccentColor: '#7c3aed',
+            cardKey: 'CHORE-20',
+            title: 'Dust',
+            columnId: 'col-1',
+            columnTitle: 'To Do',
+            columnStage: ColumnStages.Active,
+            doneColumnId: 'col-done',
+            priority: CardPriorities.None,
+            startDate: null,
+            dueDate: '2027-01-02T12:00:00Z',
+            storyPoints: null,
+            isBlocked: false,
+            totalTrackedSeconds: 0,
+            hasRunningTimer: false,
+            timeTrackingEnabled: false,
+          },
+          {
+            cardId: 'c-up-2',
+            boardId: 'b-1',
+            boardTitle: 'Household Chores',
+            boardAccentColor: '#7c3aed',
+            cardKey: 'CHORE-8',
+            title: 'Vacuum the Rug',
+            columnId: 'col-1',
+            columnTitle: 'To Do',
+            columnStage: ColumnStages.Active,
+            doneColumnId: 'col-done',
+            priority: CardPriorities.None,
+            startDate: null,
+            dueDate: '2027-01-02T12:00:00Z',
+            storyPoints: null,
+            isBlocked: false,
+            totalTrackedSeconds: 0,
+            hasRunningTimer: false,
+            timeTrackingEnabled: false,
+          },
+        ],
+        inProgressAndOther: [],
+        activeTimer: null,
+      }),
+    );
+
+    fixture = TestBed.createComponent(BoardsHubComponent);
+    fixture.detectChanges();
+
+    const overdueList = fixture.nativeElement.querySelector(
+      '.work-item-list.is-overdue',
+    ) as HTMLElement;
+    expect(overdueList).toBeTruthy();
+    expect(overdueList.querySelectorAll('a.work-item-row').length).toBe(2);
+    expect(overdueList.querySelectorAll('mat-divider.work-item-divider').length).toBe(1);
+
+    const assignedList = fixture.nativeElement.querySelector(
+      '.work-item-list:not(.is-overdue)',
+    ) as HTMLElement;
+    expect(assignedList).toBeTruthy();
+    expect(assignedList.querySelectorAll('a.work-item-row').length).toBe(2);
+    expect(assignedList.querySelectorAll('mat-divider.work-item-divider').length).toBe(1);
+    expect(assignedList.textContent).toContain('Dust');
+    expect(assignedList.textContent).toContain('Vacuum the Rug');
   });
 });

@@ -208,6 +208,179 @@ public sealed class VisualGeometryAndReadOnlyDefaultE2ETests : E2ETestBase
         );
     }
 
+    [TestMethod]
+    [Timeout(DefaultTestTimeoutMs)]
+    public async Task WorkItemList_RowsHaveFlatGeometryAndCleanDividers_DesktopMobileLightDark()
+    {
+        var consoleErrors = new List<string>();
+        var serverErrors = new List<string>();
+
+        Page.Console += (_, msg) =>
+        {
+            if (string.Equals(msg.Type, "error", StringComparison.OrdinalIgnoreCase))
+            {
+                consoleErrors.Add(msg.Text);
+            }
+        };
+        Page.Response += (_, resp) =>
+        {
+            if (resp.Status >= 500)
+            {
+                serverErrors.Add($"{resp.Status} {resp.Url}");
+            }
+        };
+
+        var screenshotDir = Environment.GetEnvironmentVariable("SLIDE_AUDIT_SCREENSHOT_DIR");
+        if (!string.IsNullOrWhiteSpace(screenshotDir))
+        {
+            Directory.CreateDirectory(screenshotDir);
+        }
+
+        async Task CaptureAsync(string name)
+        {
+            if (string.IsNullOrWhiteSpace(screenshotDir))
+            {
+                return;
+            }
+
+            await Page.ScreenshotAsync(
+                new PageScreenshotOptions
+                {
+                    Path = Path.Combine(screenshotDir, $"{name}.png"),
+                    FullPage = false,
+                }
+            );
+        }
+
+        async Task AssertWorkItemListGeometryAsync(string contextLabel)
+        {
+            var issues = await Page.EvaluateAsync<string[]>(
+                """
+                () => {
+                    const errs = [];
+                    const lists = Array.from(document.querySelectorAll('.work-item-list'));
+                    if (lists.length === 0) {
+                        errs.push('Expected at least one .work-item-list on /boards.');
+                        return errs;
+                    }
+
+                    for (const [listIdx, list] of lists.entries()) {
+                        const listStyle = getComputedStyle(list);
+                        const listRect = list.getBoundingClientRect();
+                        if (listStyle.overflow !== 'hidden') {
+                            errs.push(`List[${listIdx}] overflow=${listStyle.overflow}, expected hidden`);
+                        }
+                        if (parseFloat(listStyle.borderTopLeftRadius) < 10) {
+                            errs.push(`List[${listIdx}] borderTopLeftRadius=${listStyle.borderTopLeftRadius}, expected >= 10px`);
+                        }
+
+                        const rows = Array.from(list.querySelectorAll('.work-item-row'));
+                        if (rows.length === 0) {
+                            errs.push(`List[${listIdx}] has no .work-item-row elements`);
+                        }
+                        for (const [rowIdx, row] of rows.entries()) {
+                            const rs = getComputedStyle(row);
+                            const corners = [
+                                rs.borderTopLeftRadius,
+                                rs.borderTopRightRadius,
+                                rs.borderBottomLeftRadius,
+                                rs.borderBottomRightRadius,
+                            ];
+                            if (corners.some((c) => c !== '0px')) {
+                                errs.push(`List[${listIdx}] row[${rowIdx}] has non-zero border-radius: ${corners.join(', ')}`);
+                            }
+                            if (rs.borderBottomWidth !== '0px') {
+                                errs.push(`List[${listIdx}] row[${rowIdx}] borderBottomWidth=${rs.borderBottomWidth}, expected 0px`);
+                            }
+                        }
+
+                        const dividers = Array.from(list.querySelectorAll('mat-divider.work-item-divider'));
+                        const expectedDividers = Math.max(0, rows.length - 1);
+                        if (dividers.length !== expectedDividers) {
+                            errs.push(`List[${listIdx}] dividers=${dividers.length}, expected ${expectedDividers}`);
+                        }
+                        for (const [divIdx, div] of dividers.entries()) {
+                            const dr = div.getBoundingClientRect();
+                            if (dr.height < 0.5 || dr.height > 2) {
+                                errs.push(`List[${listIdx}] divider[${divIdx}] height=${dr.height.toFixed(2)}, expected [0.5, 2]`);
+                            }
+                            if (dr.width < listRect.width - 6) {
+                                errs.push(`List[${listIdx}] divider[${divIdx}] width=${dr.width.toFixed(2)} < listRect.width-6 (${(listRect.width - 6).toFixed(2)})`);
+                            }
+                        }
+                    }
+
+                    return errs;
+                }
+                """
+            );
+            Assert.IsEmpty(
+                issues,
+                $"Work item list geometry issues ({contextLabel}):\n{string.Join("\n", issues)}"
+            );
+        }
+
+        async Task QuickAddAsync(ILocator column, string title)
+        {
+            await column.GetByTestId("quick-add-trigger").ClickAsync();
+            var dialog = Page.GetByTestId("create-card-dialog");
+            await Expect(dialog).ToBeVisibleAsync();
+            await dialog.GetByTestId("create-card-title-input").FillAsync(title);
+            await dialog.GetByTestId("create-card-submit-btn").ClickAsync();
+            await Expect(dialog).Not.ToBeVisibleAsync();
+            await Expect(column.GetByTestId("kanban-card").Filter(new() { HasText = title }))
+                .ToBeVisibleAsync();
+        }
+
+        await Page.SetViewportSizeAsync(1440, 900);
+        await RegisterAndLoginAsync();
+
+        await CreateBoardAsync("Household Chores", "CHORE");
+        var firstCol = Page.GetByTestId("kanban-column").First;
+        await QuickAddAsync(firstCol, "Dust");
+        await QuickAddAsync(firstCol, "Vacuum the Rug");
+
+        await Page.GotoAsync($"{ServerUrl}/boards");
+        var workList = Page.Locator(".work-item-list").First;
+        await Expect(workList).ToBeVisibleAsync();
+        await Expect(workList.Locator(".work-item-row")).ToHaveCountAsync(2);
+
+        // 1. Desktop 1440x900 Dark theme
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Dark" }).ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Menu)).Not.ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await AssertWorkItemListGeometryAsync("1440x900 Dark");
+        await CaptureAsync("work-item-list-1440-dark");
+
+        // 2. Desktop 1440x900 Light theme
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Light" }).ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Menu)).Not.ToBeVisibleAsync();
+        await ExpectNoHorizontalOverflowAsync();
+        await AssertWorkItemListGeometryAsync("1440x900 Light");
+        await CaptureAsync("work-item-list-1440-light");
+
+        // 3. Mobile 360x800 Dark theme
+        await Page.Locator("button[aria-label^='Theme:']").ClickAsync();
+        await Page.GetByRole(AriaRole.Menuitem, new() { Name = "Dark" }).ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Menu)).Not.ToBeVisibleAsync();
+        await Page.SetViewportSizeAsync(360, 800);
+        await Page.WaitForTimeoutAsync(200);
+        await ExpectNoHorizontalOverflowAsync();
+        await AssertWorkItemListGeometryAsync("360x800 Dark");
+        await CaptureAsync("work-item-list-360-dark");
+
+        Assert.IsEmpty(
+            consoleErrors,
+            $"Unexpected console errors:\n{string.Join("\n", consoleErrors)}"
+        );
+        Assert.IsEmpty(
+            serverErrors,
+            $"Unexpected 5xx responses:\n{string.Join("\n", serverErrors)}"
+        );
+    }
+
     private async Task CreateBoardAsync(string title, string keyPrefix)
     {
         await Page.GetByTestId("new-board-btn").ClickAsync();

@@ -119,23 +119,33 @@
   background: var(--mat-sys-surface-container-low);
   min-width: 0;
   max-width: 100%;
+  --mat-list-active-indicator-shape: 0px;
+  --mat-list-list-item-container-shape: 0px;
   --mat-list-list-item-one-line-container-height: auto;
   --mat-list-list-item-leading-space: 0px;
   --mat-list-list-item-trailing-space: 0px;
+
+  &.is-overdue {
+    border-left: 3px solid var(--mat-sys-error);
+  }
+}
+
+.work-item-divider {
+  --mat-divider-color: color-mix(in srgb, var(--mat-sys-outline-variant) 72%, transparent);
 }
 
 .work-item-row {
   height: auto !important;
   min-height: 44px;
   padding: 0 !important;
-  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0;
 
-  &:last-child {
-    border-bottom: none;
+  &:focus-visible {
+    outline-offset: -2px;
   }
 
-  &.is-overdue {
-    border-left: 3px solid var(--mat-sys-error);
+  &:hover .work-item-title {
+    color: var(--mat-sys-primary);
   }
 
   ::ng-deep .mdc-list-item__content {
@@ -164,6 +174,7 @@
   font-family: 'Roboto Mono', monospace;
   font-weight: 700;
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
   color: var(--mat-sys-primary);
   flex-shrink: 0;
 }
@@ -175,11 +186,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color 0.12s ease;
 }
 
 .work-project-pill,
 .work-status-pill,
 .work-priority-pill {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.35;
   padding: 0.15rem 0.5rem;
   border-radius: 0.35rem;
   font-size: 0.74rem;
@@ -205,6 +220,8 @@
 
 .work-due {
   font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   color: var(--mat-sys-on-surface-variant);
   flex-shrink: 0;
 
